@@ -20,10 +20,29 @@ fi
 
 APPDIR="$ROOT/build/AppDir"
 rm -rf "$APPDIR"
+rm -f "$ROOT"/*.AppImage "$OUT_DIR"/*.AppImage
 export APPIMAGE_EXTRACT_AND_RUN=1
 export PATH="$TOOLS:$PATH"
 export QMAKE="${QMAKE:-$(command -v qmake6 || command -v qmake)}"
 export LD_LIBRARY_PATH="${QT_ROOT_DIR:-}/lib:${LD_LIBRARY_PATH:-}"
+
+# linuxdeploy's Qt plugin deploys every SQL driver, including drivers for
+# optional third-party client libraries that are not installed on build hosts.
+# Only the SQLite driver is used by Quanta; hide the others for the deployment
+# run and restore them afterwards.
+QT_PREFIX="$(cd "$(dirname "$QMAKE")/.." && pwd)"
+SQL_DRIVERS="$QT_PREFIX/plugins/sqldrivers"
+HIDDEN="$TOOLS/hidden-sqldrivers"
+mkdir -p "$HIDDEN"
+restore_sql_drivers() {
+  if [[ -d "$HIDDEN" ]]; then
+    find "$HIDDEN" -maxdepth 1 -type f -name '*.so' -exec mv {} "$SQL_DRIVERS/" \; 2>/dev/null || true
+  fi
+}
+trap restore_sql_drivers EXIT
+if [[ -d "$SQL_DRIVERS" ]]; then
+  find "$SQL_DRIVERS" -maxdepth 1 -type f -name '*.so' ! -name 'libqsqlite.so' -exec mv {} "$HIDDEN/" \;
+fi
 
 "$TOOLS/linuxdeploy" \
   --appdir "$APPDIR" \
@@ -33,7 +52,7 @@ export LD_LIBRARY_PATH="${QT_ROOT_DIR:-}/lib:${LD_LIBRARY_PATH:-}"
   --plugin qt \
   --output appimage
 
-BUILT="$(find "$ROOT/build" "$OUT_DIR" -maxdepth 2 -name '*.AppImage' -newer "$ROOT/packaging/quanta.png" -print -quit 2>/dev/null || true)"
+BUILT="$(find "$ROOT" "$OUT_DIR" -maxdepth 2 -name '*.AppImage' -print -quit 2>/dev/null || true)"
 if [[ -z "$BUILT" ]]; then
   BUILT="$(find . -maxdepth 2 -name '*.AppImage' -print -quit)"
 fi

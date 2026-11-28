@@ -208,6 +208,7 @@ target_link_libraries(QuantaDesktop
 )
 if(WIN32)
     target_sources(QuantaDesktop PRIVATE packaging/windows.rc)
+    target_include_directories(QuantaDesktop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging")
 endif()
 if(APPLE)
     set_source_files_properties(packaging/quanta.icns PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
