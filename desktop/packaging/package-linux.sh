@@ -46,7 +46,7 @@ fi
 
 "$TOOLS/linuxdeploy" \
   --appdir "$APPDIR" \
-  --executable "$BUILD_DIR/QuantaDesktop" \
+  --executable "$(realpath "$BUILD_DIR/QuantaDesktop")" \
   --desktop-file "$ROOT/packaging/quanta.desktop" \
   --icon-file "$ROOT/packaging/quanta.png" \
   --plugin qt \

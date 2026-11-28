@@ -33,7 +33,7 @@ jobs:
             os: windows-2022
             qt_arch: win64_msvc2022_64
           - name: macOS-arm64
-            os: macos-14
+            os: macos-15
             qt_arch: clang_64
           - name: macOS-x64
             os: macos-15-intel
@@ -70,6 +70,12 @@ jobs:
           version: ${{ env.QT_VERSION }}
           arch: ${{ matrix.qt_arch }}
           cache: true
+
+      - name: Configure MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
       - name: Configure
         shell: bash
