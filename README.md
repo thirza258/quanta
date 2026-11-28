@@ -2,6 +2,21 @@
 
 A focused investment learning workspace built from [PRD.md](PRD.md). The local platform has **twenty-three courses spanning market fundamentals, trading ethics, hands-on workshops for the trading simulator and strategy lab, careful investing, classical and advanced security analysis, news, econometrics, strategy research, Python and C/HPC bots, Web3, stock machine learning, and a final algorithm evaluation/reporting track**, with a Docker deployment that includes the web app, API, PostgreSQL, and Redis.
 
+## Native desktop application
+
+A native C++20/Qt 6 application lives in [`desktop/`](desktop/README.md). It is a first-class
+client of the same API and curriculum: native lessons, offline cache, sandboxed Python and
+C/C++ execution, the paper-trading terminal, Strategy Lab backtests over the existing C++
+engine, research registry, datasets, certificates, AI assistant, workspace synchronization,
+and tag-based release packaging for Windows, Linux, and macOS. See the
+[capability matrix](docs/DESKTOP_CAPABILITY_MATRIX.md).
+
+```sh
+cmake -S desktop -B desktop/build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build desktop/build/dev
+ctest --test-dir desktop/build/dev --output-on-failure
+```
+
 ## Run with Docker
 
 Requires Docker Engine/Desktop with Compose v2. From this directory:

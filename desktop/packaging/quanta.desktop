@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Quanta
+GenericName=Quantitative learning and research workspace
+Comment=Native curriculum, simulator, research, and local coding workspace
+Exec=QuantaDesktop %U
+Icon=quanta
+Terminal=false
+Categories=Education;Finance;Development;
+MimeType=x-scheme-handler/quanta;application/x-quanta-project;application/x-quanta-experiment;application/x-quanta-dataset;application/x-quanta-strategy;application/x-quanta-report;
+Keywords=quant;trading;research;learning;simulator;
+StartupWMClass=QuantaDesktop

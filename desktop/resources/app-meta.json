@@ -1,0 +1,13 @@
+{
+  "name": "Quanta Desktop",
+  "format": "quanta-desktop",
+  "version": 1,
+  "platforms": ["windows", "linux", "macos"],
+  "urlScheme": "quanta",
+  "fileAssociations": [".qproject", ".qexperiment", ".qdataset", ".qstrategy", ".qreport"],
+  "privacy": {
+    "telemetry": false,
+    "aiRequests": "explicit user action only",
+    "credentials": "operating-system secure storage"
+  }
+}

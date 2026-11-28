@@ -24,3 +24,9 @@ content/projects/c-hpc-trading/quanta-sanitize
 content/projects/algorithm-evaluation/.venv/
 content/projects/algorithm-evaluation/report-output/
 content/projects/strategy-lab/strategy-output/
+
+# Quanta Desktop
+desktop/build/
+desktop/dist/
+desktop/.cache/
+desktop/third_party/miniz/*.o
