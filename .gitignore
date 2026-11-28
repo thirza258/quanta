@@ -30,3 +30,5 @@ desktop/build/
 desktop/dist/
 desktop/.cache/
 desktop/third_party/miniz/*.o
+
+desktop/*.AppImage
