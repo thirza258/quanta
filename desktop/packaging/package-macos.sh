@@ -17,7 +17,7 @@ if [[ ! -d "$APP" ]]; then
 fi
 
 DEPLOY="$(command -v macdeployqt)"
-"$DEPLOY" "$APP" -dmg -no-translations -always-overwrite
+"$DEPLOY" "$APP" -dmg -always-overwrite
 
 DMG="$(find "$(dirname "$APP")" -maxdepth 1 -name '*.dmg' -print -quit)"
 if [[ -z "$DMG" ]]; then
