@@ -79,6 +79,7 @@ private:
     bool m_rebuilding = false;
     bool m_loading = false;
     bool m_expanding = false;
+    bool m_pending = false;
 };
 
 } // namespace quanta::desktop

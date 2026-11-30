@@ -155,9 +155,15 @@ NewsroomPage::NewsroomPage(const AppContext& context, QWidget* parent)
 
     if (m_context.simulator) {
         // The desk's own news read tells us the clock moved; this page then
-        // takes its own, so neither view can filter the other's feed.
-        connect(m_context.simulator, &SimulatorService::newsChanged, this, &NewsroomPage::reload);
-        connect(m_context.simulator, &SimulatorService::runChanged, this, &NewsroomPage::reload);
+        // takes its own, so neither view can filter the other's feed. A page
+        // nobody is looking at asks for nothing: navigation calls refresh()
+        // when it is shown.
+        auto onTick = [this]() {
+            if (isVisible())
+                reload();
+        };
+        connect(m_context.simulator, &SimulatorService::newsChanged, this, onTick);
+        connect(m_context.simulator, &SimulatorService::runChanged, this, onTick);
     }
     if (m_context.ai) {
         connect(m_context.ai, &ai::AiService::statusChanged, this,
@@ -301,8 +307,15 @@ void NewsroomPage::refresh()
 
 void NewsroomPage::reload()
 {
-    if (!m_context.simulator || !m_context.simulator->hasRun() || m_loading)
+    if (!m_context.simulator || !m_context.simulator->hasRun())
         return;
+    if (m_loading) {
+        // A tick that lands mid-read is not dropped: the read is repeated once
+        // the one in flight returns, so the page cannot sit a bar behind.
+        m_pending = true;
+        return;
+    }
+    m_pending = false;
     const QString chosen = m_symbol->currentData().toString();
     const QString symbol = chosen == QLatin1String(kAnyValue) ? QString() : chosen;
     m_loading = true;
@@ -315,10 +328,12 @@ void NewsroomPage::reload()
             if (!ok) {
                 guard->m_notice->setText(error);
                 guard->m_notice->setVisible(!error.isEmpty());
-                return;
+            } else {
+                guard->m_feed = feed;
+                guard->rebuildList();
             }
-            guard->m_feed = feed;
-            guard->rebuildList();
+            if (guard->m_pending)
+                guard->reload();
         });
 }
 
@@ -499,19 +514,20 @@ void NewsroomPage::expandSelected()
     m_expanding = true;
     m_expand->setEnabled(false);
     m_expand->setText(QStringLiteral("Writing…"));
+    const QPointer<NewsroomPage> guard(this);
     m_context.ai->narrate(runId, event, universeFacts(),
-                          [this, token, eventId](const ai::Narrative& narrative) {
-                              if (token != m_requestToken)
+                          [guard, token, eventId](const ai::Narrative& narrative) {
+                              if (!guard || token != guard->m_requestToken)
                                   return;
-                              m_expanding = false;
+                              guard->m_expanding = false;
                               ai::NewsEvent current;
-                              if (!findEvent(eventId, &current))
+                              if (!guard->findEvent(eventId, &current))
                                   return;
                               if (narrative.origin != ai::Origin::Deterministic)
-                                  m_narratives.insert(eventId, narrative);
-                              renderArticle(current, narrative);
-                              renderInspector(current, narrative);
-                              updateExpandButton();
+                                  guard->m_narratives.insert(eventId, narrative);
+                              guard->renderArticle(current, narrative);
+                              guard->renderInspector(current, narrative);
+                              guard->updateExpandButton();
                           });
 }
 

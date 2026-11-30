@@ -560,6 +560,13 @@ void TestAi::loggerRedactsProviderKeys()
     QVERIFY(!Logger::redact(QStringLiteral("x-api-key: sk-live-9999"))
                  .contains(QStringLiteral("sk-live-9999")));
     QVERIFY(!Logger::redact(QStringLiteral("api_key=sk-zzz")).contains(QStringLiteral("sk-zzz")));
+    // A key with no label in front of it, as a pasted error message would carry.
+    QVERIFY(!Logger::redact(QStringLiteral("rejected key sk-live-abcdefghijklmnop"))
+                 .contains(QStringLiteral("sk-live-abcdefghijklmnop")));
+    QVERIFY(!Logger::redact(QStringLiteral("https://api.example.com/v1?k=sk-ant-0123456789abcdef"))
+                 .contains(QStringLiteral("sk-ant-0123456789abcdef")));
+    // Ordinary prose is left alone.
+    QCOMPARE(Logger::redact(QStringLiteral("ask-me later")), QStringLiteral("ask-me later"));
 }
 
 QTEST_MAIN(TestAi)

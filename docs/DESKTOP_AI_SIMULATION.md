@@ -93,7 +93,11 @@ a changed prompt is a different artifact.
 The API key lives in the operating system credential store and nowhere else. It
 is read into a local for the length of one request. It is never written to
 SQLite, to JSON configuration, to logs, to an export or to a workspace backup
-(§6), and the logger redacts it if it ever appears in a message.
+(§6). As a second line of defence the logger redacts a credential that reaches
+a message anyway: a labelled one (`api_key=`, `Authorization: Bearer …`), and an
+unlabelled key carrying the `sk-` prefix. A provider whose keys have no
+recognisable form is not covered by that second line, which is why the first one
+— never writing the key down — is the one the design relies on.
 
 ### Privacy
 
