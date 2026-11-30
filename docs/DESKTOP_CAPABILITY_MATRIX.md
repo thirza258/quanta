@@ -26,3 +26,19 @@
 | Deep links / file associations | △ web routes | ✓ | ✓ |
 | Multi-window | — | ✓ simulator/assistant | ✓ |
 | Environment doctor | — | ✓ | ✓ local + server checks |
+| Newsroom and event inspector | — | ✓ | △ reads the run's feed from the server |
+| AI article generation | — | ✓ | ✓ with a local provider (Ollama); ✕ with a cloud provider |
+| AI control centre | — | ✓ | ✓ settings, budget and cache are local |
+
+## Notes on the AI layer
+
+Article generation is off until it is turned on in the AI control centre, and
+nothing in it can reach the trading engine. The simulation computes every price,
+fill and account figure first; a model is only ever asked to expand a wire item
+the engine has already written and scored, and any failure, timeout, budget
+limit or rejected reply leaves the engine's own summary in place.
+
+With a local provider the feature works with no network at all. With a cloud
+provider the API key is held in the operating system's credential store, never
+in settings, the artifact cache, an export, a backup or a log.
+
