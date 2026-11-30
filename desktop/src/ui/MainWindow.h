@@ -31,6 +31,8 @@ class ResearchPage;
 class SimulatorPage;
 class StrategyLabPage;
 class CertificatesPage;
+class NewsroomPage;
+class AiControlCenterPage;
 
 class MainWindow : public QMainWindow
 {
@@ -46,6 +48,8 @@ public:
         Projects,
         Datasets,
         Certificates,
+        Newsroom,
+        AiControlCenter,
     };
 
     explicit MainWindow(const AppContext& context, QWidget* parent = nullptr);
@@ -133,6 +137,8 @@ private:
     ProjectsPage* m_projects = nullptr;
     DatasetsPage* m_datasets = nullptr;
     CertificatesPage* m_certificates = nullptr;
+    NewsroomPage* m_newsroom = nullptr;
+    AiControlCenterPage* m_aiCentre = nullptr;
     QWidget* m_toast = nullptr;
     QLabel* m_toastTitle = nullptr;
     QLabel* m_toastBody = nullptr;

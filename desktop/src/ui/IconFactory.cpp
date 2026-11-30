@@ -226,6 +226,20 @@ void drawGlyph(QPainter& painter, AppIcon icon, const QRectF& r, const QColor& c
         painter.setBrush(color);
         painter.drawRoundedRect(QRectF(x + s * 0.28, y + s * 0.28, s * 0.44, s * 0.44), 2, 2);
         break;
+    case AppIcon::Newsroom:
+        painter.drawRoundedRect(QRectF(x + s * 0.14, y + s * 0.22, s * 0.72, s * 0.56), 2, 2);
+        painter.drawRect(QRectF(x + s * 0.22, y + s * 0.32, s * 0.24, s * 0.18));
+        painter.drawLine(QPointF(x + s * 0.54, y + s * 0.34), QPointF(x + s * 0.78, y + s * 0.34));
+        painter.drawLine(QPointF(x + s * 0.54, y + s * 0.46), QPointF(x + s * 0.78, y + s * 0.46));
+        painter.drawLine(QPointF(x + s * 0.22, y + s * 0.60), QPointF(x + s * 0.78, y + s * 0.60));
+        painter.drawLine(QPointF(x + s * 0.22, y + s * 0.70), QPointF(x + s * 0.62, y + s * 0.70));
+        break;
+    case AppIcon::Ai:
+        painter.drawLine(QPointF(x + s * 0.5, y + s * 0.14), QPointF(x + s * 0.5, y + s * 0.86));
+        painter.drawLine(QPointF(x + s * 0.14, y + s * 0.5), QPointF(x + s * 0.86, y + s * 0.5));
+        painter.drawLine(QPointF(x + s * 0.25, y + s * 0.25), QPointF(x + s * 0.75, y + s * 0.75));
+        painter.drawLine(QPointF(x + s * 0.75, y + s * 0.25), QPointF(x + s * 0.25, y + s * 0.75));
+        break;
     }
 }
 
@@ -300,6 +314,8 @@ QString IconFactory::iconName(AppIcon icon)
     case AppIcon::Datasets: return QStringLiteral("Datasets");
     case AppIcon::Projects: return QStringLiteral("Projects");
     case AppIcon::Certificates: return QStringLiteral("Certificates");
+    case AppIcon::Newsroom: return QStringLiteral("Newsroom");
+    case AppIcon::Ai: return QStringLiteral("AI");
     case AppIcon::Assistant: return QStringLiteral("AI Assistant");
     case AppIcon::Settings: return QStringLiteral("Settings");
     default: return QStringLiteral("Action");

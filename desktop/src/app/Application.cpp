@@ -3,6 +3,7 @@
 #include "api/ApiClient.h"
 #include "app/AppController.h"
 #include "app/Paths.h"
+#include "ai/AiService.h"
 #include "assistant/AssistantService.h"
 #include "auth/AuthManager.h"
 #include "auth/CredentialStore.h"
@@ -100,6 +101,12 @@ bool Application::start(const QStringList& arguments, QString* error)
     m_simulator = std::make_unique<SimulatorService>(*m_api, *m_settings);
     m_research = std::make_unique<ResearchService>(*m_api, *m_offline);
     m_assistant = std::make_unique<AssistantService>(*m_api);
+    m_aiTransport = std::make_unique<ai::NetworkTransport>();
+    m_ai = std::make_unique<ai::AiService>(*m_settings);
+    m_ai->setTransport(m_aiTransport.get());
+    // Generated articles are cached beside the other local data so a
+    // replay can show the same words without calling a provider again.
+    m_ai->openCache(Paths::cacheDir() + QStringLiteral("/ai-artifacts.sqlite"));
     m_certificates = std::make_unique<CertificateService>(*m_api, *m_auth, *m_offline, *m_workspace);
     m_datasets = std::make_unique<DatasetManager>(*m_settings, *m_workspace);
     m_execution = std::make_unique<ExecutionManager>(*m_settings, *m_workspace);
@@ -121,6 +128,7 @@ bool Application::start(const QStringList& arguments, QString* error)
     m_context.simulator = m_simulator.get();
     m_context.research = m_research.get();
     m_context.assistant = m_assistant.get();
+    m_context.ai = m_ai.get();
     m_context.certificates = m_certificates.get();
     m_context.datasets = m_datasets.get();
     m_context.projects = m_projects.get();

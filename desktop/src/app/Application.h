@@ -10,6 +10,11 @@ class QApplication;
 
 namespace quanta::desktop {
 
+namespace ai {
+class AiService;
+class NetworkTransport;
+}
+
 class ApiClient;
 class AppController;
 class AssistantService;
@@ -56,6 +61,8 @@ private:
     std::unique_ptr<SimulatorService> m_simulator;
     std::unique_ptr<ResearchService> m_research;
     std::unique_ptr<AssistantService> m_assistant;
+    std::unique_ptr<ai::NetworkTransport> m_aiTransport;
+    std::unique_ptr<ai::AiService> m_ai;
     std::unique_ptr<CertificateService> m_certificates;
     std::unique_ptr<DatasetManager> m_datasets;
     std::unique_ptr<ExecutionManager> m_execution;

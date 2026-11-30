@@ -18,7 +18,9 @@
 #include "system/UpdateChecker.h"
 #include "system/Logger.h"
 #include "ui/AssistantPanel.h"
+#include "ui/AiControlCenterPage.h"
 #include "ui/CertificatesPage.h"
+#include "ui/NewsroomPage.h"
 #include "ui/CurriculumPage.h"
 #include "ui/DashboardPage.h"
 #include "ui/DatasetsPage.h"
@@ -254,6 +256,8 @@ void MainWindow::buildUi()
     m_projects = new ProjectsPage(m_context);
     m_datasets = new DatasetsPage(m_context);
     m_certificates = new CertificatesPage(m_context);
+    m_newsroom = new NewsroomPage(m_context);
+    m_aiCentre = new AiControlCenterPage(m_context);
     m_pages->addWidget(m_dashboard);
     m_pages->addWidget(m_curriculum);
     m_pages->addWidget(m_lesson);
@@ -263,6 +267,8 @@ void MainWindow::buildUi()
     m_pages->addWidget(m_projects);
     m_pages->addWidget(m_datasets);
     m_pages->addWidget(m_certificates);
+    m_pages->addWidget(m_newsroom);
+    m_pages->addWidget(m_aiCentre);
     rightLayout->addWidget(m_pages, 1);
     root->addWidget(right, 1);
 
@@ -444,6 +450,8 @@ void MainWindow::buildSidebar()
         {Page::Datasets, QStringLiteral("Datasets"), AppIcon::Datasets},
         {Page::Projects, QStringLiteral("Projects"), AppIcon::Projects},
         {Page::Certificates, QStringLiteral("Certificates"), AppIcon::Certificates},
+        {Page::Newsroom, QStringLiteral("Newsroom"), AppIcon::Newsroom},
+        {Page::AiControlCenter, QStringLiteral("AI control centre"), AppIcon::Ai},
     };
     for (const NavEntry& entry : entries) {
         auto* item = new QListWidgetItem(entry.label);
@@ -697,6 +705,8 @@ int MainWindow::pageIndex(Page page) const
     case Page::Projects: return 6;
     case Page::Datasets: return 7;
     case Page::Certificates: return 8;
+    case Page::Newsroom: return 9;
+    case Page::AiControlCenter: return 10;
     }
     return 0;
 }
@@ -713,6 +723,8 @@ QString MainWindow::pageLabel(Page page) const
     case Page::Projects: return QStringLiteral("Projects");
     case Page::Datasets: return QStringLiteral("Datasets");
     case Page::Certificates: return QStringLiteral("Certificates");
+    case Page::Newsroom: return QStringLiteral("Newsroom");
+    case Page::AiControlCenter: return QStringLiteral("AI control centre");
     }
     return {};
 }
@@ -811,6 +823,12 @@ void MainWindow::applyNavigation(Page page, const QString& id, bool push)
     case Page::Certificates:
         m_certificates->refresh();
         break;
+    case Page::Newsroom:
+        m_newsroom->refresh();
+        break;
+    case Page::AiControlCenter:
+        m_aiCentre->refresh();
+        break;
     }
     m_pages->setCurrentIndex(pageIndex(page));
     int navRow = -1;
@@ -881,6 +899,8 @@ void MainWindow::refreshCurrentPage()
     case Page::Projects: m_projects->refresh(); break;
     case Page::Datasets: m_datasets->refresh(); break;
     case Page::Certificates: m_certificates->refresh(); break;
+    case Page::Newsroom: m_newsroom->refresh(); break;
+    case Page::AiControlCenter: m_aiCentre->refresh(); break;
     case Page::Lesson:
         if (!m_currentLessonId.isEmpty())
             m_lesson->loadLesson(m_currentLessonId);
@@ -899,6 +919,8 @@ void MainWindow::refreshAll()
     m_projects->refresh();
     m_datasets->refresh();
     m_certificates->refresh();
+    m_newsroom->refresh();
+    m_aiCentre->refresh();
     updateAccount();
     updateSyncStatus();
     updateOnlineStatus();

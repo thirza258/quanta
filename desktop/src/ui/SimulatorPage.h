@@ -43,7 +43,7 @@ private:
     void handleInterruption();
     void updateOrderFields();
     void submitOrder();
-    void advance(int steps);
+    void advance(int steps, bool stopAtNextEvent = false);
     void createAccount();
     void showOfflineSeries();
     void setAdvancing(bool advancing);
@@ -79,6 +79,9 @@ private:
     QLineEdit* m_orderNote = nullptr;
     QPushButton* m_submitOrder = nullptr;
     QPushButton* m_playButton = nullptr;
+    QCheckBox* m_stopOnFill = nullptr;
+    QCheckBox* m_stopOnNews = nullptr;
+    QCheckBox* m_stopOnEarnings = nullptr;
     QLineEdit* m_symbolFilter = nullptr;
     QTimer* m_autoTimer = nullptr;
     QString m_handledInterruption;

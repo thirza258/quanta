@@ -180,9 +180,27 @@ SimulatorPage::SimulatorPage(const AppContext& context, QWidget* parent)
     toolbar->addWidget(advanceButton(QStringLiteral("+5 bars"), 5));
     toolbar->addWidget(advanceButton(QStringLiteral("+30 bars"), 30));
     toolbar->addWidget(advanceButton(QStringLiteral("+1 day"), 390));
-    auto* stopOnFill = new QCheckBox(QStringLiteral("Stop on fills"));
-    stopOnFill->setChecked(true);
-    toolbar->addWidget(stopOnFill);
+    auto* nextEvent = Ui::button(QStringLiteral("Next event"));
+    nextEvent->setToolTip(QStringLiteral(
+        "Run the clock forward until the next high-impact headline or earnings report that "
+        "touches a symbol on your watchlist, or to the end of the week if none arrives."));
+    connect(nextEvent, &QPushButton::clicked, this, [this]() { advance(1950, true); });
+    toolbar->addWidget(nextEvent);
+    m_stopOnFill = new QCheckBox(QStringLiteral("Stop on fills"));
+    m_stopOnFill->setChecked(true);
+    m_stopOnFill->setToolTip(QStringLiteral(
+        "Cut a jump short when a working order fills, so you decide what to do next with the "
+        "position actually open."));
+    toolbar->addWidget(m_stopOnFill);
+    m_stopOnNews = new QCheckBox(QStringLiteral("Pause on high-impact news"));
+    m_stopOnNews->setToolTip(QStringLiteral(
+        "Stop the clock on a headline the model scored as high impact for a watched symbol, "
+        "its sector, or the whole market."));
+    toolbar->addWidget(m_stopOnNews);
+    m_stopOnEarnings = new QCheckBox(QStringLiteral("Pause at earnings"));
+    m_stopOnEarnings->setToolTip(QStringLiteral(
+        "Stop the clock when a watched company reports a quarter."));
+    toolbar->addWidget(m_stopOnEarnings);
     toolbar->addStretch();
     auto* privacy = Ui::badge(QStringLiteral("Server-authoritative"), true);
     privacy->setToolTip(QStringLiteral("Live orders, fills, and account state are computed by the Quanta API "
@@ -606,14 +624,19 @@ void SimulatorPage::refreshNews()
         const QString title = text(headline.value(QStringLiteral("headline")));
         const QString source = text(headline.value(QStringLiteral("source")));
         const QString symbol = text(headline.value(QStringLiteral("symbol")));
-        const double tone = number(headline.value(QStringLiteral("tone")));
-        auto* item = new QListWidgetItem(QStringLiteral("%1  %2%3\n%4 · %5")
+        // The feed reports the modelled move in basis points, signed by direction.
+        // There is no separate tone field: points carry both size and sign.
+        const int points = static_cast<int>(number(headline.value(QStringLiteral("points"))));
+        auto* item = new QListWidgetItem(QStringLiteral("%1  %2%3 bp\n%4 · %5")
                                              .arg(timeLabel(headline.value(QStringLiteral("time"))),
-                                                  tone >= 0 ? QStringLiteral("+") : QString(),
-                                                  QString::number(tone * 100.0, 'f', 0),
+                                                  points > 0 ? QStringLiteral("+") : QString(),
+                                                  QString::number(points),
                                                   title,
                                                   symbol.isEmpty() ? source : symbol + QStringLiteral(" · ") + source));
-        item->setForeground(tone >= 0 ? QColor(QStringLiteral("#22a06b")) : QColor(QStringLiteral("#c05667")));
+        if (points != 0) {
+            item->setForeground(points > 0 ? QColor(QStringLiteral("#22a06b"))
+                                           : QColor(QStringLiteral("#c05667")));
+        }
         item->setSizeHint(QSize(0, 44));
         m_news->addItem(item);
     }
@@ -722,7 +745,7 @@ void SimulatorPage::submitOrder()
     });
 }
 
-void SimulatorPage::advance(int steps)
+void SimulatorPage::advance(int steps, bool stopAtNextEvent)
 {
     if (m_advancing || !m_context.simulator->hasRun())
         return;
@@ -733,8 +756,18 @@ void SimulatorPage::advance(int steps)
     }
     setAdvancing(true);
     QStringList stops;
-    if (m_context.simulator->run().value(QStringLiteral("orders")).toArray().size() > 0)
+    // A fill stop is only meaningful while something is working, so the box
+    // asks for it and the open orders decide whether it can happen.
+    if (m_stopOnFill && m_stopOnFill->isChecked()
+        && m_context.simulator->run().value(QStringLiteral("orders")).toArray().size() > 0) {
         stops.append(QStringLiteral("fill"));
+    }
+    // "Next event" exists to land on the event, so it asks for those stops
+    // whatever the boxes say.
+    if (stopAtNextEvent || (m_stopOnNews && m_stopOnNews->isChecked()))
+        stops.append(QStringLiteral("news"));
+    if (stopAtNextEvent || (m_stopOnEarnings && m_stopOnEarnings->isChecked()))
+        stops.append(QStringLiteral("earnings"));
     const QPointer<SimulatorPage> guard(this);
     m_context.simulator->advance(steps, stops, [guard](bool ok, const QString& error) {
         if (!guard)

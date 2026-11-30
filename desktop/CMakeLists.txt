@@ -195,6 +195,8 @@ set(QUANTA_UI_SOURCES
     src/ui/ProjectsPage.cpp
     src/ui/DatasetsPage.cpp
     src/ui/CertificatesPage.cpp
+    src/ui/AiControlCenterPage.cpp
+    src/ui/NewsroomPage.cpp
     src/ui/AssistantPanel.cpp
     src/ui/SettingsDialog.cpp
     src/ui/Dialogs.cpp
