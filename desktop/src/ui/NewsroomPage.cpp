@@ -13,7 +13,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTextBrowser>
 #include <QVBoxLayout>
@@ -22,6 +24,10 @@ namespace quanta::desktop {
 namespace {
 
 constexpr auto kAnyValue = "__any__";
+
+// The news route caps a read at 200 items; ask for all of them, because this
+// page is the one place a reader goes looking for an older headline.
+constexpr int kFeedLimit = 200;
 
 QString text(const QJsonValue& value)
 {
@@ -107,9 +113,9 @@ NewsroomPage::NewsroomPage(const AppContext& context, QWidget* parent)
 
     layout->addWidget(Ui::heading(QStringLiteral("Newsroom")));
     layout->addWidget(Ui::muted(QStringLiteral(
-        "Every headline this run has released, newest first. Companies, wires and figures "
-        "are simulated. The engine decided each item's market effect before it was printed; "
-        "nothing written here changes it.")));
+        "The headlines this run has released, newest first, up to the most recent 200. "
+        "Companies, wires and figures are simulated. The engine decided each item's market "
+        "effect before it was printed; nothing written here changes it.")));
 
     m_notice = Ui::muted(QString());
     m_notice->setWordWrap(true);
@@ -148,8 +154,9 @@ NewsroomPage::NewsroomPage(const AppContext& context, QWidget* parent)
     });
 
     if (m_context.simulator) {
-        connect(m_context.simulator, &SimulatorService::newsChanged, this,
-                &NewsroomPage::rebuildList);
+        // The desk's own news read tells us the clock moved; this page then
+        // takes its own, so neither view can filter the other's feed.
+        connect(m_context.simulator, &SimulatorService::newsChanged, this, &NewsroomPage::reload);
         connect(m_context.simulator, &SimulatorService::runChanged, this, &NewsroomPage::reload);
     }
     if (m_context.ai) {
@@ -294,17 +301,38 @@ void NewsroomPage::refresh()
 
 void NewsroomPage::reload()
 {
-    if (!m_context.simulator)
+    if (!m_context.simulator || !m_context.simulator->hasRun() || m_loading)
         return;
-    const QString symbol = m_symbol->currentData().toString();
-    m_context.simulator->fetchNews(symbol == QLatin1String(kAnyValue) ? QString() : symbol);
+    const QString chosen = m_symbol->currentData().toString();
+    const QString symbol = chosen == QLatin1String(kAnyValue) ? QString() : chosen;
+    m_loading = true;
+    const QPointer<NewsroomPage> guard(this);
+    m_context.simulator->fetchNewsFeed(
+        symbol, kFeedLimit, [guard](bool ok, const QJsonObject& feed, const QString& error) {
+            if (!guard)
+                return;
+            guard->m_loading = false;
+            if (!ok) {
+                guard->m_notice->setText(error);
+                guard->m_notice->setVisible(!error.isEmpty());
+                return;
+            }
+            guard->m_feed = feed;
+            guard->rebuildList();
+        });
 }
 
 QJsonArray NewsroomPage::feedItems() const
 {
-    if (!m_context.simulator)
-        return {};
-    return m_context.simulator->news().value(QStringLiteral("items")).toArray();
+    return m_feed.value(QStringLiteral("items")).toArray();
+}
+
+ai::Narrative NewsroomPage::narrativeFor(const ai::NewsEvent& event) const
+{
+    const auto found = m_narratives.constFind(event.id);
+    if (found != m_narratives.constEnd())
+        return *found;
+    return ai::AiService::deterministic(event);
 }
 
 ai::UniverseFacts NewsroomPage::universeFacts() const
@@ -388,8 +416,7 @@ void NewsroomPage::rebuildList()
     m_rebuilding = true;
     rebuildFilterOptions();
 
-    const QJsonObject news = m_context.simulator ? m_context.simulator->news() : QJsonObject();
-    const QString notice = text(news.value(QStringLiteral("notice")));
+    const QString notice = text(m_feed.value(QStringLiteral("notice")));
     m_notice->setText(notice);
     m_notice->setVisible(!notice.isEmpty());
 
@@ -419,11 +446,17 @@ void NewsroomPage::rebuildList()
     m_count->setText(shown == items.size()
                          ? QStringLiteral("%1 headlines").arg(shown)
                          : QStringLiteral("%1 of %2 headlines").arg(shown).arg(items.size()));
-    m_rebuilding = false;
-
     if (selectedRow >= 0) {
+        // Same item, same article. Re-rendering here would discard an expansion
+        // that has been paid for, or one still arriving.
+        const QSignalBlocker blocker(m_list);
         m_list->setCurrentRow(selectedRow);
-    } else if (m_list->count() > 0) {
+        m_rebuilding = false;
+        updateExpandButton();
+        return;
+    }
+    m_rebuilding = false;
+    if (m_list->count() > 0) {
         m_list->setCurrentRow(0);
     } else {
         m_selectedId.clear();
@@ -434,7 +467,9 @@ void NewsroomPage::rebuildList()
 void NewsroomPage::showSelected()
 {
     ++m_requestToken; // Any reply still in flight is for an item nobody is reading.
+    m_expanding = false;
     ai::NewsEvent event;
+    // Falls through to the empty state below when the selection no longer exists.
     if (!findEvent(m_selectedId, &event)) {
         m_headline->setText(QStringLiteral("Select a headline"));
         m_meta->clear();
@@ -445,7 +480,7 @@ void NewsroomPage::showSelected()
         updateExpandButton();
         return;
     }
-    const ai::Narrative narrative = ai::AiService::deterministic(event);
+    const ai::Narrative narrative = narrativeFor(event);
     renderArticle(event, narrative);
     renderInspector(event, narrative);
     renderRelated(event);
@@ -461,15 +496,19 @@ void NewsroomPage::expandSelected()
         m_context.simulator->run().value(QStringLiteral("id")).toString();
     const int token = ++m_requestToken;
     const QString eventId = event.id;
+    m_expanding = true;
     m_expand->setEnabled(false);
     m_expand->setText(QStringLiteral("Writing…"));
     m_context.ai->narrate(runId, event, universeFacts(),
                           [this, token, eventId](const ai::Narrative& narrative) {
                               if (token != m_requestToken)
                                   return;
+                              m_expanding = false;
                               ai::NewsEvent current;
                               if (!findEvent(eventId, &current))
                                   return;
+                              if (narrative.origin != ai::Origin::Deterministic)
+                                  m_narratives.insert(eventId, narrative);
                               renderArticle(current, narrative);
                               renderInspector(current, narrative);
                               updateExpandButton();
@@ -607,6 +646,12 @@ void NewsroomPage::updateExpandButton()
 {
     if (!m_expand)
         return;
+    if (m_expanding) {
+        // A request is out. Leave the button as it is rather than offering to
+        // send a second one for the same item.
+        m_expand->setEnabled(false);
+        return;
+    }
     m_expand->setText(QStringLiteral("Write the full article"));
     if (m_selectedId.isEmpty()) {
         m_expand->setEnabled(false);
@@ -617,6 +662,12 @@ void NewsroomPage::updateExpandButton()
         m_expand->setEnabled(false);
         m_expand->setToolTip(QStringLiteral(
             "Article generation is off. Turn it on in the AI control centre."));
+        return;
+    }
+    if (m_narratives.contains(m_selectedId)) {
+        m_expand->setText(QStringLiteral("Article written"));
+        m_expand->setEnabled(false);
+        m_expand->setToolTip(QStringLiteral("This item has already been expanded."));
         return;
     }
     const QString block = m_context.ai->budgetBlock();

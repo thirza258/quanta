@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QWidget>
 
 #include "ai/AiService.h"
@@ -46,6 +48,7 @@ private:
     void updateExpandButton();
 
     QJsonArray feedItems() const;
+    ai::Narrative narrativeFor(const ai::NewsEvent& event) const;
     ai::UniverseFacts universeFacts() const;
     bool matchesFilters(const ai::NewsEvent& event) const;
     bool findEvent(const QString& id, ai::NewsEvent* out) const;
@@ -68,8 +71,14 @@ private:
     QLabel* m_inspector = nullptr;
     QListWidget* m_related = nullptr;
     QString m_selectedId;
+    QJsonObject m_feed;         ///< This page's own read. The desk keeps its own.
+    /// Expansions already paid for, by event id, so a clock tick does not throw
+    /// away an article or ask for it twice.
+    QHash<QString, ai::Narrative> m_narratives;
     int m_requestToken = 0;
     bool m_rebuilding = false;
+    bool m_loading = false;
+    bool m_expanding = false;
 };
 
 } // namespace quanta::desktop

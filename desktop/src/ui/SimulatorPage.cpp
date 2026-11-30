@@ -180,12 +180,11 @@ SimulatorPage::SimulatorPage(const AppContext& context, QWidget* parent)
     toolbar->addWidget(advanceButton(QStringLiteral("+5 bars"), 5));
     toolbar->addWidget(advanceButton(QStringLiteral("+30 bars"), 30));
     toolbar->addWidget(advanceButton(QStringLiteral("+1 day"), 390));
-    auto* nextEvent = Ui::button(QStringLiteral("Next event"));
-    nextEvent->setToolTip(QStringLiteral(
-        "Run the clock forward until the next high-impact headline or earnings report that "
-        "touches a symbol on your watchlist, or to the end of the week if none arrives."));
-    connect(nextEvent, &QPushButton::clicked, this, [this]() { advance(1950, true); });
-    toolbar->addWidget(nextEvent);
+    // Five modeled sessions is the advance endpoint's ceiling, and the stop
+    // lands on the event long before it in any run that has one.
+    m_nextEvent = Ui::button(QStringLiteral("Next event"));
+    connect(m_nextEvent, &QPushButton::clicked, this, [this]() { advance(1950, true); });
+    toolbar->addWidget(m_nextEvent);
     m_stopOnFill = new QCheckBox(QStringLiteral("Stop on fills"));
     m_stopOnFill->setChecked(true);
     m_stopOnFill->setToolTip(QStringLiteral(
@@ -194,8 +193,8 @@ SimulatorPage::SimulatorPage(const AppContext& context, QWidget* parent)
     toolbar->addWidget(m_stopOnFill);
     m_stopOnNews = new QCheckBox(QStringLiteral("Pause on high-impact news"));
     m_stopOnNews->setToolTip(QStringLiteral(
-        "Stop the clock on a headline the model scored as high impact for a watched symbol, "
-        "its sector, or the whole market."));
+        "Stop the clock on a headline the simulation scored as high impact for a watched "
+        "symbol, its sector, or the whole market."));
     toolbar->addWidget(m_stopOnNews);
     m_stopOnEarnings = new QCheckBox(QStringLiteral("Pause at earnings"));
     m_stopOnEarnings->setToolTip(QStringLiteral(
@@ -420,6 +419,7 @@ void SimulatorPage::refresh()
     refreshFills();
     refreshJournal();
     refreshNews();
+    updateEventControls();
     m_populating = false;
     refreshInterruption();
     m_offlineLabel->setVisible(!m_context.api->online() && !m_context.simulator->hasRun());
@@ -743,6 +743,60 @@ void SimulatorPage::submitOrder()
         guard->m_orderNote->clear();
         guard->refresh();
     });
+}
+
+void SimulatorPage::updateEventControls()
+{
+    if (!m_nextEvent)
+        return;
+    // The server schedules news and earnings stops only for symbols the learner
+    // is exposed to. With nothing held and nothing working, asking to stop at the
+    // next event would quietly run the clock on for five sessions instead.
+    const QJsonObject run = m_context.simulator->run();
+    bool exposed = false;
+    const QJsonArray positions = run.value(QStringLiteral("positions")).toArray();
+    for (const QJsonValue& value : positions) {
+        if (value.toObject().value(QStringLiteral("quantity")).toInt() != 0) {
+            exposed = true;
+            break;
+        }
+    }
+    if (!exposed) {
+        const QJsonArray orders = run.value(QStringLiteral("orders")).toArray();
+        for (const QJsonValue& value : orders) {
+            const QString status = text(value.toObject().value(QStringLiteral("status")));
+            // The statuses the engine counts as exposure: OPEN plus HELD.
+            if (status == QLatin1String("working") || status == QLatin1String("partially_filled")
+                || status == QLatin1String("held")) {
+                exposed = true;
+                break;
+            }
+        }
+    }
+    m_nextEvent->setEnabled(exposed && m_context.simulator->hasRun());
+    m_nextEvent->setToolTip(
+        exposed ? QStringLiteral("Run the clock forward to the next high-impact headline or "
+                                 "earnings report for a symbol you are exposed to, or to the end "
+                                 "of five sessions if none arrives.")
+                : QStringLiteral("These stops follow the symbols you hold or have orders working "
+                                 "in. Take a position or place an order first."));
+    if (m_stopOnNews) {
+        m_stopOnNews->setEnabled(exposed);
+        m_stopOnNews->setToolTip(
+            exposed ? QStringLiteral("Stop the clock on a headline the simulation scored as high "
+                                     "impact for a symbol you are exposed to, its sector, or the "
+                                     "whole market.")
+                    : QStringLiteral("These stops follow the symbols you hold or have orders "
+                                     "working in."));
+    }
+    if (m_stopOnEarnings) {
+        m_stopOnEarnings->setEnabled(exposed);
+        m_stopOnEarnings->setToolTip(
+            exposed ? QStringLiteral("Stop the clock when a company you are exposed to reports a "
+                                     "quarter.")
+                    : QStringLiteral("These stops follow the symbols you hold or have orders "
+                                     "working in."));
+    }
 }
 
 void SimulatorPage::advance(int steps, bool stopAtNextEvent)
