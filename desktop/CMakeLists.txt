@@ -120,6 +120,12 @@ set(QUANTA_CORE_SOURCES
     src/research/ResearchService.cpp
     src/research/Backtester.cpp
     src/assistant/AssistantService.cpp
+    src/ai/AiJson.cpp
+    src/ai/AiProvider.cpp
+    src/ai/AiProviders.cpp
+    src/ai/NewsNarrative.cpp
+    src/ai/AiCache.cpp
+    src/ai/AiService.cpp
     src/execution/ExecutionManager.cpp
     src/projects/CompilerDetector.cpp
     src/projects/ProjectManager.cpp
@@ -259,6 +265,20 @@ if(BUILD_TESTING)
     target_include_directories(quanta_desktop_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     add_test(NAME quanta_desktop_tests COMMAND quanta_desktop_tests)
     set_tests_properties(quanta_desktop_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 120
+    )
+
+    # The AI suite runs entirely offline against a stub transport, so it needs
+    # no provider, no key and no network. ctest discovers it alongside the core
+    # suite, which is how CI invokes both.
+    add_executable(quanta_desktop_ai_tests
+        tests/unit/test_ai.cpp
+    )
+    target_link_libraries(quanta_desktop_ai_tests PRIVATE quanta_desktop_core Qt6::Test)
+    target_include_directories(quanta_desktop_ai_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    add_test(NAME quanta_desktop_ai_tests COMMAND quanta_desktop_ai_tests)
+    set_tests_properties(quanta_desktop_ai_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 120
     )
