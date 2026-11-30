@@ -23,6 +23,10 @@ public:
     void refreshMarket(const QString& symbol = {}, const QString& interval = {});
     void refreshDesk();
     void fetchNews(const QString& symbol = {});
+    /// A news read that returns to the caller and leaves the shared feed alone,
+    /// so a second view of the newsroom cannot overwrite the trading desk's.
+    void fetchNewsFeed(const QString& symbol, int limit,
+                       std::function<void(bool, const QJsonObject&, const QString&)> done);
     void placeOrder(const QJsonObject& order, std::function<void(bool, const QString&)> done = {});
     void cancelOrder(const QString& orderId, std::function<void(bool, const QString&)> done = {});
     void amendOrder(const QString& orderId, const QJsonObject& changes,

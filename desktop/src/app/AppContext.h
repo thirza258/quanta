@@ -21,6 +21,10 @@ class SyncManager;
 class UpdateChecker;
 class WorkspaceManager;
 
+namespace ai {
+class AiService;
+}
+
 struct AppContext
 {
     Settings* settings = nullptr;
@@ -33,6 +37,7 @@ struct AppContext
     SimulatorService* simulator = nullptr;
     ResearchService* research = nullptr;
     AssistantService* assistant = nullptr;
+    ai::AiService* ai = nullptr;
     CertificateService* certificates = nullptr;
     DatasetManager* datasets = nullptr;
     ProjectManager* projects = nullptr;

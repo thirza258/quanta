@@ -199,8 +199,14 @@ QString Logger::redact(const QString& text)
         QStringLiteral("quanta_session=[^;\\s]+"), QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression bearer(QStringLiteral("Bearer\\s+[A-Za-z0-9._~+/=-]+"),
                                            QRegularExpression::CaseInsensitiveOption);
+    // A provider key carries its own prefix, so it is recognisable with no
+    // label in front of it. An AI provider's key must not survive a paste into
+    // an error message or a URL.
+    static const QRegularExpression providerKey(
+        QStringLiteral("\\bsk-[A-Za-z0-9_-]{12,}"), QRegularExpression::CaseInsensitiveOption);
     QString safe = text;
     safe.replace(bearer, QStringLiteral("Bearer [redacted]"));
+    safe.replace(providerKey, QStringLiteral("[redacted]"));
     safe.replace(sessionCookie, QStringLiteral("quanta_session=[redacted]"));
     safe.replace(secrets, QStringLiteral("\\1=[redacted]"));
     return safe;

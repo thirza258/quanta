@@ -50,6 +50,13 @@ inline QString simulatorNews(const QString& id, const QString& symbol = {})
     return symbol.isEmpty() ? QStringLiteral("/simulator/runs/%1/news").arg(id)
                             : QStringLiteral("/simulator/runs/%1/news?symbol=%2").arg(id, symbol);
 }
+inline QString simulatorNewsFeed(const QString& id, const QString& symbol, int limit)
+{
+    QString path = QStringLiteral("/simulator/runs/%1/news?limit=%2").arg(id).arg(limit);
+    if (!symbol.isEmpty())
+        path += QStringLiteral("&symbol=") + symbol;
+    return path;
+}
 inline QString simulatorOrders(const QString& id)
 {
     return QStringLiteral("/simulator/runs/%1/orders").arg(id);

@@ -16,6 +16,8 @@ enum class AppIcon {
     Datasets,
     Projects,
     Certificates,
+    Newsroom,
+    Ai,
     Assistant,
     Settings,
     Search,

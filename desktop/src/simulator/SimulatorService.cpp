@@ -157,6 +157,28 @@ void SimulatorService::fetchNews(const QString& symbol)
               QStringLiteral("sim-news"));
 }
 
+void SimulatorService::fetchNewsFeed(const QString& symbol, int limit,
+                                     std::function<void(bool, const QJsonObject&, const QString&)> done)
+{
+    if (m_run.isEmpty()) {
+        if (done)
+            done(false, {}, QStringLiteral("No simulator run is open."));
+        return;
+    }
+    const QString runId = JsonUtil::stringOr(m_run.value(QStringLiteral("id")));
+    m_api.get(ApiEndpoints::simulatorNewsFeed(runId, symbol, limit),
+              [done](const ApiResponse& response) {
+                  if (!done)
+                      return;
+                  if (!response.ok()) {
+                      done(false, {}, response.actionableMessage());
+                      return;
+                  }
+                  done(true, response.object(), QString());
+              },
+              QStringLiteral("sim-newsroom"));
+}
+
 void SimulatorService::placeOrder(const QJsonObject& order,
                                   std::function<void(bool, const QString&)> done)
 {
