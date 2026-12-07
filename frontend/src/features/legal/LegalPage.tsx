@@ -301,7 +301,7 @@ export default function LegalPage() {
         <Link to="/" className="text-link">
           &larr; Return to Quanta Overview
         </Link>
-        <span style={{ fontSize: "0.8rem", color: "var(--text-muted, #888)" }}>
+        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)" }}>
           This project is under nevatal.id for educational purposes.
         </span>
       </div>

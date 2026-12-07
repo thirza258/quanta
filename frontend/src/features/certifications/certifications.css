@@ -45,7 +45,7 @@
   background: var(--accent-light);
 }
 .certificate-document .certificate-verification-link {
-  font-size: 10px;
+  font-size: var(--text-xs);
   margin: 8px auto 0;
 }
 .certificate-verification-link a {
@@ -239,7 +239,7 @@
 }
 .certificate-document .certificate-kicker {
   letter-spacing: 2px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   margin-bottom: 12px;
 }
 .certificate-document h1 {
@@ -277,7 +277,7 @@
   display: block;
 }
 .certificate-details span {
-  font-size: 10px;
+  font-size: var(--text-xs);
   letter-spacing: 1.5px;
   color: #52634e;
   margin-bottom: 5px;
@@ -286,12 +286,12 @@
   font-weight: 500;
 }
 .certificate-document .certificate-identifier {
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-family: var(--font-mono);
 }
 .certificate-document .certificate-disclosure {
   max-width: 680px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.6;
   margin: 12px auto 0;
 }

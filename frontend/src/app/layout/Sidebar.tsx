@@ -145,8 +145,8 @@ export default function Sidebar({
           <div
             style={{
               padding: "0.5rem 0.25rem 0",
-              fontSize: "0.75rem",
-              color: "var(--text-muted, #888)",
+              fontSize: "var(--text-xs)",
+              color: "var(--muted)",
               display: "flex",
               flexDirection: "column",
               gap: "0.25rem",
@@ -173,8 +173,8 @@ export default function Sidebar({
             </div>
             <div
               style={{
-                fontSize: "0.6875rem",
-                color: "var(--text-muted, #777)",
+                fontSize: "var(--text-xs)",
+                color: "var(--muted)",
               }}
             >
               This project is under nevatal.id for educational purposes.
