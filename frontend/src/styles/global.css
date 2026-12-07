@@ -287,7 +287,9 @@ kbd {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 42px;
+  /* A height, not a fixed one: inside a narrow drawer the label wraps, and a
+   * fixed 42px let the box collapse to the line box instead of growing. */
+  min-height: 42px;
   padding: 0 12px;
   border-radius: 6px;
   font-size: var(--text-sm);
@@ -510,6 +512,12 @@ kbd {
 .breadcrumb-trail a {
   color: var(--muted);
   border-radius: var(--radius-sm);
+  /* A crumb is a navigation control, not a word in a sentence, so WCAG 2.2
+   * §2.5.8's 24px minimum applies to it. An inline anchor is only as tall as
+   * its 12px line box. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
 }
 .breadcrumb-trail a:hover {
   color: var(--primary);
@@ -1539,12 +1547,22 @@ kbd {
   align-items: baseline;
   gap: 10px;
   padding: 12px;
+  /* The whole row is the label, so tapping anywhere on it selects the answer;
+   * the radio itself is still a target in its own right and has to reach the
+   * 24px minimum, which a browser's default 13px control does not. */
   border: 1px solid var(--border);
   border-radius: 5px;
   font-size: var(--text-sm);
   line-height: 1.5;
   margin-top: 8px;
   cursor: pointer;
+}
+.answer-option input[type="radio"],
+.answer-option input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
 }
 .answer-option.selected {
   border-color: #8eaa85;
@@ -4283,4 +4301,29 @@ summary {
 #root > .loading-state,
 #main-content > .loading-state {
   min-height: 100vh;
+}
+
+/* An advertisement has no place on anything a reader prints — a certificate
+ * least of all — and the slot's reserved height would otherwise push the
+ * document onto a second page. */
+@media print {
+  .adsbygoogle,
+  ins.adsbygoogle {
+    display: none !important;
+  }
+}
+
+/* A button whose label is a sentence — "Continue to Algorithmic trading II:
+ * C & HPC" at the foot of a course — cannot keep `white-space: nowrap` on a
+ * phone: `max-width: 100%` does not clip an inline-flex box whose content
+ * refuses to break, so the label pushed the whole page sideways. Below the
+ * tablet breakpoint the label wraps instead. It stays on one line wherever
+ * there is room for one. */
+@media (max-width: 760px) {
+  .button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    min-width: 0;
+  }
 }

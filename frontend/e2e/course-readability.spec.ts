@@ -43,9 +43,23 @@ test("mobile lesson tables scroll by keyboard and numbered instructions retain t
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/learn/0.8");
-  const list = page.locator(".prose ol").first();
-  await expect(list).toHaveCSS("list-style-type", "decimal");
-  await expect(list.locator("li")).toHaveCount(5);
+  // What this test is about is that a numbered instruction keeps its number,
+  // not how many instructions a particular lesson happens to have. It used to
+  // assert that the first ordered list held exactly five items, which broke
+  // the moment the lesson gained a list of steps with sub-steps above it —
+  // a content change, correctly made, failing a rendering test.
+  const lists = page.locator(".prose ol");
+  await expect(lists.first()).toHaveCSS("list-style-type", "decimal");
+  const shape = await lists.first().evaluate((ol) => ({
+    own: Array.from(ol.children).filter((c) => c.tagName === "LI").length,
+    markers: Array.from(ol.querySelectorAll("ol")).every(
+      (nested) => getComputedStyle(nested).listStyleType !== "none",
+    ),
+  }));
+  // Its own items, not those of lists nested inside it: a step that contains
+  // sub-steps is still one step.
+  expect(shape.own).toBeGreaterThan(0);
+  expect(shape.markers, "a nested list lost its markers").toBe(true);
   const tableRegion = page.getByRole("region", { name: "Lesson table" });
   await expect(tableRegion.getByRole("table")).toBeVisible();
   await expect(tableRegion.getByRole("columnheader")).toHaveCount(2);
@@ -61,7 +75,9 @@ test("mobile lesson tables scroll by keyboard and numbered instructions retain t
     ),
   ).toBe(true);
   expect(
-    await list.evaluate((element) => getComputedStyle(element).fontSize),
+    await lists
+      .first()
+      .evaluate((element) => getComputedStyle(element).fontSize),
   ).toBe(
     await page
       .locator(".prose p")

@@ -14,9 +14,16 @@ import { nav } from "../src/app/layout/navigation";
  * its own mobile tab bar and its own checks in `visual.spec.ts`.
  */
 const WIDTHS = [320, 375, 768] as const;
-const ROUTES = nav
-  .map((item) => item.path)
-  .filter((path) => path !== "/simulator");
+const ROUTES = [
+  ...nav.map((item) => item.path).filter((path) => path !== "/simulator"),
+  // Sub-routes are not in the navigation model, so nothing here covered them,
+  // and a "Continue to …" button with a sentence for a label pushed a course
+  // page 44px sideways at 390px before anyone noticed. One page of each shape:
+  // a book course, a long-titled course, and a lesson.
+  "/curriculum/security-analysis",
+  "/curriculum/stock-bots",
+  "/learn/0.8",
+];
 
 /**
  * WCAG 2.2 §2.5.8 asks for a 24×24 CSS-pixel target, and exempts a link whose
