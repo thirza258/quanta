@@ -1,5 +1,6 @@
 """Integration tests for the 5 PRD courses: MSME, Strategy Bridge, Data Hygiene, Conduct, Python."""
 
+import uuid
 from datetime import datetime, timezone
 import pytest
 
@@ -31,7 +32,21 @@ def test_course_metadata_schema_fields():
         assert course["funnel_cta"].get("target_course_id") or course["funnel_cta"].get("target_url")
 
 
+def _register(client):
+    result = client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Analytics Reader",
+            "email": f"{uuid.uuid4().hex}@example.com",
+            "password": "a-long-test-password",
+        },
+    )
+    assert result.status_code == 201, result.text
+    return result.json()
+
+
 def test_analytics_event_recording(client):
+    # Recording stays open to a guest: a visitor's progress is worth keeping.
     res = client.post(
         "/api/v1/analytics/events",
         json={
@@ -46,6 +61,19 @@ def test_analytics_event_recording(client):
     assert data["status"] == "ok"
     assert data["event_id"]
 
+    # Reading is not. Every row carries a user id, a session id and free-form
+    # client metadata, so an anonymous caller must be refused outright.
+    assert client.get("/api/v1/analytics/events").status_code == 401
+
+    _register(client)
+    client.post(
+        "/api/v1/analytics/events",
+        json={
+            "event_type": "course_start",
+            "course_id": "msme-financial-literacy",
+            "session_id": "sess-test-456",
+        },
+    )
     query_res = client.get(
         "/api/v1/analytics/events?course_id=msme-financial-literacy&event_type=course_start"
     )
@@ -53,6 +81,27 @@ def test_analytics_event_recording(client):
     events = query_res.json()["events"]
     assert len(events) >= 1
     assert events[0]["course_id"] == "msme-financial-literacy"
+    # And an account sees its own events only — the guest event recorded
+    # above, which belongs to nobody, must not appear here.
+    assert all(event["session_id"] != "sess-test-123" for event in events)
+
+
+def test_analytics_events_are_not_readable_across_accounts(client):
+    _register(client)
+    client.post(
+        "/api/v1/analytics/events",
+        json={
+            "event_type": "lesson_open",
+            "course_id": "msme-financial-literacy",
+            "session_id": "first-account",
+            "metadata": {"secret": "what the first learner studied"},
+        },
+    )
+    assert client.get("/api/v1/analytics/events").json()["events"]
+
+    client.post("/api/v1/auth/logout")
+    _register(client)
+    assert client.get("/api/v1/analytics/events").json()["events"] == []
 
 
 def test_msme_capstone_validation(client):

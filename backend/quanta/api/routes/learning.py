@@ -58,9 +58,17 @@ def record_event(
 def list_events(
     course_id: str | None = None,
     event_type: str | None = None,
+    user: User = Depends(auth.require_user),
     db: Session = Depends(get_session),
 ):
-    return service.list_analytics_events(course_id, event_type, db)
+    """A signed-in account's own events.
+
+    The POST above is deliberately open, because a guest's progress is worth
+    recording. Reading is not: every row carries a user id, a session id and
+    free-form client metadata, so answering an anonymous caller handed out
+    other people's activity.
+    """
+    return service.list_analytics_events(course_id, event_type, user, db)
 
 
 @router.post("/api/v1/courses/{course_id}/capstone")

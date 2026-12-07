@@ -103,8 +103,20 @@ def record_analytics_event(payload: dict, user: User | None, db: Session):
     return {"status": "ok", "event_id": event.id}
 
 
-def list_analytics_events(course_id: str | None, event_type: str | None, db: Session):
-    query = select(AnalyticsEvent)
+def list_analytics_events(
+    course_id: str | None, event_type: str | None, user: User, db: Session
+):
+    """One account's own analytics events.
+
+    This used to answer any caller, with no account at all, and returned the
+    whole row: another learner's user id, their session id and whatever the
+    client had put in `metadata`. Reading the last hundred events told you who
+    was studying what and when. It is scoped to the caller now, which is the
+    only reading of this endpoint that does not disclose other people's
+    activity — there is no administrator role in this application to grant a
+    wider one to.
+    """
+    query = select(AnalyticsEvent).where(AnalyticsEvent.user_id == user.id)
     if course_id:
         query = query.where(AnalyticsEvent.course_id == course_id)
     if event_type:
