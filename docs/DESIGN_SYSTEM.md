@@ -109,6 +109,15 @@ npx playwright test e2e/visual.spec.ts -u
 
 Never refresh them to silence a diff that has not been understood.
 
+The simulator's screenshots mask the chart canvas and the clock readouts.
+Without that, three of its six shots fail against a baseline generated
+seconds earlier, because both redraw continuously. The panel layout around
+them is still compared.
+
+The 12px floor exempts anything inside `[aria-hidden="true"]`. §3.2 sets a
+floor for meaningful information, and a glyph hidden from assistive
+technology is decoration by declaration.
+
 ## Running the checks
 
 ```
@@ -137,9 +146,9 @@ The redesign runs in six phases.
 | Phase | State |
 | --- | --- |
 | 1. Design foundation | Done — tokens, themes, fonts, primitives, formatting, visual-regression suite. |
-| 2. Application shell | Not started — navigation grouping, header, breadcrumbs, dashboard. |
+| 2. Application shell | Done — §5.2 navigation groups, model-derived breadcrumbs, PageHeader/Section, §8.1 overview. |
 | 3. Trading simulator | Not started — resizable workspace, order ticket, terminology help. |
-| 4. Mobile and tablet | Partly — tables already become cards; navigation and charts remain. |
+| 4. Mobile and tablet | Partly — tables become cards, breadcrumbs collapse; navigation and charts remain. |
 | 5. Learning and research | Not started. |
 | 6. Polish and QA | Not started. |
 
