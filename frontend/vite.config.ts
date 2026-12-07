@@ -24,9 +24,31 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          math: ["katex", "react-markdown", "remark-math", "rehype-katex"],
-          charts: ["lightweight-charts", "recharts"],
+        /**
+         * A function, not the object form, and React first.
+         *
+         * The object form assigns each listed package's whole dependency
+         * subgraph to that chunk, so `recharts` dragged react-dom into
+         * `charts`. The entry needs React, so it then statically imported the
+         * charting chunk, and Vite emitted a modulepreload for it: every
+         * first paint downloaded 598 kB of charting libraries and 405 kB of
+         * KaTeX before anything was drawn. Matching on the module path
+         * instead, with React claimed before anything that depends on it,
+         * leaves `charts` reachable only through the simulator's and the
+         * research pages' dynamic imports, which is where it belongs.
+         */
+        manualChunks(id: string) {
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id))
+            return "react";
+          if (
+            /node_modules\/(katex|rehype-katex|remark-math|remark-gfm|react-markdown)\//.test(
+              id,
+            )
+          )
+            return "math";
+          if (/node_modules\/(lightweight-charts|recharts)\//.test(id))
+            return "charts";
+          return undefined;
         },
       },
     },

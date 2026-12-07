@@ -2734,6 +2734,11 @@ kbd {
   font-size: var(--text-sm);
   color: var(--muted);
   min-height: 180px;
+  /* 180px is right for a spinner inside a panel. A spinner standing in for a
+   * whole route is a different thing: everything below it — the attribution
+   * footer, and the ad slot after that — renders high on the screen and jumps
+   * down when the route arrives. Holding the viewport's height while a route
+   * loads is what keeps that jump out of the layout-shift score. */
 }
 .spinner {
   width: 16px;
@@ -4271,4 +4276,11 @@ summary {
   summary {
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+/* A route-level loading state stands in for a whole page, so it holds the
+ * page's height rather than a panel's. See the note on .loading-state. */
+#root > .loading-state,
+#main-content > .loading-state {
+  min-height: 100vh;
 }

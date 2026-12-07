@@ -72,15 +72,14 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script
-      async
-      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3592604467898331"
-      crossorigin="anonymous"
-    ></script>
-    <!-- Test -->
+    <!-- The loader is already requested in <head>; a second tag here made the
+         browser fetch and evaluate it twice. -->
+    <!-- The slot reserves its height. Without it the ad arrives after first
+         paint, pushes the page down and is, measurably, the whole of this
+         application's layout shift. -->
     <ins
       class="adsbygoogle"
-      style="display: block"
+      style="display: block; min-height: 280px"
       data-ad-client="ca-pub-3592604467898331"
       data-ad-slot="8935247270"
       data-ad-format="auto"

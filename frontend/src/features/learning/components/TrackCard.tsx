@@ -6,9 +6,21 @@ import { trackLabel } from "@/features/learning/model/catalog";
 import { trackProgress } from "@/features/learning/model/progress";
 import type { Track } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
-import MarkdownRenderer from "@/shared/components/MarkdownRenderer";
 import { ArrowUpRight, BookOpen } from "lucide-react";
+import { Suspense, lazy } from "react";
 import { Link } from "react-router-dom";
+
+/**
+ * The course description is the only markdown on the landing page, and no
+ * course description in the catalogue contains a markdown character — all
+ * twenty-eight are plain sentences. Importing the renderer eagerly therefore
+ * pulled react-markdown and KaTeX, 405 kB of maths typesetting, into the
+ * first paint to draw text that needed none of it. Loaded late, with the raw
+ * text as the fallback, the card reads identically either way.
+ */
+const MarkdownRenderer = lazy(
+  () => import("@/shared/components/MarkdownRenderer"),
+);
 export default function TrackCard({ track }: { track: Track }) {
   const { state } = useWorkspace(),
     progress = trackProgress(track, state);
@@ -28,7 +40,9 @@ export default function TrackCard({ track }: { track: Track }) {
       </div>
       <h2>{track.title}</h2>
       <p>
-        <MarkdownRenderer content={track.description} inline />
+        <Suspense fallback={track.description}>
+          <MarkdownRenderer content={track.description} inline />
+        </Suspense>
       </p>
       <div className="track-card-footer">
         <span>

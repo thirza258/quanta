@@ -1,11 +1,16 @@
 import Layout from "@/app/layout/Layout";
-import Curriculum from "@/features/learning/pages/Curriculum";
 import Overview from "@/features/learning/pages/Overview";
 import { WorkspaceProvider } from "@/features/workspace/WorkspaceProvider";
 import { Loading } from "@/shared/components/ui";
 
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+// Overview is the landing route and stays eager. Curriculum was the only
+// other one: it renders TrackCard, which renders a course description through
+// MarkdownRenderer, which pulls react-markdown and KaTeX — so the landing page
+// was preloading 405 kB of maths typesetting to draw a card title. Both
+// Suspense boundaries this needs already exist, in App and in Layout.
+const Curriculum = lazy(() => import("@/features/learning/pages/Curriculum"));
 const TrackDetail = lazy(() => import("@/features/learning/pages/TrackDetail"));
 const LessonReader = lazy(
   () => import("@/features/learning/pages/LessonReader"),
