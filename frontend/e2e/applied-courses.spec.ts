@@ -31,20 +31,24 @@ test("curriculum places careful investing before Security Analysis and searches 
     `${catalog.length} connected courses`,
   );
   const cards = page.locator(".track-grid .track-card");
-  for (const [index, slug] of [
-    "trading-fundamentals",
-    "trading-ethics",
-    "simulator-workshop",
-    "lab-workshop",
-    "intelligent-investor",
-    "security-analysis",
-    "news-to-markets",
-  ].entries()) {
-    await expect(cards.nth(index)).toHaveAttribute(
-      "href",
-      `/curriculum/${slug}`,
-    );
-  }
+
+  // The grid presents the catalogue in its own order. This used to freeze one
+  // particular order as seven literal slugs, which went stale the moment the
+  // curriculum was resequenced and lab-workshop moved from third to
+  // nineteenth — a deliberate content change failing a rendering test.
+  const rendered = await cards.evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("href")),
+  );
+  expect(rendered).toEqual(catalog.map((course) => `/curriculum/${course.id}`));
+
+  // What this test is named for is a claim about sequencing that the
+  // curriculum must keep however it is otherwise reordered: a learner meets
+  // careful investing before Security Analysis.
+  const order = catalog.map((course) => course.id);
+  expect(
+    order.indexOf("intelligent-investor"),
+    "careful investing must come before Security Analysis",
+  ).toBeLessThan(order.indexOf("security-analysis"));
   await page.getByLabel("Search curriculum").fill("hati-hati");
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText(
@@ -95,7 +99,15 @@ for (const course of courses) {
       if (resource.url.endsWith(".zip"))
         expect(bytes.subarray(0, 2).toString()).toBe("PK");
     }
-    const lesson = course.modules.at(-1)!;
+    // The capstone, which says so in its title — not "the last lesson".
+    // Two of these courses have since gained four lessons after their
+    // capstone, and the test was running whichever happened to be last and
+    // asserting the capstone's output against it.
+    const lesson =
+      [...course.modules]
+        .reverse()
+        .find((module) => /capstone/i.test(module.title)) ??
+      course.modules.at(-1)!;
     await page.goto(`/learn/${lesson.id}`);
     await expect(
       page.getByRole("complementary", { name: "Applied study" }),
@@ -158,7 +170,7 @@ for (const course of courses) {
               : course.id === "strategy-lab"
                 ? "Strategy rubric total: 100"
                 : course.id === "intelligent-investor"
-                  ? "Investor plan rubric total: 100"
+                  ? "Capstone rubric total: 100"
                   : course.id === "simulator-workshop"
                     ? "Simulator review checklist: 12 of 12"
                     : course.id === "lab-workshop"

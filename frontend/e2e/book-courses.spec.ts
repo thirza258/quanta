@@ -8,8 +8,18 @@ const catalog = JSON.parse(
     "utf8",
   ),
 ) as Track[];
+// The two full-length book companions. The filter used to be "has parts and
+// is not applied study", which swept in trading-fundamentals once that track
+// gained units of its own — an eight-lesson introduction with two exams and
+// no reading at all, held to assertions written for a thirty-lesson companion
+// with five. A book course is one whose lessons are all book study, and a
+// full-length one carries the complete exam set; this spec is named for both
+// of them and tests that shape.
 const courses = catalog.filter(
-  (track) => track.parts && track.studyType !== "applied",
+  (track) =>
+    track.modules.length > 0 &&
+    track.modules.every((lesson) => lesson.kind === "book-study") &&
+    (track.exams?.length ?? 0) >= 5,
 );
 
 for (const course of courses) {
@@ -37,7 +47,12 @@ for (const course of courses) {
     await expect(page).toHaveURL(
       new RegExp(`#unit-${course.parts!.at(-1)!.id}$`),
     );
-    const capstone = course.modules.at(-1)!;
+    // The course capstone, by title. Security Analysis has since gained an
+    // advanced red-team capstone after it, so "the last lesson" ran that one
+    // and checked it against the first one's output.
+    const capstone =
+      course.modules.find((module) => /capstone/i.test(module.title)) ??
+      course.modules.at(-1)!;
     await page.locator(`.module-row[href="/learn/${capstone.id}"]`).click();
     await expect(page.locator(".learning-room")).toHaveClass(/view-reader/);
     await expect(

@@ -168,6 +168,31 @@ export function TrackArt({
           <circle cx="77" cy="39" r="3" fill="var(--art-fill)" />
         </g>
       ) : null}
+      {/* "terminal": a console with a prompt and a plotted line — the Python
+          course for a reluctant investor. Without a branch of its own that
+          course rendered only the grid background, so its card sat blank
+          beside twenty-seven illustrated ones. */}
+      {kind === "terminal" ? (
+        <g stroke="currentColor">
+          <rect
+            x="40"
+            y="22"
+            width="120"
+            height="78"
+            rx="7"
+            fill="var(--art-fill)"
+          />
+          <path d="M40 38h120" opacity=".5" />
+          <circle cx="51" cy="30" r="2.5" />
+          <circle cx="60" cy="30" r="2.5" />
+          <circle cx="69" cy="30" r="2.5" />
+          <path d="m52 52 7 6-7 6" strokeWidth="2" />
+          <path d="M66 58h22" opacity=".6" />
+          <path d="M52 72h34M52 82h20" opacity=".35" />
+          <path d="m98 88 14-16 11 9 16-24" strokeWidth="2" />
+          <path d="M98 88h50" opacity=".4" />
+        </g>
+      ) : null}
       {kind === "lab" ? (
         <g stroke="currentColor">
           <path d="M85 17h30M91 17v37l-33 48q-5 10 8 10h68q13 0 8-10l-33-48V17" />
