@@ -25,34 +25,32 @@
   font-size: 10px;
 }
 .trading-terminal {
-  --sim-bg: #fff;
-  --sim-panel: #fafbfc;
-  --sim-border: #e2e6ed;
-  --sim-text: #253247;
-  --sim-muted: #7a8799;
-  --sim-hover: #f0f3f9;
-  --sim-accent: #4779cf;
-  --sim-blue-bg: #edf3fd;
+  /* The terminal used to carry its own blue palette, which is why it read as a
+   * separate product from the rest of Quanta. These names are kept, because
+   * ~900 declarations below use them, but each now resolves to the shared
+   * token, so the terminal follows the application's theme. */
+  --sim-bg: var(--surface);
+  --sim-panel: var(--surface-sunken);
+  --sim-border: var(--border);
+  --sim-text: var(--text);
+  --sim-muted: var(--muted);
+  --sim-hover: var(--hover);
+  --sim-accent: var(--primary);
+  --sim-blue-bg: var(--primary-soft);
   background: var(--sim-bg);
   color: var(--sim-text);
   height: calc(100dvh - 48px);
   min-height: 600px;
   display: flex;
   flex-direction: column;
-  font-size: 12px;
+  /* 13px, not 12px: §3.2 keeps 12px as the floor for small labels only. */
+  font-size: var(--text-dense);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
 }
-.trading-terminal.dark {
-  --sim-bg: #101722;
-  --sim-panel: #131c29;
-  --sim-border: #263144;
-  --sim-text: #d5ddeb;
-  --sim-muted: #7e8da5;
-  --sim-hover: #1d2a3d;
-  --sim-accent: #7ba9ef;
-  --sim-blue-bg: #192a45;
-}
+/* No dark override is needed any more. The .dark class still tracks
+ * document.documentElement.dataset.theme, and the tokens above already flip
+ * with it, so the terminal's dark theme is the application's dark theme. */
 .trading-terminal:fullscreen {
   height: 100dvh;
 }

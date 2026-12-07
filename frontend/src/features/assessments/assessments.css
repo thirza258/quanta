@@ -54,7 +54,7 @@
 }
 .course-unit-links span {
   min-width: 24px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   color: var(--accent);
 }
 .course-unit-heading {

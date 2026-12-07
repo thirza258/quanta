@@ -1,52 +1,17 @@
 @import "tailwindcss";
+@import "./tokens.css";
 @import "../features/assessments/assessments.css";
+/* Colour, type, space, radius and elevation are defined in tokens.css, which
+ * is imported above. What remains here is how the document itself is set. */
 :root {
-  /* Shared type scale: metadata, interface copy, reading text, and headings. */
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.25rem;
-  --text-2xl: 1.5rem;
-  --text-3xl: 2rem;
-  --text-display: 2.75rem;
-  --text-title: clamp(1.75rem, 1.35rem + 1vw, 2rem);
-  font-family: "Inter Variable", Inter, sans-serif;
-  color: #28342f;
-  background: #fff;
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --bg: #fff;
-  --surface: #f8faf8;
-  --sidebar: #f8f9f7;
-  --text: #28342f;
-  --muted: #6d776f;
-  --secondary: #626e66;
-  --border: #e7eae5;
-  --accent: #295b48;
-  --accent-hover: #1e4939;
-  --accent-light: #eaf0e9;
-  --art-fill: #f1f5ed;
-  --negative: #b76070;
-  --shadow: 0 15px 55px #1d332312;
-  color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #141518;
-  --surface: #1c1d22;
-  --sidebar: #101114;
-  --text: #f0f1f3;
-  --muted: #797f8c;
-  --secondary: #9ea3ac;
-  --border: #282a30;
-  --accent: #3ec893;
-  --accent-hover: #56d69e;
-  --accent-light: #1b2621;
-  --art-fill: #22242a;
-  --negative: #e69ca7;
-  --shadow: 0 15px 55px #00000066;
-  color-scheme: dark;
   background: var(--bg);
   color: var(--text);
 }
@@ -158,7 +123,7 @@ svg {
 code,
 pre,
 kbd {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
 }
 .muted {
   color: var(--muted);
@@ -839,7 +804,7 @@ kbd {
   border: 1px solid #dfe7d5;
   padding: 6px 10px;
   border-radius: 4px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: #859473;
   transform: rotate(-5deg);
@@ -959,7 +924,7 @@ kbd {
   font-size: var(--text-xs);
   letter-spacing: 1.3px;
   color: var(--muted);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
 }
 .level-badge {
   font-size: var(--text-xs);
@@ -1253,7 +1218,7 @@ kbd {
   border-radius: 50%;
   font-size: var(--text-xs);
   color: var(--muted);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
 }
 .module-state.complete {
   background: var(--accent-light);
@@ -1494,7 +1459,7 @@ kbd {
 .answer-letter {
   font-size: var(--text-xs);
   color: var(--muted);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
 }
 .quiz-feedback {
   padding: 13px;
@@ -1675,7 +1640,7 @@ kbd {
   margin-bottom: 10px;
 }
 .slider-field strong {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-weight: 400;
   color: var(--accent);
   font-size: var(--text-xs);
@@ -1792,7 +1757,7 @@ kbd {
 }
 .metrics-grid strong {
   display: block;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-base);
   font-weight: 400;
   letter-spacing: -0.7px;
@@ -1930,7 +1895,7 @@ kbd {
   border-collapse: collapse;
   width: 100%;
   font-size: var(--text-xs);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
 }
 .table-scroll th {
   text-align: left;
@@ -1962,7 +1927,7 @@ kbd {
   grid-template-columns: 33px repeat(12, minmax(20px, 1fr));
   gap: 3px;
   margin-bottom: 4px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   min-width: 335px;
 }
@@ -1998,7 +1963,7 @@ kbd {
   text-transform: capitalize;
 }
 .all-metrics strong {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 400;
 }
@@ -2078,7 +2043,7 @@ kbd {
   margin-top: 27px;
 }
 .research-step > span {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   color: #a0ad96;
   font-size: var(--text-xs);
   margin-top: 3px;
@@ -2191,7 +2156,7 @@ kbd {
 }
 .valuation-hero-number strong {
   display: block;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-display);
   color: var(--accent);
   font-weight: 400;
@@ -2225,7 +2190,7 @@ kbd {
   color: var(--muted);
 }
 .value-comparison strong {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 400;
   color: var(--secondary);
@@ -2244,7 +2209,7 @@ kbd {
   color: var(--secondary);
 }
 .valuation-metrics strong {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 400;
   text-align: right;
@@ -2281,7 +2246,7 @@ kbd {
 }
 .swap-output strong {
   display: block;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-2xl);
   font-weight: 400;
   color: var(--accent);
@@ -2320,7 +2285,7 @@ kbd {
   color: var(--muted);
 }
 .paper-stats strong {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xl);
   letter-spacing: -0.6px;
   font-weight: 400;
@@ -2505,7 +2470,7 @@ kbd {
 .experiment-metric strong {
   display: block;
   font-size: var(--text-base);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-weight: 400;
   margin-top: 9px;
 }
@@ -2572,7 +2537,7 @@ kbd {
   margin-top: 18px;
 }
 .inline-code {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-xs);

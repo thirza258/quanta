@@ -46,7 +46,7 @@ export default function CodeEditor({
       }
       options={{
         fontSize: 12,
-        fontFamily: "JetBrains Mono, monospace",
+        fontFamily: "IBM Plex Mono, ui-monospace, Menlo, Consolas, monospace",
         minimap: { enabled: false },
         padding: { top: 18, bottom: 14 },
         scrollBeyondLastLine: false,

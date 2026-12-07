@@ -40,7 +40,7 @@ export default function FinancialChart({
           color: dark ? "#141518" : "#ffffff",
         },
         textColor: dark ? "#797f8c" : "#8a918d",
-        fontFamily: "JetBrains Mono, monospace",
+        fontFamily: "IBM Plex Mono, ui-monospace, Menlo, Consolas, monospace",
         fontSize: 10,
         attributionLogo: true,
       },

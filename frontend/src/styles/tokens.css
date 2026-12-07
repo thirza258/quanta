@@ -1,0 +1,225 @@
+/* Quanta design tokens — the single source of truth for colour, type, space,
+ * radius and elevation across every feature (PRD §4.1, §4.2).
+ *
+ * Rules for anyone editing this file:
+ *
+ * 1. Features consume tokens. A feature stylesheet must not invent a brand
+ *    colour of its own; that is what made the simulator look like a separate
+ *    product from the rest of the application.
+ * 2. Every text colour here is checked against the surface it is used on by
+ *    `scripts/check-contrast.mjs`, which runs in the test suite. WCAG 2.2 AA
+ *    wants 4.5:1 for body text, and the values below clear it in both themes.
+ *    Three of the PRD's starting colours did not, which §4.1 anticipated by
+ *    asking for them to be validated: text-secondary #64748B (4.40), positive
+ *    #16835D (4.37) and warning #B7791F (3.36) on the #F4F6F9 background.
+ *    They are darkened here by the smallest amount that reaches AA.
+ * 3. Dark mode is designed, not inverted (§4.2).
+ */
+
+:root {
+  /* ---- Brand ramp -------------------------------------------------- */
+  /* A single blue family. Deep navy for structure, mid blue for action. */
+  --blue-50: #eef3fb;
+  --blue-100: #e8effa;
+  --blue-200: #c8d9f1;
+  --blue-300: #9bb8e4;
+  --blue-400: #5b82c9;
+  --blue-500: #2457a7;
+  --blue-600: #1f4c93;
+  --blue-700: #193e78;
+  --blue-800: #14315f;
+  --blue-900: #0f2545;
+
+  /* ---- Neutral ramp ------------------------------------------------- */
+  --slate-25: #fafbfd;
+  --slate-50: #f4f6f9;
+  --slate-100: #edf1f6;
+  --slate-200: #dce2ea;
+  --slate-300: #c3ccd9;
+  --slate-400: #94a3b8;
+  --slate-500: #5e6e83;
+  --slate-600: #46556b;
+  --slate-700: #354153;
+  --slate-800: #232d3c;
+  --slate-900: #182230;
+
+  /* ---- Semantic surfaces -------------------------------------------- */
+  --bg: #f4f6f9; /* application background */
+  --surface: #ffffff; /* cards, panels, tables */
+  --surface-sunken: #edf1f6; /* table headers, inset strips, toolbars */
+  --surface-raised: #ffffff; /* popovers and dialogs above a panel */
+  --sidebar: #ffffff;
+
+  /* ---- Semantic text ------------------------------------------------- */
+  --text: #182230; /* 14.80:1 on --bg */
+  --secondary: #46556b; /* 7.00:1 on --bg */
+  --muted: #5e6e83; /* 4.81:1 on --bg — still AA, so it may carry meaning */
+  --text-on-primary: #ffffff;
+
+  /* ---- Lines and elevation ------------------------------------------- */
+  --border: #dce2ea;
+  --border-strong: #c3ccd9;
+  --hover: #edf1f6; /* row and control hover on a panel */
+  --hover-strong: #e2e8f1; /* pressed, or hover on a sunken strip */
+  --selected: #e8effa;
+  --focus-ring: #2457a7;
+  --shadow-sm: 0 1px 2px #1822300f;
+  --shadow: 0 2px 8px #18223014;
+  --shadow-lg: 0 12px 32px #1822301f;
+
+  /* ---- Action ---------------------------------------------------------- */
+  --primary: #2457a7; /* 6.47:1 on --bg, 7.01:1 white-on-fill */
+  --primary-hover: #1f4c93;
+  --primary-active: #193e78;
+  --primary-soft: #e8effa;
+  --primary-soft-border: #c8d9f1;
+
+  /* ---- Status ---------------------------------------------------------- */
+  /* Colour never carries meaning alone (§11): these pair with a sign, a label
+   * or an icon everywhere they are used. */
+  --positive: #157b58; /* 4.84:1 on --bg */
+  --positive-soft: #e3f3ec;
+  --negative: #c23d42; /* 4.80:1 on --bg */
+  --negative-soft: #fceff0;
+  --warning: #956219; /* 4.80:1 on --bg */
+  --warning-soft: #f8efdf;
+  --info: #2563a6; /* 5.68:1 on --bg */
+  --info-soft: #e7f0fa;
+
+  /* ---- Typography (§3) ------------------------------------------------- */
+  /* Inter for the interface, IBM Plex Mono for anything with a decimal point
+   * in it: prices, quantities, order ids, timestamps and code. */
+  --font-sans:
+    "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem; /* 12px — the floor for anything meaningful */
+  --text-dense: 0.8125rem; /* 13px — dense table cells and toolbars */
+  --text-sm: 0.875rem; /* 14px — interface copy, table content */
+  --text-base: 1rem; /* 16px — body and long-form reading */
+  --text-lg: 1.125rem; /* 18px — subsection title */
+  --text-xl: 1.375rem; /* 22px — section title */
+  --text-2xl: 1.625rem; /* 26px — page title */
+  --text-3xl: 1.875rem; /* 30px — page title, roomy */
+  --text-display: 2.25rem;
+  --text-title: clamp(1.625rem, 1.3rem + 0.9vw, 1.875rem);
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-numeric: 500; /* financial values */
+  --weight-semibold: 600;
+  --weight-title: 650;
+
+  --leading-tight: 1.25;
+  --leading-snug: 1.4;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.7; /* lesson prose */
+
+  /* ---- Space ----------------------------------------------------------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* ---- Radius ---------------------------------------------------------- */
+  /* Restrained: this is an analytical tool, not a consumer card deck. */
+  --radius-sm: 3px;
+  --radius: 5px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  /* ---- Layout ---------------------------------------------------------- */
+  --sidebar-width: 236px;
+  --sidebar-width-collapsed: 60px;
+  --header-height: 52px;
+  --content-max: 1680px;
+
+  /* ---- Motion ---------------------------------------------------------- */
+  --ease: cubic-bezier(0.2, 0, 0.1, 1);
+  --duration-fast: 90ms;
+  --duration: 150ms;
+
+  /* ---- Breakpoints (documentation; media queries cannot read a var) ----- */
+  --bp-mobile-sm: 320px;
+  --bp-mobile: 375px;
+  --bp-tablet: 768px;
+  --bp-desktop: 1024px;
+  --bp-desktop-lg: 1440px;
+
+  /* ---- Compatibility aliases ------------------------------------------- */
+  /* ~600 existing declarations already read these names. Keeping them means
+   * the palette change reaches every feature without touching every file. */
+  --accent: var(--primary);
+  --accent-hover: var(--primary-hover);
+  --accent-light: var(--primary-soft);
+  --art-fill: var(--surface-sunken);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  /* Deep charcoal with a blue cast, and panels that separate from it clearly.
+   * Not an inversion: the ramps are rebuilt so that saturated status colours
+   * stay legible rather than glowing. */
+  --bg: #12161c;
+  --surface: #1a1f27;
+  --surface-sunken: #161b22;
+  --surface-raised: #222935;
+  --sidebar: #141920;
+
+  --text: #e6eaf0; /* 15.03:1 on --bg */
+  --secondary: #aeb9c9; /* 9.14:1 */
+  --muted: #94a3b8; /* 7.08:1 */
+  --text-on-primary: #0f1620;
+
+  --border: #2a323d;
+  --border-strong: #3a4553;
+  --hover: #232935;
+  --hover-strong: #2c3340;
+  --selected: #1b2b44;
+  --focus-ring: #6e9be0;
+  --shadow-sm: 0 1px 2px #00000052;
+  --shadow: 0 2px 10px #00000066;
+  --shadow-lg: 0 14px 38px #00000080;
+
+  --primary: #6e9be0; /* 6.42:1 on --bg */
+  --primary-hover: #8fb4ea;
+  --primary-active: #a8c6f0;
+  --primary-soft: #1b2b44;
+  --primary-soft-border: #2c3e5c;
+
+  --positive: #3fbf8f; /* 7.83:1 */
+  --positive-soft: #15291f;
+  --negative: #f2767d; /* 6.62:1 */
+  --negative-soft: #2d1a1d;
+  --warning: #e0a64a; /* 8.40:1 */
+  --warning-soft: #2a2114;
+  --info: #6fa8e8; /* 7.30:1 */
+  --info-soft: #152333;
+
+  color-scheme: dark;
+}
+
+/* Financial values line up only if the digits are the same width. Applied to
+ * every price, quantity, percentage and currency figure in the product. */
+.num,
+.tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-weight: var(--weight-numeric);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration: 0ms;
+  }
+}

@@ -3,7 +3,8 @@ import "@/styles/global.css";
 // Course overrides follow the shared baseline at every viewport size.
 import "@/features/learning/course-layout.css";
 import "@fontsource-variable/inter";
-import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
 import type { ErrorInfo, ReactNode } from "react";
 import { Component } from "react";
 import { createRoot } from "react-dom/client";

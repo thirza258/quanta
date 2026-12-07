@@ -287,7 +287,7 @@
 }
 .certificate-document .certificate-identifier {
   font-size: 10px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
 }
 .certificate-document .certificate-disclosure {
   max-width: 680px;

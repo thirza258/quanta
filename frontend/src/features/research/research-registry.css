@@ -305,7 +305,7 @@
 }
 .registry-card-metrics dd {
   margin: 0;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
   color: var(--text);
 }
