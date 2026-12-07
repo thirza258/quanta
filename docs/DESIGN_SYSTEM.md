@@ -46,9 +46,22 @@ error is announced and worded, not signalled by a red border.
 
 ### What is deliberately not a token
 
-Course artwork (the beiges and olives in `global.css`) and the diverging
-data-visualisation ramp in `experiment-detail.css` (`--xd-div-*`). Those are
-illustration and data encoding, not brand colour, and they are left alone.
+Three things, and `frontend/src/styles/palette.test.ts` is where the list
+lives, because an exemption a reviewer cannot see is indistinguishable from an
+oversight. That test walks every stylesheet under `src/features` and
+`src/design-system` and fails on a literal colour.
+
+* **The printed certificate** (`certifications.css`). It is a document, not
+  application chrome. Its cream and sage are the paper and the seal, and they
+  must not change when the interface theme does — a certificate exported in
+  dark mode is still a certificate.
+* **The diverging ramp** (`--xd-div-*` in `experiment-detail.css`), with the
+  three chart neutrals beside it. A diverging scale has to be perceptually
+  even end to end, which no semantic token can promise. The exemption is
+  scoped to those property names; the rest of that file is held to the rule.
+* **Course artwork** — the beiges and olives in `global.css`. That file is not
+  walked yet; it carries a budget instead, a number that may fall freely and
+  cannot rise without a reviewer being asked why.
 
 ## Typography
 
@@ -177,7 +190,7 @@ The redesign runs in six phases.
 | 2. Application shell | Done — §5.2 navigation groups, model-derived breadcrumbs, PageHeader/Section, §8.1 overview. |
 | 3. Trading simulator | Done — one palette, 12px floor, sortable blotters, order ticket, glossary, resettable layout. |
 | 4. Mobile and tablet | Done — every nav route fits and stays tappable at 320/375/768, blotters become cards. |
-| 5. Learning and research | Not started. |
+| 5. Learning and research | Done — one palette everywhere, guarded by a test; §8.1 activity; corrected help. |
 | 6. Polish and QA | Not started. |
 
 The Qt desktop application adopts the same tokens after the web phases, so that

@@ -329,49 +329,8 @@
   }
 }
 
-/* ---- PageHeader and Section -------------------------------------------- */
+/* ---- Section ----------------------------------------------------------- */
 
-.ds-page-header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-6);
-}
-.ds-page-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-.ds-page-title-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-}
-.ds-page-title-text h1 {
-  margin: 0;
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-title);
-  line-height: var(--leading-tight);
-  color: var(--text);
-}
-.ds-page-title-text p {
-  margin: var(--space-2) 0 0;
-  max-width: 68ch;
-  font-size: var(--text-sm);
-  color: var(--secondary);
-}
-.ds-page-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
 .ds-section {
   margin-top: var(--space-8);
 }
@@ -446,4 +405,48 @@
 }
 .summary-sync {
   justify-content: flex-start;
+}
+/* §8.1 recent trading activity: the last few fills, as a list rather than a
+   table, because four rows of four fields do not need a header. */
+.summary-activity h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.summary-activity ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.summary-activity li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.summary-activity li > span:first-child {
+  font-weight: var(--weight-semibold);
+}
+.summary-activity .num,
+.summary-activity time {
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+}
+.summary-activity time {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+/* The terminal defines these two for its own panels; the dashboard shows the
+   same gain and loss, so it uses the same names. */
+.summary-activity .sim-up {
+  color: var(--positive);
+}
+.summary-activity .sim-down {
+  color: var(--negative);
 }

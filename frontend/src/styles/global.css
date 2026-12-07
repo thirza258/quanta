@@ -146,15 +146,19 @@ kbd {
 }
 .skip-link {
   position: fixed;
+  /* Off the top by its own height, not by a guess: at 320px the link wraps to
+   * two lines, grows past the 50px it was hidden behind, and a blue stub
+   * appeared above the breadcrumb on every page. */
   left: 250px;
-  top: -50px;
+  top: 10px;
+  transform: translateY(-200%);
   z-index: 100;
   background: var(--accent);
-  color: var(--bg);
+  color: var(--text-on-primary);
   padding: 10px;
 }
 .skip-link:focus {
-  top: 10px;
+  transform: none;
 }
 .app-shell {
   display: flex;
@@ -516,11 +520,11 @@ kbd {
 .connection-status > span {
   height: 5px;
   width: 5px;
-  background: #aaa;
+  background: var(--muted);
   border-radius: 100%;
 }
 .connection-status.online > span {
-  background: #77a280;
+  background: var(--positive);
 }
 .top-avatar {
   height: 27px;
@@ -607,7 +611,7 @@ kbd {
    * var(--bg), which happened to work in both themes but said nothing. */
   color: var(--text-on-primary);
   border-color: var(--accent);
-  box-shadow: 0 2px 2px #00000008;
+  box-shadow: var(--shadow-sm);
 }
 .button.primary:hover {
   background: var(--accent-hover);
@@ -617,7 +621,7 @@ kbd {
   border-color: var(--border);
   background: var(--surface);
   color: var(--secondary);
-  box-shadow: 0 1px 2px #00000004;
+  box-shadow: var(--shadow-sm);
 }
 .button.secondary:hover {
   border-color: var(--border-strong);
@@ -631,7 +635,7 @@ kbd {
 .button.danger {
   background: var(--negative);
   border-color: var(--negative);
-  color: #fff;
+  color: var(--text-on-primary);
 }
 .full-width {
   width: 100%;
@@ -1109,7 +1113,15 @@ kbd {
    * user already knows from every other tab bar. */
   max-width: 100%;
   overflow-x: auto;
+  /* Explicit, because an ancestor's wrap would otherwise stack the tabs
+   * instead of letting the strip scroll. */
+  flex-wrap: nowrap;
   scrollbar-width: none;
+  /* A non-visible overflow-x makes overflow-y non-visible too, and the active
+   * tab's underline sits a pixel below the content box to meet the toolbar
+   * border. Without this the strip clipped it and gained a 1px scroll. */
+  padding-bottom: 1px;
+  margin-bottom: -1px;
 }
 .tabs::-webkit-scrollbar {
   display: none;
@@ -2772,7 +2784,7 @@ kbd {
 .segmented > button.active {
   background: var(--bg);
   color: var(--accent);
-  box-shadow: 0 1px 4px #0000000a;
+  box-shadow: var(--shadow-sm);
 }
 .dialog-actions {
   display: flex;
@@ -2864,25 +2876,25 @@ kbd {
   color: var(--primary);
 }
 :root[data-theme="dark"] .continue-card .small-circle {
-  border-color: #2b3d34;
+  border-color: var(--border);
   color: var(--primary);
 }
 :root[data-theme="dark"] .continue-track > span {
-  color: #606570;
+  color: var(--muted);
 }
 :root[data-theme="dark"] .orbital-line,
 :root[data-theme="dark"] .orbital-line:after {
-  border-color: #ffffff14;
+  border-color: var(--border);
 }
 :root[data-theme="dark"] .formula-tag {
   background: var(--surface-sunken);
-  border-color: #2d3037;
+  border-color: var(--border);
   color: var(--muted);
 }
 :root[data-theme="dark"] .level-badge {
   background: var(--surface-sunken);
-  border-color: #2e3038;
-  color: #a8adb6;
+  border-color: var(--border);
+  color: var(--secondary);
 }
 :root[data-theme="dark"] .level-badge.intermediate {
   background: #252420;
@@ -2901,19 +2913,19 @@ kbd {
 }
 :root[data-theme="dark"] .avatar,
 :root[data-theme="dark"] .top-avatar {
-  background: #26282f;
-  color: #c4c8d0;
-  border-color: #343740;
+  background: var(--surface-sunken);
+  color: var(--text);
+  border-color: var(--border);
 }
 :root[data-theme="dark"] .track-art {
   opacity: 0.65;
 }
 :root[data-theme="dark"] .track-card:hover {
-  border-color: #3e424d;
-  box-shadow: 0 4px 17px rgba(0, 0, 0, 0.4);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-lg);
 }
 :root[data-theme="dark"] ::selection {
-  background: #234d3d;
+  background: var(--selected);
   color: var(--text);
 }
 @media (min-width: 1600px) {

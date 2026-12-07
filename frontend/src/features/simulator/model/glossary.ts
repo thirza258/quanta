@@ -7,11 +7,23 @@
  * agree; if they ever stop agreeing, the text here is the thing that is wrong.
  *
  * The rules referenced:
- *   exposure()      engine.cpp — equity = cash + Σ(mark × quantity)
- *                                gross  = Σ|mark × quantity|
- *   buying_power()  engine.cpp — margin: max(0, 2 × equity − gross)
- *                                cash:   the cash balance itself
- *   called()        engine.cpp — gross > 0 and equity < maintenance × gross
+ *   exposure()         equity = cash + Σ(mark × quantity)
+ *                      gross  = Σ|mark × quantity|
+ *   buying_power()     margin: max(0, 2 × equity − gross); cash: the balance
+ *   called()           gross > 0 and equity < maintenance × gross
+ *   execution_price()  market and trailing: bar.open; stop: max/min(open,
+ *                      stop) on the bar it triggers; stop-limit: no fill on
+ *                      the trigger bar, then limit rules; limit: open when
+ *                      the open is already through it, else the limit, and
+ *                      never on a touch alone
+ *   friction           (slippage_bps + spread_bps / 2) / 10000, against the
+ *                      fill in both directions
+ *   participation      a fill takes at most bar.volume × participation
+ *   DAY                expires at the session boundary
+ *   realized           flow × closing − allocated basis − commission
+ *   position.cost      signed, so value − cost is unrealized either way;
+ *                      opening carries the commission only when no closing
+ *                      leg already did
  *   INITIAL_MARGIN 0.5 · MAINTENANCE_MARGIN 0.3 · BORROW_RATE 0.05 / 252
  */
 
@@ -53,8 +65,9 @@ export const GLOSSARY = {
   realized: {
     label: "What realized P&L means",
     text:
-      "The result of positions you have closed, after commission. It does " +
-      "not move when a price moves; only a fill changes it.",
+      "What you took in on the shares you closed, less the cost allocated " +
+      "to them and less the commission. It does not move when a price " +
+      "moves; only a fill changes it.",
   },
   unrealized: {
     label: "What unrealized P&L means",
@@ -66,9 +79,10 @@ export const GLOSSARY = {
   averageCost: {
     label: "What average cost means",
     text:
-      "What the shares you still hold cost you, including commission, " +
-      "divided by how many there are. Adding to a position moves it; " +
-      "reducing one does not.",
+      "What the shares you still hold cost you, commission included, " +
+      "divided by how many there are. Adding to a position moves it. " +
+      "Reducing one does not: closing takes away its share of the cost in " +
+      "the same proportion, which leaves the average where it was.",
   },
   maintenance: {
     label: "What a margin call means",
@@ -87,29 +101,40 @@ export const GLOSSARY = {
   marketOrder: {
     label: "What a market order does",
     text:
-      "Trades at the next bar's price, whatever it is. It will fill; the " +
-      "price is what you give up. The preview's estimate uses the last " +
-      "price, so the fill can differ.",
+      "Trades at the open of the next bar, whatever that turns out to be, " +
+      "plus the modelled friction. It will fill; the price is what you give " +
+      "up. The preview estimates from the last close, so the fill differs " +
+      "whenever the bar opens somewhere else.",
   },
   limitOrder: {
     label: "What a limit order does",
     text:
-      "Sets the worst price you will accept. It fills only if the market " +
-      "reaches it, so it controls your price and not whether you trade.",
+      "Sets the worst price you will accept, and never fills worse than it. " +
+      "The bar has to trade through your limit, not merely touch it — this " +
+      "model will not assume you were first in the queue. It controls your " +
+      "price, not whether you trade at all.",
   },
   stopOrder: {
     label: "What a stop order does",
     text:
-      "Sits inactive until the price trades through your stop, then becomes " +
-      "a market order. It is how a loss is capped, and it does not guarantee " +
-      "the price you set.",
+      "Sits inactive until a bar reaches your stop, then trades on that same " +
+      "bar at the stop — or at the open, if the market gapped past it. That " +
+      "gap is the reason a stop caps a loss without guaranteeing a price.",
+  },
+  stopLimitOrder: {
+    label: "What a stop-limit order does",
+    text:
+      "The stop wakes the order; the limit then governs the price. It " +
+      "becomes a limit order rather than a market one, so it can sit " +
+      "unfilled, and the earliest it can trade is the bar after it " +
+      "triggered. You keep control of the price and give up the certainty.",
   },
   trailingStop: {
     label: "What a trailing stop does",
     text:
-      "A stop that follows the best price reached by the percentage you " +
-      "choose, and never moves back. It locks in a gain without naming a " +
-      "level in advance.",
+      "A stop held the percentage you choose below the highest price the " +
+      "position has seen. It ratchets up and never back down. This account " +
+      "trails stops on exits only, so it is a sell.",
   },
   bracket: {
     label: "What a bracket does",
@@ -122,7 +147,8 @@ export const GLOSSARY = {
     label: "What time in force means",
     text:
       "How long an unfilled order survives. GTC rests until it trades or you " +
-      "cancel it; DAY expires at the close of the session it was placed in.",
+      "cancel it. DAY expires at the boundary of the session it was placed " +
+      "in, whether or not it ever came close to filling.",
   },
   notional: {
     label: "What notional means",
@@ -132,8 +158,17 @@ export const GLOSSARY = {
     label: "What slippage means",
     text:
       "The difference between the price you expected and the price you got. " +
-      "The engine fills on the following bar, so a market order in a moving " +
-      "market will show some.",
+      "This run models it as a fixed friction — the slippage setting plus " +
+      "half the spread — charged against you on every market fill, on top " +
+      "of wherever the next bar happens to open.",
+  },
+  participation: {
+    label: "Why an order fills in pieces",
+    text:
+      "A fill cannot take more of a bar than the participation setting " +
+      "allows of its volume. A large order in a quiet bar therefore fills " +
+      "partly and keeps working, which is what a real order of that size " +
+      "would do.",
   },
 } as const satisfies Record<string, Term>;
 

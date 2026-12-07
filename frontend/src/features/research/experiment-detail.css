@@ -10,15 +10,15 @@
   --xd-grid: var(--border);
   --xd-baseline: #b9c0bb;
   --xd-zero: #8f9892;
-  --xd-hover: #29334a0d;
+  --xd-hover: var(--hover);
   /* Status (always paired with an icon and a label). */
-  --xd-warn: #8a5d0a;
-  --xd-warn-text: #7a5208;
-  --xd-warn-bg: #fbf3e2;
-  --xd-warn-border: #ecdcb6;
-  --xd-fail-text: #a24557;
-  --xd-fail-bg: #fbeef0;
-  --xd-fail-border: #f0d3d8;
+  --xd-warn: var(--warning);
+  --xd-warn-text: var(--warning);
+  --xd-warn-bg: var(--warning-soft);
+  --xd-warn-border: var(--warning-soft-border);
+  --xd-fail-text: var(--negative);
+  --xd-fail-bg: var(--negative-soft);
+  --xd-fail-border: var(--negative-soft-border);
   /* Diverging Sharpe scale: blue (positive) / grey / rose (negative).
      Four steps per arm, CVD-checked; ink chosen per step for 4.5:1. */
   --xd-div-0: #eef0ed;
@@ -37,14 +37,6 @@
   --xd-context: #7a818d;
   --xd-baseline: #3d4048;
   --xd-zero: #5d626c;
-  --xd-hover: #ffffff0d;
-  --xd-warn: #e0b25a;
-  --xd-warn-text: #e0b25a;
-  --xd-warn-bg: #2a2416;
-  --xd-warn-border: #4a3d1f;
-  --xd-fail-text: #e69ca7;
-  --xd-fail-bg: #2c1c20;
-  --xd-fail-border: #4d2c33;
   --xd-div-0: #2a2d33;
   --xd-div-p1: #384655;
   --xd-div-p2: #47647d;

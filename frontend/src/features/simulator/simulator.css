@@ -1267,7 +1267,7 @@
     bottom: 30px;
     width: 300px;
     z-index: 10;
-    box-shadow: -8px 0 25px var(--shadow-panel, rgba(0, 0, 0, 0.08));
+    box-shadow: var(--shadow-lg);
   }
   .sim-right-resize {
     display: none;

@@ -289,12 +289,12 @@
 }
 
 .course-node-card.is-prerequisite-of-selected {
-  border-color: #2563eb;
+  border-color: var(--info);
   background: rgba(37, 99, 235, 0.03);
 }
 
 .course-node-card.is-unlocked-by-selected {
-  border-color: #16a34a;
+  border-color: var(--positive);
   background: rgba(22, 163, 74, 0.03);
 }
 
@@ -325,14 +325,10 @@
 }
 
 .readiness-pill.completed {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--positive-soft);
+  color: var(--positive);
 }
 
-:root[data-theme="dark"] .readiness-pill.completed {
-  background: #14532d;
-  color: #86efac;
-}
 
 .readiness-pill.in_progress {
   background: var(--accent-light);
@@ -340,14 +336,10 @@
 }
 
 .readiness-pill.ready {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--info-soft);
+  color: var(--info);
 }
 
-:root[data-theme="dark"] .readiness-pill.ready {
-  background: #082f49;
-  color: #7dd3fc;
-}
 
 .readiness-pill.locked {
   background: var(--surface);
@@ -509,11 +501,11 @@
 }
 
 .conn-link-chip.prereq-badge {
-  border-color: #93c5fd;
+  border-color: var(--info-soft-border);
 }
 
 .conn-link-chip.unlock-badge {
-  border-color: #86efac;
+  border-color: var(--positive-soft-border);
 }
 
 .skill-tag-pill {
@@ -596,7 +588,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--text-on-primary);
 }
 
 .pathway-steps-timeline {
@@ -637,7 +629,7 @@
   height: 24px;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
+  color: var(--text-on-primary);
   font-size: var(--text-xs);
   font-weight: 700;
   display: flex;

@@ -1,22 +1,17 @@
 /* Research registry: the experiment list (/research) and the composer
-   (/research/new). Colours come from the global tokens; the amber and red
-   used for warnings and risk have no global token, so they are defined here
-   for both themes. */
+   (/research/new).
+
+   The amber and red used for medium and high risk were defined here, for both
+   themes, because the application had no token for them. It does now, and
+   these names are kept only so the ~40 declarations below need not change:
+   each is an alias, and both flip with the theme on their own. */
 :root {
-  --registry-medium: #85621a;
-  --registry-medium-bg: #faf3e2;
-  --registry-medium-border: #ecdfbe;
-  --registry-high: #a3485a;
-  --registry-high-bg: #fbeef0;
-  --registry-high-border: #f0d4da;
-}
-:root[data-theme="dark"] {
-  --registry-medium: #d9bd84;
-  --registry-medium-bg: #26231b;
-  --registry-medium-border: #3d3626;
-  --registry-high: #e69ca7;
-  --registry-high-bg: #2b1c20;
-  --registry-high-border: #4a2b32;
+  --registry-medium: var(--warning);
+  --registry-medium-bg: var(--warning-soft);
+  --registry-medium-border: var(--warning-soft-border);
+  --registry-high: var(--negative);
+  --registry-high-bg: var(--negative-soft);
+  --registry-high-border: var(--negative-soft-border);
 }
 
 /* ------------------------------------------------------------ shared */
@@ -220,7 +215,7 @@
 }
 .registry-card:hover {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-  box-shadow: 0 8px 28px #1d33230d;
+  box-shadow: var(--shadow);
 }
 .registry-card.is-active {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
@@ -530,7 +525,7 @@
   background: var(--bg);
   color: var(--accent);
   font-weight: 600;
-  box-shadow: 0 1px 4px #0000000f;
+  box-shadow: var(--shadow-sm);
 }
 .registry-segmented label:has(input:focus-visible) {
   outline: 2px solid var(--accent);
@@ -578,8 +573,8 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px #00000033;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.15s;
 }
 .registry-switch input:checked + .registry-switch-track {

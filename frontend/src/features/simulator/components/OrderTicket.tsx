@@ -104,23 +104,43 @@ export default function OrderTicket({
     market: GLOSSARY.marketOrder,
     limit: GLOSSARY.limitOrder,
     stop: GLOSSARY.stopOrder,
-    stop_limit: GLOSSARY.stopOrder,
+    // A stop-limit becomes a limit order, not a market one, so it needs its
+    // own entry: the stop text would tell a learner it is certain to fill.
+    stop_limit: GLOSSARY.stopLimitOrder,
     trailing_stop: GLOSSARY.trailingStop,
   }[ticket.kind];
   /**
-   * Shares a given fraction of what the account can commit buys, or that
-   * fraction of the position a sale would close. Rounded down: a size control
-   * that overshoots into a rejected order is worse than one that undershoots.
+   * What a size preset means depends on the side and the account.
+   *
+   * A sale is a fraction of the position it closes. A purchase is a fraction
+   * of what the account can commit, less the commission, which is owed
+   * whether or not the shares are. Selling short is a purchase of exposure in
+   * the other direction and sizes the same way — but only on a margin
+   * account, because a cash account cannot sell what it does not hold, and a
+   * preset that filled a quantity the ticket then rejects would be worse than
+   * no preset at all.
+   *
+   * Rounded down throughout: overshooting into a rejection is the one outcome
+   * a size control must not produce.
    */
+  const sellingHeld = ticket.side === "sell" && (position?.available ?? 0) > 0;
+  const sizingAgainstCapital =
+    !sellingHeld && (ticket.side === "buy" || margin);
   const sizeTo = (fraction: number) => {
+    if (sellingHeld) return Math.floor((position?.available ?? 0) * fraction);
+    if (!sizingAgainstCapital) return 0;
     const reference = needsLimit ? limit : estimate;
-    if (ticket.side === "sell") {
-      const available = position?.available ?? 0;
-      if (available > 0) return Math.floor(available * fraction);
-    }
     if (!(reference > 0)) return 0;
-    return Math.floor((Number(capacity) * fraction) / reference);
+    const spendable =
+      Number(capacity) * fraction - Number(run.config.commission ?? 0);
+    if (!(spendable > 0)) return 0;
+    return Math.floor(spendable / reference);
   };
+  const sizeBasis = sellingHeld
+    ? "of the position"
+    : margin
+      ? "of buying power"
+      : "of available cash";
   return (
     <section className="sim-ticket" aria-label="Order ticket">
       <div className="sim-ticket-heading">
@@ -213,9 +233,11 @@ export default function OrderTicket({
                 type="button"
                 disabled={disabled || shares < 1}
                 aria-label={
-                  ticket.side === "sell" && (position?.available ?? 0) > 0
+                  sellingHeld
                     ? `Sell ${label} of the position — ${shares} shares`
-                    : `Buy with ${label} of ${margin ? "buying power" : "available cash"} — ${shares} shares`
+                    : ticket.side === "sell"
+                      ? `Sell short with ${label} of buying power — ${shares} shares`
+                      : `Buy with ${label} ${sizeBasis} — ${shares} shares`
                 }
                 onClick={() => change("quantity", String(shares))}
               >
@@ -224,11 +246,13 @@ export default function OrderTicket({
             );
           })}
           <span className="sim-small">
-            {ticket.side === "sell" && (position?.available ?? 0) > 0
+            {sellingHeld
               ? "of the position"
-              : margin
-                ? "of buying power"
-                : "of available cash"}
+              : ticket.side === "sell"
+                ? margin
+                  ? "of buying power, sold short"
+                  : "— this account is long-only"
+                : sizeBasis}
           </span>
         </div>
         {needsLimit ? (

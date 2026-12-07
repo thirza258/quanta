@@ -350,7 +350,6 @@
 }
 .catalog-toolbar .tabs {
   gap: 24px;
-  flex-wrap: wrap;
 }
 .catalog-toolbar .search-input {
   min-height: 44px;

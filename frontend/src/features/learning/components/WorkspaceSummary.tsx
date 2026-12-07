@@ -40,6 +40,10 @@ export default function WorkspaceSummary() {
   }, []);
 
   const openPositions = account?.positions.length ?? 0;
+  // §8.1 asks for recent trading activity. The fills are what actually
+  // happened — an order that is still working has not traded, and showing it
+  // here would say the account did something it has not done.
+  const recent = [...(account?.fills ?? [])].reverse().slice(0, 4);
   const unrealized = account?.positions.reduce(
     (total, position) => total + Number(position.unrealized ?? 0),
     0,
@@ -110,6 +114,42 @@ export default function WorkspaceSummary() {
                 help="Profit or loss on positions you have not closed yet."
               />
             </div>
+            {recent.length ? (
+              <div className="summary-activity">
+                <h4>Recent activity</h4>
+                <ul>
+                  {recent.map((fill) => (
+                    <li key={fill.id}>
+                      <span
+                        className={fill.side === "buy" ? "sim-up" : "sim-down"}
+                      >
+                        {fill.side === "buy" ? "Bought" : "Sold"}
+                      </span>
+                      <strong>
+                        {format.shares(fill.quantity)} {fill.symbol}
+                      </strong>
+                      <span className="num">
+                        {format.currency(Number(fill.price))}
+                      </span>
+                      <time dateTime={new Date(fill.time * 1000).toISOString()}>
+                        {new Date(fill.time * 1000).toLocaleDateString(
+                          undefined,
+                          {
+                            month: "short",
+                            day: "numeric",
+                          },
+                        )}
+                      </time>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="summary-note">
+                No trades yet. The account is open and funded; nothing has been
+                bought or sold in it.
+              </p>
+            )}
             <Link to="/simulator" className="text-link">
               Go to the terminal
               <ArrowRight size={15} />
@@ -136,8 +176,14 @@ export default function WorkspaceSummary() {
             value={format.shares(state.runs)}
             help="Backtests and simulations you have executed in this workspace."
           />
-          <Metric label="Saved experiments" value={format.shares(state.experiments.length)} />
-          <Metric label="Research notes" value={format.shares(state.notes.length)} />
+          <Metric
+            label="Saved experiments"
+            value={format.shares(state.experiments.length)}
+          />
+          <Metric
+            label="Research notes"
+            value={format.shares(state.notes.length)}
+          />
         </div>
         <Link to="/research" className="text-link">
           Open the experiment registry
@@ -145,7 +191,10 @@ export default function WorkspaceSummary() {
         </Link>
       </section>
 
-      <section className="summary-card summary-sync" aria-labelledby="summary-sync">
+      <section
+        className="summary-card summary-sync"
+        aria-labelledby="summary-sync"
+      >
         <div className="summary-head">
           <h3 id="summary-sync">Workspace</h3>
           <StatusBadge

@@ -70,17 +70,21 @@ export function PageHeader({
   subtitle?: ReactNode;
   actions?: ReactNode;
 }) {
+  // Deliberately the same classes every other page already writes by hand,
+  // rather than a parallel `ds-page-*` set. Two header systems that look
+  // nearly alike is worse than one, and a page that adopts this component
+  // must not shift by a few pixels for having done so.
   return (
-    <header className="ds-page-header">
-      {eyebrow ? <div className="ds-page-eyebrow">{eyebrow}</div> : null}
-      <div className="ds-page-title-row">
-        <div className="ds-page-title-text">
+    <>
+      {eyebrow ? <div className="page-eyebrow">{eyebrow}</div> : null}
+      <div className="page-title-row">
+        <div>
           <h1>{title}</h1>
-          {subtitle ? <p>{subtitle}</p> : null}
+          {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
         </div>
-        {actions ? <div className="ds-page-actions">{actions}</div> : null}
+        {actions ? <div>{actions}</div> : null}
       </div>
-    </header>
+    </>
   );
 }
 

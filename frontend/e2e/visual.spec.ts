@@ -26,7 +26,10 @@ const BREAKPOINTS = [
 
 const ROUTES = [
   { name: "dashboard", path: "/" },
-  { name: "curriculum", path: "/learn" },
+  // "/learn" is not a route: only "/learn/:lessonId" is, so it fell through
+  // to the catch-all and this suite screenshotted a not-found page for four
+  // phases. The curriculum lives at "/curriculum", as navigation.ts says.
+  { name: "curriculum", path: "/curriculum" },
   { name: "lesson", path: "/learn/0.1" },
   {
     name: "simulator",
@@ -137,7 +140,7 @@ async function smallText(page: import("@playwright/test").Page) {
 
 const FLOOR_ROUTES = [
   "/",
-  "/learn",
+  "/curriculum",
   "/learn/0.1",
   "/research",
   "/simulator",

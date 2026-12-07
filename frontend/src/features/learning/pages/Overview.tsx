@@ -20,7 +20,7 @@ import {
   FlaskConical,
   Play,
 } from "lucide-react";
-import { PageHeader } from "@/design-system";
+import { PageHeader, format } from "@/design-system";
 import { Link } from "react-router-dom";
 import WorkspaceSummary from "../components/WorkspaceSummary";
 import TrackCard from "../components/TrackCard";
@@ -105,7 +105,7 @@ export default function Overview() {
             <FlaskConical size={18} />
           </span>
           <span>
-            <strong>{state.runs.toString().padStart(2, "0")}</strong>
+            <strong>{format.shares(state.runs)}</strong>
             <label>Experiments run</label>
           </span>
         </div>
@@ -114,7 +114,7 @@ export default function Overview() {
             <Clock3 size={18} />
           </span>
           <span>
-            <strong>{state.notes.length.toString().padStart(2, "0")}</strong>
+            <strong>{format.shares(state.notes.length)}</strong>
             <label>Research notes</label>
           </span>
         </div>
