@@ -577,7 +577,7 @@
 /* ----------------------------------------------------------------- stats */
 .xd-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   margin-top: 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -592,7 +592,7 @@
     0 1px 0 var(--border);
 }
 .xd-kpis.xd-kpis-compact {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   gap: 10px;
   margin: 0 0 16px;
   border: 0;
@@ -632,7 +632,7 @@
 }
 .xd-pairs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 10px 24px;
   margin: 0 0 16px;
 }

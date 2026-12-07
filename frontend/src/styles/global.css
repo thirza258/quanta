@@ -640,6 +640,9 @@ kbd {
   display: inline-flex;
   gap: 8px;
   align-items: center;
+  /* WCAG 2.2 §2.5.8 asks for 24 CSS pixels. A link that lays itself out as a
+   * box of its own, rather than as a word inside a sentence, is held to it. */
+  min-height: 24px;
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--secondary);
@@ -1101,6 +1104,15 @@ kbd {
   display: flex;
   align-items: center;
   gap: 20px;
+  /* More tabs than fit used to squeeze each one until its label was clipped
+   * to a few pixels. The strip scrolls instead, which is the pattern a phone
+   * user already knows from every other tab bar. */
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 .tabs > button {
   display: flex;
@@ -1109,6 +1121,11 @@ kbd {
   font-size: var(--text-sm);
   position: relative;
   padding: 12px 0;
+  min-height: 24px;
+  /* A short label such as "All" is narrower than the 24px target minimum. */
+  min-width: 24px;
+  justify-content: center;
+  flex-shrink: 0;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1138,10 +1155,14 @@ kbd {
 }
 .search-input input {
   border: 0;
-  padding: 0;
+  /* The framing box has the padding; without this the input inside it was a
+   * 22px strip and the rest of the row did nothing when tapped. */
+  padding: 11px 0;
+  margin: -11px 0;
   box-shadow: none;
   flex: 1;
   min-width: 0;
+  min-height: 24px;
   font-size: var(--text-sm);
 }
 .search-input.compact {
@@ -2026,7 +2047,7 @@ kbd {
 }
 .market-lab-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(245px, 1fr);
+  grid-template-columns: minmax(0, 1.8fr) minmax(min(245px, 100%), 1fr);
   gap: 28px;
   align-items: start;
 }
@@ -2536,10 +2557,18 @@ kbd {
 }
 .reference-card > div {
   flex: 1;
+  /* A flex item will not shrink under its content without this, and a long
+   * unbroken source title then pushed the page sideways on a phone. */
+  min-width: 0;
 }
 .reference-card h2 {
   font-size: var(--text-lg);
   margin-top: 7px;
+  overflow-wrap: anywhere;
+}
+.reference-card .eyebrow,
+.reference-card .reference-author {
+  overflow-wrap: anywhere;
 }
 .reference-author {
   display: block;
@@ -3041,7 +3070,7 @@ kbd {
   }
   .market-lab-layout {
     gap: 22px;
-    grid-template-columns: minmax(0, 1.6fr) minmax(210px, 1fr);
+    grid-template-columns: minmax(0, 1.6fr) minmax(min(210px, 100%), 1fr);
   }
   .tool-card {
     padding: 23px;
@@ -4131,5 +4160,72 @@ kbd {
 @media (max-width: 450px) {
   .resource-card > div {
     flex-basis: 100%;
+  }
+}
+
+/* ---- Touch targets and the sidebar's legal line (PRD §7.6) ------------- */
+
+/* A disclosure triangle is a control, and several were 19px tall. */
+summary {
+  min-height: 24px;
+}
+
+.sidebar-legal {
+  padding: 8px 4px 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sidebar-legal-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sidebar-legal-links a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+.sidebar-legal-links a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.sidebar-legal p {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* A coarse pointer has no hover and far less precision, so the controls that
+ * can afford it grow to the 44px Apple and Google both recommend. Dense
+ * surfaces — the terminal, a table of figures — keep their own sizes; §3.2's
+ * 24px floor still applies there. */
+@media (pointer: coarse) {
+  .button,
+  .icon-button,
+  .quick-search,
+  .profile-button,
+  .nav-item,
+  .tabs > button {
+    min-height: 44px;
+  }
+  .icon-button {
+    min-width: 44px;
+  }
+}
+
+/* A tap on a control should not flash a translucent grey box over the design
+ * system's own pressed state. */
+@media (pointer: coarse) {
+  a,
+  button,
+  [role="button"],
+  summary {
+    -webkit-tap-highlight-color: transparent;
   }
 }

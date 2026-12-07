@@ -95,8 +95,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  /* WCAG 2.2 §2.5.8: 24 CSS pixels, which is also what makes this reachable
+   * beside a figure on a phone. */
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-pill);
   color: var(--muted);
   transition: color var(--duration) var(--ease);
@@ -396,7 +398,7 @@
 
 .workspace-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-6);
 }
@@ -426,7 +428,7 @@
 }
 .summary-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
   gap: var(--space-3) var(--space-4);
 }
 .summary-metrics .ds-metric-value {

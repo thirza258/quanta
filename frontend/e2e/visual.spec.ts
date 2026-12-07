@@ -70,9 +70,13 @@ for (const route of ROUTES) {
       const mask = ("mask" in route ? route.mask : []).map((selector) =>
         page.locator(selector),
       );
+      // 0.02 was too loose to be useful: it let a whole breadcrumb trail
+      // change on a 320px shot pass unnoticed for two phases. 0.005 of a
+      // 320x720 screenshot is about 1,150 pixels, which still absorbs font
+      // antialiasing but not a changed line of text.
       await expect(page).toHaveScreenshot(`${route.name}-${bp.name}.png`, {
         fullPage: false,
-        maxDiffPixelRatio: 0.02,
+        maxDiffPixelRatio: 0.005,
         animations: "disabled",
         mask,
       });
@@ -90,7 +94,7 @@ test("both themes render the shell consistently", async ({ page }) => {
     }, theme);
     await settle(page);
     await expect(page).toHaveScreenshot(`shell-${theme}.png`, {
-      maxDiffPixelRatio: 0.02,
+      maxDiffPixelRatio: 0.005,
       animations: "disabled",
     });
   }

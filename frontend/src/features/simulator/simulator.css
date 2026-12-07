@@ -598,6 +598,13 @@
 .sim-watchlist-row:focus-within .sim-watchlist-edit {
   opacity: 1;
 }
+/* A touch screen has no hover, so reordering and removing a watchlist row
+ * would be unreachable there. The controls are simply always shown. */
+@media (hover: none) {
+  .sim-watchlist-edit {
+    opacity: 1;
+  }
+}
 .sim-watchlist-edit button {
   border: 0;
   color: var(--sim-muted);
@@ -1267,6 +1274,54 @@
   }
   .sim-account-metrics > span:last-child {
     display: none;
+  }
+}
+/* Below 700px a blotter row becomes a card, from the same markup: each cell
+ * carries its column name in `data-label`, the head is hidden, and the row
+ * stacks. Sorting and CSV export keep working, because nothing about the data
+ * changed — only how one row is drawn. This is the pattern `DataTable` uses
+ * on the rest of the application. */
+@media (max-width: 700px) {
+  .sim-table-scroll table,
+  .sim-table-scroll tbody,
+  .sim-table-scroll tr,
+  .sim-table-scroll td {
+    display: block;
+    width: 100%;
+  }
+  .sim-table-scroll thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sim-table-scroll tr {
+    border-bottom: 1px solid var(--sim-border);
+    padding: 7px 0;
+  }
+  .sim-table-scroll td,
+  .sim-table-scroll td:first-child {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    border-bottom: 0;
+    padding: 3px 12px;
+    text-align: right;
+    white-space: normal;
+  }
+  .sim-table-scroll td::before {
+    content: attr(data-label);
+    color: var(--sim-muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+  /* A cell with no column name of its own — the action buttons — keeps the
+   * full width rather than leaving an empty label gutter. */
+  .sim-table-scroll td:not([data-label])::before {
+    content: none;
   }
 }
 @media (max-width: 700px) {

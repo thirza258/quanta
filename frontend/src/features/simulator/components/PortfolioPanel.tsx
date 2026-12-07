@@ -199,7 +199,7 @@ export default function PortfolioPanel({
                 unrealized: (p) => Number(p.unrealized),
               }).map((p) => (
                 <tr key={p.symbol}>
-                  <td>
+                  <td data-label="Symbol">
                     <button
                       className="sim-text-button"
                       onClick={() => onSymbol(p.symbol)}
@@ -207,18 +207,19 @@ export default function PortfolioPanel({
                       {p.symbol}
                     </button>
                   </td>
-                  <td>{p.quantity}</td>
-                  <td>{dollars(p.average)}</td>
-                  <td>{dollars(p.mark)}</td>
-                  <td>{dollars(p.market_value)}</td>
+                  <td data-label="Shares">{p.quantity}</td>
+                  <td data-label="Average cost">{dollars(p.average)}</td>
+                  <td data-label="Last">{dollars(p.mark)}</td>
+                  <td data-label="Market value">{dollars(p.market_value)}</td>
                   <td
+                    data-label="Unrealized P&L"
                     className={
                       Number(p.unrealized) >= 0 ? "sim-up" : "sim-down"
                     }
                   >
                     {dollars(p.unrealized)}
                   </td>
-                  <td>
+                  <td data-label="Action">
                     <button
                       className="sim-text-button"
                       disabled={disabled || !p.closable}
@@ -270,8 +271,8 @@ export default function PortfolioPanel({
                 status: (o) => o.status,
               }).map((o) => (
                 <tr key={o.id}>
-                  <td>{stamp(o.time)}</td>
-                  <td>
+                  <td data-label="Time">{stamp(o.time)}</td>
+                  <td data-label="Symbol">
                     <button
                       className="sim-text-button"
                       onClick={() => onSymbol(o.symbol)}
@@ -279,7 +280,10 @@ export default function PortfolioPanel({
                       {o.symbol}
                     </button>
                   </td>
-                  <td className={o.side === "buy" ? "sim-up" : "sim-down"}>
+                  <td
+                    data-label="Side / type"
+                    className={o.side === "buy" ? "sim-up" : "sim-down"}
+                  >
                     {o.side.toUpperCase()} · {o.kind.replaceAll("_", "-")}
                     {o.role ? (
                       <small className="sim-order-reason">
@@ -288,24 +292,24 @@ export default function PortfolioPanel({
                       </small>
                     ) : null}
                   </td>
-                  <td>
+                  <td data-label="Shares / filled">
                     {o.quantity} / {o.filled}
                     <small className="sim-order-reason">
                       {o.quantity - o.filled} remaining
                     </small>
                   </td>
-                  <td>
+                  <td data-label="Price">
                     {o.kind === "trailing_stop"
                       ? `${o.stop_price ?? "—"} (${o.trail_percent}% trail)`
                       : (o.limit_price ?? o.stop_price ?? "Market")}
                   </td>
-                  <td title={o.reason}>
+                  <td data-label="Status" title={o.reason}>
                     <span className={`sim-order-status ${o.status}`}>
                       {o.status.replaceAll("_", " ")}
                     </span>
                     <small className="sim-order-reason">{o.reason}</small>
                   </td>
-                  <td>
+                  <td data-label="Actions">
                     {working(o) ? (
                       <>
                         <button
@@ -369,8 +373,8 @@ export default function PortfolioPanel({
                 realized: (f) => Number(f.realized),
               }).map((f) => (
                 <tr key={f.id}>
-                  <td>{stamp(f.time)}</td>
-                  <td>
+                  <td data-label="Filled at">{stamp(f.time)}</td>
+                  <td data-label="Symbol">
                     <button
                       className="sim-text-button"
                       onClick={() => onSymbol(f.symbol)}
@@ -378,18 +382,22 @@ export default function PortfolioPanel({
                       {f.symbol}
                     </button>
                   </td>
-                  <td className={f.side === "buy" ? "sim-up" : "sim-down"}>
+                  <td
+                    data-label="Side"
+                    className={f.side === "buy" ? "sim-up" : "sim-down"}
+                  >
                     {f.side.toUpperCase()}
                   </td>
-                  <td>{f.quantity}</td>
-                  <td>{dollars(f.price)}</td>
-                  <td>{dollars(f.fee)}</td>
+                  <td data-label="Shares">{f.quantity}</td>
+                  <td data-label="Fill price">{dollars(f.price)}</td>
+                  <td data-label="Fee">{dollars(f.fee)}</td>
                   <td
+                    data-label="Realized P&L"
                     className={Number(f.realized) >= 0 ? "sim-up" : "sim-down"}
                   >
                     {dollars(f.realized)}
                   </td>
-                  <td title={f.note}>
+                  <td data-label="Journal" title={f.note}>
                     {f.note.slice(0, 70) || "—"}{" "}
                     {f.lesson ? (
                       <Link
@@ -425,12 +433,15 @@ export default function PortfolioPanel({
                 cash: (e) => Number(e.cash),
               }).map((e) => (
                 <tr key={e.id}>
-                  <td>{stamp(e.time)}</td>
-                  <td>{e.description}</td>
-                  <td className={Number(e.amount) >= 0 ? "sim-up" : "sim-down"}>
+                  <td data-label="Time">{stamp(e.time)}</td>
+                  <td data-label="Event">{e.description}</td>
+                  <td
+                    data-label="Cash change"
+                    className={Number(e.amount) >= 0 ? "sim-up" : "sim-down"}
+                  >
                     {dollars(e.amount)}
                   </td>
-                  <td>{dollars(e.cash)}</td>
+                  <td data-label="Cash balance">{dollars(e.cash)}</td>
                 </tr>
               ))}
             </tbody>

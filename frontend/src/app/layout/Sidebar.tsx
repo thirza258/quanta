@@ -106,43 +106,19 @@ export default function Sidebar({
           <span>THE QUANTA APPROACH</span>
         </div>
         {!collapsed && (
-          <div
-            style={{
-              padding: "0.5rem 0.25rem 0",
-              fontSize: "var(--text-xs)",
-              color: "var(--muted)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.25rem",
-            }}
-          >
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <NavLink
-                to="/privacy"
-                onClick={onClose}
-                style={{ color: "inherit", textDecoration: "none" }}
-              >
+          <div className="sidebar-legal">
+            <div className="sidebar-legal-links">
+              <NavLink to="/privacy" onClick={onClose}>
                 Privacy
               </NavLink>
-              <span>•</span>
-              <NavLink
-                to="/terms"
-                onClick={onClose}
-                style={{ color: "inherit", textDecoration: "none" }}
-              >
+              <span aria-hidden="true">•</span>
+              <NavLink to="/terms" onClick={onClose}>
                 Terms
               </NavLink>
-              <span>•</span>
+              <span aria-hidden="true">•</span>
               <span>Self-Hosted</span>
             </div>
-            <div
-              style={{
-                fontSize: "var(--text-xs)",
-                color: "var(--muted)",
-              }}
-            >
-              This project is under nevatal.id for educational purposes.
-            </div>
+            <p>This project is under nevatal.id for educational purposes.</p>
           </div>
         )}
       </div>

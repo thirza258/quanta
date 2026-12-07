@@ -100,6 +100,19 @@ is not a small one.
 1024, 1440 and 1920px, and asserts no page-level horizontal scrolling, no text
 below the 12px floor, and a visible focus ring.
 
+`frontend/e2e/responsive.spec.ts` takes no pictures. It walks every route in
+the navigation model at 320, 375 and 768px and asserts the two rules that are
+acceptance criteria rather than taste: the page never scrolls sideways, and no
+control that lays itself out as a box of its own is under 24×24 CSS pixels
+(WCAG 2.2 §2.5.8). A link that is a word inside a sentence is exempt, because
+it cannot be made square without breaking the line, and so is Monaco's
+`textarea.inputarea`, which is the editor's hidden keystroke proxy rather than
+anything the user aims at.
+
+That suite is where `/library` was found scrolling 117px sideways at 320px and
+a `/resources` filter squeezed to 18 pixels wide. Neither route is in the
+screenshot set, which is the argument for having both kinds of check.
+
 Refresh the snapshots deliberately at the end of a phase, once the result has
 been looked at:
 
@@ -108,6 +121,11 @@ npx playwright test e2e/visual.spec.ts -u
 ```
 
 Never refresh them to silence a diff that has not been understood.
+
+The per-shot tolerance is `maxDiffPixelRatio: 0.005`. It was 0.02, which on a
+320×720 screenshot is about 4,600 pixels — loose enough that Phase 2's
+breadcrumb rewrite changed a whole trail on the curriculum shot and the suite
+reported a pass for two phases. 0.005 still absorbs font antialiasing.
 
 The simulator's screenshots mask the chart canvas and the clock readouts.
 Without that, three of its six shots fail against a baseline generated
@@ -158,7 +176,7 @@ The redesign runs in six phases.
 | 1. Design foundation | Done — tokens, themes, fonts, primitives, formatting, visual-regression suite. |
 | 2. Application shell | Done — §5.2 navigation groups, model-derived breadcrumbs, PageHeader/Section, §8.1 overview. |
 | 3. Trading simulator | Done — one palette, 12px floor, sortable blotters, order ticket, glossary, resettable layout. |
-| 4. Mobile and tablet | Partly — tables become cards, breadcrumbs collapse; navigation and charts remain. |
+| 4. Mobile and tablet | Done — every nav route fits and stays tappable at 320/375/768, blotters become cards. |
 | 5. Learning and research | Not started. |
 | 6. Polish and QA | Not started. |
 
@@ -210,3 +228,29 @@ narrower bounds is brought inside the current ones on load rather than kept and
 rendered too narrow to read. `Home` on a separator, and the toolbar's reset
 button, restore the layout — and only the layout: the watchlist, indicators and
 drawings are the trader's work, not the furniture.
+
+
+## Responsive and touch
+
+Four rules, applied across the application rather than per page.
+
+* **A grid minimum must be able to shrink.** `repeat(auto-fit, minmax(280px,
+  1fr))` cannot go under 280px, so on a 320px screen it pushes the page
+  sideways. Every fixed minimum is now `minmax(min(280px, 100%), 1fr)`.
+* **A flex item needs `min-width: 0` to shrink under its content.** This is
+  what made a long unbroken source title overflow `/library` by 117px.
+* **A strip of tabs scrolls rather than crushing its tabs.** Squeezing them
+  clipped "All" to eighteen pixels.
+* **A target is at least 24×24.** `.text-link`, `summary`, the help button and
+  a short tab label all needed a minimum; a search field now fills the box
+  that frames it instead of being a 22px strip inside it. On a coarse pointer
+  the controls that can afford it grow to 44px.
+
+Anything revealed only on `:hover` is unreachable on a touch screen. The
+watchlist's reorder and remove controls are shown unconditionally under
+`@media (hover: none)`.
+
+A blotter row in the terminal becomes a card below 700px from the same markup,
+each cell carrying its column name in `data-label` — the pattern `DataTable`
+already used on the rest of the application. Sorting and CSV export keep
+working, because only the drawing changed.
