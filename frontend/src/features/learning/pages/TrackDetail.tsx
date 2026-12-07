@@ -5,11 +5,7 @@ import CourseCases, {
 } from "@/features/learning/components/CourseCases";
 import { TrackArt } from "@/features/learning/components/TrackVisuals";
 import { trackLabel, tracks } from "@/features/learning/model/catalog";
-import {
-  examPassed,
-  lessonExercises,
-  trackProgress,
-} from "@/features/learning/model/progress";
+import { examPassed, trackProgress } from "@/features/learning/model/progress";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import {
   ArrowLeft,
@@ -122,7 +118,7 @@ export default function TrackDetail() {
             </span>
             <span>
               {track.modules.reduce(
-                (count, lesson) => count + lessonExercises(lesson).length,
+                (count, lesson) => count + lesson.exerciseCount,
                 0,
               )}{" "}
               practice questions

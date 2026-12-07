@@ -1,33 +1,50 @@
+import { loadSearchText } from "@/features/learning/model/catalog-body";
 import { tracks } from "@/features/learning/model/catalog";
-import {
-  exerciseKey,
-  lessonExercises,
-  trackProgress,
-} from "@/features/learning/model/progress";
+import { exerciseKey, trackProgress } from "@/features/learning/model/progress";
+import type { TrackMeta } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { Network, Search, Sparkles, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import TrackCard from "../components/TrackCard";
-const courseSearchText = new Map(
-  tracks.map((track) => [
-    track.id,
-    [
-      track.title,
-      track.description,
-      track.readingGuide,
-      ...track.modules.map(
-        (lesson) => `${lesson.title} ${lesson.subtitle} ${lesson.content}`,
-      ),
-    ]
-      .join(" ")
-      .toLowerCase(),
-  ]),
-);
+
+/**
+ * What a course can be matched on before its lesson texts arrive. The full
+ * text, lesson contents included, is downloaded on the first search; until it
+ * lands, a query still matches titles, descriptions and lesson headings.
+ */
+const headingText = (track: TrackMeta) =>
+  [
+    track.title,
+    track.description,
+    track.readingGuide,
+    ...track.modules.map((lesson) => `${lesson.title} ${lesson.subtitle}`),
+  ]
+    .join(" ")
+    .toLowerCase();
+
 export default function Curriculum() {
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("All tracks");
+  const [searchText, setSearchText] = useState<Record<string, string>>();
+  const [searchWanted, setSearchWanted] = useState(false);
   const { state } = useWorkspace();
+  const searching = query.trim().length > 0;
+  // A search is only final once the lesson text is here; before that the page
+  // says it is still searching rather than reporting a count or "no matches".
+  const pendingSearch = searching && !searchText;
+  // The lesson texts are about 2.2 MB, so they are fetched when someone turns
+  // to the search box rather than on every visit to this page.
+  useEffect(() => {
+    if ((!searching && !searchWanted) || searchText) return;
+    let current = true;
+    void loadSearchText().then((text) => {
+      if (current) setSearchText(text);
+    });
+    return () => {
+      current = false;
+    };
+  }, [searching, searchWanted, searchText]);
   const filtered = tracks.filter((track) => {
     const progress = trackProgress(track, state);
     const started =
@@ -35,7 +52,7 @@ export default function Curriculum() {
       track.modules.some(
         (lesson) =>
           state.drafts[lesson.id] ||
-          lessonExercises(lesson).some(
+          Array.from({ length: lesson.exerciseCount }).some(
             (_, index) => state.submissions[exerciseKey(lesson.id, index)],
           ),
       ) ||
@@ -43,8 +60,9 @@ export default function Curriculum() {
         (exam) =>
           state.examDrafts[exam.id] || state.examAttempts[exam.id]?.length,
       );
+    const text = searchText?.[track.id] ?? headingText(track);
     return (
-      courseSearchText.get(track.id)!.includes(query.trim().toLowerCase()) &&
+      text.includes(query.trim().toLowerCase()) &&
       (filter === "All tracks" ||
         (filter === "In progress" && started && !progress.complete) ||
         (filter === "Not started" && !started) ||
@@ -89,6 +107,7 @@ export default function Curriculum() {
           <input
             aria-label="Search curriculum"
             value={query}
+            onFocus={() => setSearchWanted(true)}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search curriculum…"
           />
@@ -104,16 +123,27 @@ export default function Curriculum() {
         </div>
       </div>
       <p className="catalog-results" role="status">
-        {filtered.length} {filtered.length === 1 ? "course" : "courses"}
-        {filter !== "All tracks" ? ` · ${filter.toLowerCase()}` : " to explore"}
-        {query.trim() ? ` matching “${query.trim()}”` : ""}
+        {/* Until the lesson text arrives a query has only been matched against
+            titles and descriptions, so the count is not the answer yet and is
+            not announced as one. */}
+        {pendingSearch ? (
+          "Searching lesson text…"
+        ) : (
+          <>
+            {filtered.length} {filtered.length === 1 ? "course" : "courses"}
+            {filter !== "All tracks"
+              ? ` · ${filter.toLowerCase()}`
+              : " to explore"}
+            {query.trim() ? ` matching “${query.trim()}”` : ""}
+          </>
+        )}
       </p>
       <div className="track-grid">
         {filtered.map((t) => (
           <TrackCard key={t.id} track={t} />
         ))}
       </div>
-      {!filtered.length ? (
+      {!filtered.length && !pendingSearch ? (
         <div className="empty-state">
           <Search size={28} />
           <h2>No matching tracks</h2>

@@ -5,17 +5,14 @@ import {
   caseNotebookPrompt,
   lessonCase,
 } from "@/features/learning/model/cases";
-import {
-  findLesson,
-  lessonTrack,
-  trackLabel,
-} from "@/features/learning/model/catalog";
+import { loadLessonTrack } from "@/features/learning/model/catalog-body";
+import { findLesson, trackLabel } from "@/features/learning/model/catalog";
 import { practiceComplete } from "@/features/learning/model/progress";
 import {
   MISSION_TITLES,
   missionFor,
 } from "@/features/simulator/model/missions";
-import type { Lesson } from "@/features/learning/model/types";
+import type { Lesson, Track } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { Loading, Modal } from "@/shared/components/ui";
 
@@ -32,7 +29,7 @@ import {
   Columns2,
   Play,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, use, useEffect, useState } from "react";
 import MarkdownRenderer from "@/shared/components/MarkdownRenderer";
 import { Link, useNavigate, useParams } from "react-router-dom";
 const Sandbox = lazy(() => import("@/features/research/components/Sandbox"));
@@ -44,7 +41,7 @@ export default function LessonReader() {
   const { lessonId } = useParams(),
     lesson = findLesson(lessonId || "");
   return lesson ? (
-    <Reader key={`${user?.id ?? "guest"}:${lesson.id}`} lesson={lesson} />
+    <LessonLoader key={`${user?.id ?? "guest"}:${lesson.id}`} id={lesson.id} />
   ) : (
     <div className="page">
       <h1>Lesson not found</h1>
@@ -52,11 +49,21 @@ export default function LessonReader() {
     </div>
   );
 }
-function Reader({ lesson }: { lesson: Lesson }) {
+/**
+ * The lesson text, its practice questions and its course's cases arrive in
+ * that course's own chunks. `use` suspends into the boundary the layout
+ * already keeps around the route, so the workspace shell stays put while the
+ * course loads and the reader renders complete.
+ */
+function LessonLoader({ id }: { id: string }) {
+  const track = use(loadLessonTrack(id));
+  const lesson = track.modules.find((item) => item.id === id)!;
+  return <Reader lesson={lesson} track={track} />;
+}
+function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
   const isC = lesson.codeLanguage === "c";
   const { state, update } = useWorkspace(),
     navigate = useNavigate(),
-    track = lessonTrack(lesson.id)!,
     [view, setView] = useState<"split" | "reader" | "sandbox">(
       ["fundamentals", "book-study", "applied-study"].includes(lesson.kind)
         ? "reader"
@@ -73,7 +80,8 @@ function Reader({ lesson }: { lesson: Lesson }) {
   const completed = state.completed.includes(lesson.id),
     practicePassed = practiceComplete(lesson, state),
     exam = track.exams.find((exam) => exam.moduleIds.at(-1) === lesson.id),
-    next = track.modules[track.modules.findIndex((l) => l.id === lesson.id) + 1];
+    next =
+      track.modules[track.modules.findIndex((l) => l.id === lesson.id) + 1];
   const caseStudy = lessonCase(track, lesson);
   useEffect(() => {
     update((s) => ({ ...s, lastLesson: lesson.id }));

@@ -1,7 +1,7 @@
-import type { Track } from "@/features/learning/model/types";
+import type { TrackMeta } from "@/features/learning/model/types";
 import type { Certificate } from "./types";
 
-export function matchesCourse(certificate: Certificate, track: Track) {
+export function matchesCourse(certificate: Certificate, track: TrackMeta) {
   return (
     certificate.trackId === track.id &&
     certificate.lessonIds.length === track.modules.length &&

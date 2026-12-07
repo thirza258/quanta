@@ -1,4 +1,4 @@
-import type { Exam } from "@/features/assessments/model/types";
+import type { Exam, ExamMeta } from "@/features/assessments/model/types";
 export type Exercise = {
   question: string;
   options: string[];
@@ -24,27 +24,46 @@ export type RealWorldApplication = {
   walkthrough: string;
 };
 
-export type Lesson = {
+/**
+ * What every page can know about a lesson without downloading its text. This
+ * is the half of a lesson that ships in the eager catalogue index.
+ */
+export type LessonMeta = {
   id: string;
   title: string;
   subtitle: string;
   minutes: number;
+  codeLanguage?: "python" | "c";
+  kind: string;
+  part?: string;
+  /**
+   * How many practice questions the lesson holds. Progress is keyed by
+   * question index, so course and curriculum pages can show and count
+   * progress without loading the questions themselves.
+   */
+  exerciseCount: number;
+};
+
+/**
+ * The part of a lesson that only the lesson itself needs. It is downloaded per
+ * course, on demand, by `loadTrack` in `model/catalog-body`.
+ */
+export type LessonBody = {
   content: string;
   formula: string;
   exercise: Exercise;
   code: string;
-  codeLanguage?: "python" | "c";
   expectedOutput?: string;
-  kind: string;
   objective?: string;
   exercises?: Exercise[];
   terms?: { term: string; definition: string }[];
-  part?: string;
   reading?: string;
   references?: { title: string; url: string }[];
   assignment?: { prompt: string; solution: string };
   realWorld: RealWorldApplication;
 };
+
+export type Lesson = LessonMeta & LessonBody;
 
 export type FunnelCta = {
   label: string;
@@ -66,7 +85,13 @@ export type CourseCertificateConfig = {
   verification_required: boolean;
 };
 
-export type Track = {
+/**
+ * A course without its lesson texts, exam questions or case studies. Pages
+ * that list, filter or link courses need nothing more, so this is what the
+ * eager catalogue holds. `Track` below is the same course once its bodies
+ * have been loaded; a `Track` is usable anywhere a `TrackMeta` is expected.
+ */
+export type TrackMeta = {
   id: string;
   number: number;
   title: string;
@@ -74,8 +99,8 @@ export type Track = {
   source: string;
   level: string;
   icon: string;
-  modules: Lesson[];
-  caseStudies: CaseStudy[];
+  modules: LessonMeta[];
+  exams: ExamMeta[];
   outcomes?: string[];
   prerequisites?: string;
   readingGuide?: string;
@@ -83,7 +108,6 @@ export type Track = {
   resources?: { title: string; url: string }[];
   references?: { title: string; url: string }[];
   parts?: { id: string; title: string; description: string }[];
-  exams: Exam[];
   slug?: string;
   subtitle?: string;
   audience_tags?: string[];
@@ -119,4 +143,11 @@ export type Track = {
   is_core?: boolean;
   is_specialization?: boolean;
   is_capstone?: boolean;
+};
+
+/** A course with every lesson body, exam question and case study loaded. */
+export type Track = Omit<TrackMeta, "modules" | "exams"> & {
+  modules: Lesson[];
+  exams: Exam[];
+  caseStudies: CaseStudy[];
 };

@@ -1,14 +1,19 @@
+import { loadCases } from "@/features/learning/model/catalog-body";
 import {
   caseKindLabels,
   caseLessonLinks,
 } from "@/features/learning/model/cases";
-import type { Track } from "@/features/learning/model/types";
+import type { TrackMeta } from "@/features/learning/model/types";
 import { ArrowRight } from "lucide-react";
+import { use } from "react";
 import { Link } from "react-router-dom";
 import "./real-world-cases.css";
 
-export default function CourseCases({ track }: { track: Track }) {
-  const links = caseLessonLinks(track);
+// The case studies arrive in their own small chunk, so a course page lists
+// them without downloading the lesson texts. `use` suspends into the route's
+// existing boundary, which keeps the page from rendering half of itself.
+export default function CourseCases({ track }: { track: TrackMeta }) {
+  const links = caseLessonLinks(track.modules, use(loadCases(track.id)));
   return (
     <section className="course-cases" aria-labelledby="course-cases-title">
       <span className="eyebrow">PUT THE IDEAS TO WORK</span>
@@ -46,19 +51,22 @@ export default function CourseCases({ track }: { track: Track }) {
   );
 }
 
-export function UnitCases({ track, part }: { track: Track; part: string }) {
+export function UnitCases({ track, part }: { track: TrackMeta; part: string }) {
+  const cases = use(loadCases(track.id));
   return (
     <div className="unit-cases">
       <strong>Cases in this unit</strong>
       <ul>
-        {caseLessonLinks(track, part).map(({ caseStudy, lessonId }) => (
-          <li key={caseStudy.id}>
-            <Link to={`/learn/${lessonId}#real-world-case`}>
-              {caseStudy.title}
-              <ArrowRight size={13} aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
+        {caseLessonLinks(track.modules, cases, part).map(
+          ({ caseStudy, lessonId }) => (
+            <li key={caseStudy.id}>
+              <Link to={`/learn/${lessonId}#real-world-case`}>
+                {caseStudy.title}
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            </li>
+          ),
+        )}
       </ul>
     </div>
   );

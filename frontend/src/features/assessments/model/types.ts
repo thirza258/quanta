@@ -2,7 +2,12 @@ import type { Exercise } from "@/features/learning/model/types";
 
 export type ExamQuestion = Exercise & { id: string; lessonId: string };
 
-export type Exam = {
+/**
+ * An exam without its questions. Course and overview pages announce and score
+ * exams, which needs only the count, so the questions are downloaded with the
+ * rest of a course's bodies when the exam room opens.
+ */
+export type ExamMeta = {
   id: string;
   title: string;
   kind: string;
@@ -11,8 +16,10 @@ export type Exam = {
   minutes: number;
   passingScore: number;
   moduleIds: string[];
-  questions: ExamQuestion[];
+  questionCount: number;
 };
+
+export type Exam = ExamMeta & { questions: ExamQuestion[] };
 
 export type ExamDraft = {
   id: string;

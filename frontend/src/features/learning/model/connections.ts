@@ -1,6 +1,6 @@
 import { tracks } from "@/features/learning/model/catalog";
 import { trackProgress } from "@/features/learning/model/progress";
-import type { Track } from "@/features/learning/model/types";
+import type { TrackMeta } from "@/features/learning/model/types";
 import type { WorkspaceState } from "@/features/workspace/model/types";
 
 export type CourseDomain =
@@ -149,19 +149,19 @@ export const DOMAIN_CONFIG: Record<
 
 const trackById = new Map(tracks.map((track) => [track.id, track]));
 
-function courseStage(track: Track): CourseStage {
+function courseStage(track: TrackMeta): CourseStage {
   const stage = track.stage_number;
   return (stage && stage >= 1 && stage <= 12 ? stage : 12) as CourseStage;
 }
 
-function courseDomain(track: Track): CourseDomain {
+function courseDomain(track: TrackMeta): CourseDomain {
   const domain = track.domain;
   return domain && domain in DOMAIN_CONFIG
     ? (domain as CourseDomain)
     : "fundamentals";
 }
 
-function focusSummary(track: Track): string {
+function focusSummary(track: TrackMeta): string {
   if (track.focus_summary) return track.focus_summary;
   const firstSentence = track.description
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -270,7 +270,7 @@ export function arePrerequisitesMet(
 export function getMissingPrerequisites(
   trackId: string,
   state: WorkspaceState,
-): Track[] {
+): TrackMeta[] {
   const connection = connectionMap.get(trackId);
   if (!connection) return [];
   const missingIds = connection.prerequisites.filter(
@@ -284,13 +284,13 @@ export function getMissingPrerequisites(
   }
   return [...new Set(missingIds)]
     .map((id) => trackById.get(id))
-    .filter((track): track is Track => track !== undefined);
+    .filter((track): track is TrackMeta => track !== undefined);
 }
 
 export type CourseReadiness = "completed" | "in_progress" | "ready" | "locked";
 
 export function getCourseReadiness(
-  track: Track,
+  track: TrackMeta,
   state: WorkspaceState,
 ): CourseReadiness {
   const progress = trackProgress(track, state);
@@ -299,7 +299,7 @@ export function getCourseReadiness(
   return arePrerequisitesMet(track.id, state) ? "ready" : "locked";
 }
 
-export function getRecommendedNextTracks(state: WorkspaceState): Track[] {
+export function getRecommendedNextTracks(state: WorkspaceState): TrackMeta[] {
   const inProgress = tracks.filter((track) => {
     const progress = trackProgress(track, state);
     return progress.percent > 0 && !progress.complete;

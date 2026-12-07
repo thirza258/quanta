@@ -14,7 +14,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { Lesson, Track } from "@/features/learning/model/types";
+import type { Lesson, TrackMeta } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { api } from "@/shared/api/client";
 import { conversationContext, readChat } from "../model";
@@ -52,7 +52,7 @@ const modes = [
 ] as const;
 
 export default function CourseAssistant(props: {
-  course: Track;
+  course: TrackMeta;
   lesson?: Lesson;
   executionError?: string;
   onApply?: (code: string) => void;
@@ -72,7 +72,7 @@ function Assistant({
   executionError,
   onApply,
 }: {
-  course: Track;
+  course: TrackMeta;
   lesson?: Lesson;
   executionError?: string;
   onApply?: (code: string) => void;

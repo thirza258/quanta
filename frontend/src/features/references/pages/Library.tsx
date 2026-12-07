@@ -1,6 +1,7 @@
 import { lessons, tracks } from "@/features/learning/model/catalog";
+import { loadLessonReferences } from "@/features/learning/model/catalog-body";
 import { ExternalLink } from "@/shared/components/ui";
-
+import { use } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -10,6 +11,9 @@ import {
   Server,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
+
+type Reference = { title: string; url: string };
+
 const references = [
   [
     "Stocks and business ownership",
@@ -68,19 +72,34 @@ const references = [
     "https://docs.uniswap.org/",
   ],
 ];
-const additionalReferences = [
-  ...new Map(
-    tracks
-      .flatMap((track) => [
-        ...(track.references ?? []),
-        ...track.modules.flatMap((lesson) => lesson.references ?? []),
-      ])
-      .filter((source) => !references.some((row) => row[4] === source.url))
-      .map((source) => [source.url, source] as const),
-  ).values(),
-];
+/**
+ * Every source the courses cite, in lesson order and without duplicates. The
+ * lesson reference lists come from their own chunk, because the library is the
+ * only page that needs all of them at once.
+ */
+function courseReferences(lessonReferences: Record<string, Reference[]>) {
+  return [
+    ...new Map(
+      tracks
+        .flatMap((track) => [
+          ...(track.references ?? []),
+          ...track.modules.flatMap(
+            (lesson) => lessonReferences[lesson.id] ?? [],
+          ),
+        ])
+        .filter((source) => !references.some((row) => row[4] === source.url))
+        .map((source) => [source.url, source] as const),
+    ).values(),
+  ];
+}
 export default function Library() {
   const { pathname } = useLocation();
+  // `use` may be called conditionally, and the methodology page shows no
+  // course references, so it does not download them.
+  const additionalReferences =
+    pathname === "/methodology"
+      ? []
+      : courseReferences(use(loadLessonReferences()));
   return pathname === "/methodology" ? (
     <Methodology />
   ) : (

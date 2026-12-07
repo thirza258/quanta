@@ -12,6 +12,7 @@ import {
   retainAttempts,
   trackProgress,
 } from "@/features/learning/model/progress";
+import { loadTrack } from "@/features/learning/model/catalog-body";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { api, ApiError, post } from "@/shared/api/client";
 import MarkdownRenderer from "@/shared/components/MarkdownRenderer";
@@ -24,7 +25,7 @@ import {
   ClipboardCheck,
   RotateCcw,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 export default function ExamRoom() {
@@ -32,7 +33,7 @@ export default function ExamRoom() {
   const { user } = useWorkspace();
   const exam = findExam(examId ?? "");
   return exam ? (
-    <Assessment key={`${user?.id ?? "guest"}:${exam.id}`} exam={exam} />
+    <ExamLoader key={`${user?.id ?? "guest"}:${exam.id}`} id={exam.id} />
   ) : (
     <div className="page">
       <h1>Exam not found</h1>
@@ -41,6 +42,17 @@ export default function ExamRoom() {
       </Link>
     </div>
   );
+}
+
+/**
+ * Exam questions travel with their course's lesson bodies, so they are
+ * downloaded when an exam is opened rather than on first paint. `use`
+ * suspends into the boundary the layout keeps around the route.
+ */
+function ExamLoader({ id }: { id: string }) {
+  const track = use(loadTrack(examTrack(id)!.id));
+  const exam = track.exams.find((item) => item.id === id)!;
+  return <Assessment exam={exam} />;
 }
 
 function Assessment({ exam }: { exam: Exam }) {

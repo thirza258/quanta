@@ -2,6 +2,7 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import curriculumSplit from "./vite-plugins/curriculum";
 export default defineConfig({
   resolve: {
     alias: {
@@ -9,7 +10,7 @@ export default defineConfig({
       "@content": fileURLToPath(new URL("../content", import.meta.url)),
     },
   },
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), curriculumSplit()],
   server: {
     fs: {
       allow: [".", "../content/catalog", "../node_modules"].map((directory) =>

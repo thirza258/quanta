@@ -1,5 +1,5 @@
 import type { Exam, ExamDraft } from "@/features/assessments/model/types";
-import { findLesson, tracks } from "@/features/learning/model/catalog";
+import { findLesson, tracks } from "@/features/learning/model/catalog-full";
 import {
   examPassed,
   exerciseKey,

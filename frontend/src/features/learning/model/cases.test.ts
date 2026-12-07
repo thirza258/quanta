@@ -1,6 +1,6 @@
-import { tracks } from "@/features/learning/model/catalog";
+import { tracks } from "@/features/learning/model/catalog-full";
 import {
-  caseLessonLinks,
+  trackCaseLinks,
   caseNotebookPrompt,
   lessonCase,
 } from "@/features/learning/model/cases";
@@ -9,12 +9,12 @@ import { describe, expect, it } from "vitest";
 describe("real-world learning navigation", () => {
   it("links each course and unit case to a lesson that actually teaches it", () => {
     for (const track of tracks) {
-      const links = caseLessonLinks(track);
+      const links = trackCaseLinks(track);
       expect(new Set(links.map((link) => link.caseStudy.id))).toEqual(
         new Set(track.caseStudies.map((item) => item.id)),
       );
       for (const part of track.parts ?? []) {
-        const unitLinks = caseLessonLinks(track, part.id);
+        const unitLinks = trackCaseLinks(track, part.id);
         const modules = track.modules.filter(
           (lesson) => lesson.part === part.id,
         );

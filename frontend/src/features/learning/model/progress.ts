@@ -2,8 +2,13 @@ import type {
   Exam,
   ExamAttempt,
   ExamDraft,
+  ExamMeta,
 } from "@/features/assessments/model/types";
-import type { Lesson, Track } from "@/features/learning/model/types";
+import type {
+  Lesson,
+  LessonMeta,
+  TrackMeta,
+} from "@/features/learning/model/types";
 import type { WorkspaceState } from "@/features/workspace/model/types";
 
 export const lessonExercises = (lesson: Lesson) =>
@@ -11,15 +16,17 @@ export const lessonExercises = (lesson: Lesson) =>
 // The first question keeps the original key so existing progress survives.
 export const exerciseKey = (lessonId: string, index: number) =>
   index === 0 ? lessonId : `${lessonId}:q${index + 1}`;
-export const practiceComplete = (lesson: Lesson, state: WorkspaceState) =>
-  lessonExercises(lesson).every(
+// Counted rather than read from the questions, so a course page can show
+// practice progress without downloading the questions.
+export const practiceComplete = (lesson: LessonMeta, state: WorkspaceState) =>
+  Array.from({ length: lesson.exerciseCount }).every(
     (_, index) => state.submissions[exerciseKey(lesson.id, index)]?.correct,
   );
-export const examPassed = (exam: Exam, state: WorkspaceState) =>
+export const examPassed = (exam: ExamMeta, state: WorkspaceState) =>
   (state.examAttempts[exam.id] ?? []).some(
     (attempt) => attempt.version === exam.version && attempt.passed,
   );
-export function trackProgress(track: Track, state: WorkspaceState) {
+export function trackProgress(track: TrackMeta, state: WorkspaceState) {
   const modules = track.modules.filter((lesson) =>
     state.completed.includes(lesson.id),
   ).length;

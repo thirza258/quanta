@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tracks } from "./catalog";
+import { tracks } from "./catalog-full";
 import { lessonExercises } from "./progress";
 
 const course = tracks.find((track) => track.id === "algorithm-evaluation")!;

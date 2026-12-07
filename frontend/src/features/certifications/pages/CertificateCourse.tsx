@@ -3,7 +3,7 @@ import { useCertificates } from "../model/useCertificates";
 import type { Certificate } from "../model/types";
 import { tracks } from "@/features/learning/model/catalog";
 import { examPassed, trackProgress } from "@/features/learning/model/progress";
-import type { Track } from "@/features/learning/model/types";
+import type { TrackMeta } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import AuthModal from "@/features/workspace/components/AuthModal";
 import { Loading } from "@/shared/components/ui";
@@ -34,7 +34,7 @@ export default function CertificateCourse() {
   );
 }
 
-function Course({ track }: { track: Track }) {
+function Course({ track }: { track: TrackMeta }) {
   const { state, user, syncWorkspace } = useWorkspace();
   const navigate = useNavigate();
   const [name, setName] = useState(user?.name ?? "");

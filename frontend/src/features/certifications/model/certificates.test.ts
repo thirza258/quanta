@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tracks } from "@/features/learning/model/catalog";
+import { tracks } from "@/features/learning/model/catalog-full";
 import { certificateDate, matchesCourse } from "./certificates";
 
 describe("issued certificate course editions", () => {

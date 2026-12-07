@@ -1,4 +1,4 @@
-import { tracks } from "@/features/learning/model/catalog";
+import { tracks } from "@/features/learning/model/catalog-full";
 import {
   arePrerequisitesMet,
   courseConnections,

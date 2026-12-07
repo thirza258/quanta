@@ -4,7 +4,7 @@ import {
   lessons,
   lessonTrack,
   tracks,
-} from "@/features/learning/model/catalog";
+} from "@/features/learning/model/catalog-full";
 import { lessonExercises } from "@/features/learning/model/progress";
 import { percent } from "@/shared/lib/format";
 import { describe, expect, it } from "vitest";

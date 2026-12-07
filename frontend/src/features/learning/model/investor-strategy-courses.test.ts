@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findLesson, tracks } from "./catalog";
+import { findLesson, tracks } from "./catalog-full";
 import { examPassed, lessonExercises, practiceComplete } from "./progress";
 import { normalize } from "@/features/workspace/model/state";
 

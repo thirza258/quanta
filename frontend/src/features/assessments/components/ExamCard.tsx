@@ -1,10 +1,10 @@
-import type { Exam } from "@/features/assessments/model/types";
+import type { ExamMeta } from "@/features/assessments/model/types";
 import { examPassed } from "@/features/learning/model/progress";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { ArrowRight, ClipboardCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 
-export default function ExamCard({ exam }: { exam: Exam }) {
+export default function ExamCard({ exam }: { exam: ExamMeta }) {
   const { state } = useWorkspace();
   const attempts = (state.examAttempts[exam.id] ?? []).filter(
     (attempt) => attempt.version === exam.version,
@@ -27,9 +27,9 @@ export default function ExamCard({ exam }: { exam: Exam }) {
         </div>
         <h3>{exam.title}</h3>
         <p>
-          {exam.questions.length} questions ·{" "}
-          {Math.ceil((exam.questions.length * exam.passingScore) / 100)} correct
-          to pass · Open-book
+          {exam.questionCount} questions ·{" "}
+          {Math.ceil((exam.questionCount * exam.passingScore) / 100)} correct to
+          pass · Open-book
         </p>
         {best !== null ? (
           <span className="fine-print">

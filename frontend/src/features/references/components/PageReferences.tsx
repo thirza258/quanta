@@ -1,9 +1,12 @@
+import { loadLessonTrack } from "@/features/learning/model/catalog-body";
 import {
   examTrack,
   findLesson,
   lessonTrack,
   tracks,
 } from "@/features/learning/model/catalog";
+import type { Lesson } from "@/features/learning/model/types";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 const chartReference = {
@@ -11,10 +14,38 @@ const chartReference = {
   url: "https://www.tradingview.com/lightweight-charts/",
 };
 
+/**
+ * The lesson's own references and reading note, once its course has loaded.
+ * This footer sits outside the route's Suspense boundary and is rendered on
+ * every page, so it waits for the course instead of suspending the shell: the
+ * reader asks for the same course, and this is the cached result of that one
+ * request. Until it arrives the footer shows the course-level sources, which
+ * is what it showed for a lesson without its own references before.
+ */
+function useLessonBody(lessonId: string | undefined) {
+  const [lesson, setLesson] = useState<Lesson>();
+  useEffect(() => {
+    setLesson(undefined);
+    if (!lessonId) return;
+    let current = true;
+    void loadLessonTrack(lessonId)
+      .then((track) => {
+        if (current)
+          setLesson(track.modules.find((item) => item.id === lessonId));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [lessonId]);
+  return lesson;
+}
+
 export default function PageReferences() {
   const { pathname } = useLocation();
   const [, section, id] = pathname.split("/");
-  const lesson = section === "learn" ? findLesson(id) : undefined;
+  const lessonMeta = section === "learn" ? findLesson(id) : undefined;
+  const lesson = useLessonBody(lessonMeta?.id);
   const track =
     section === "learn"
       ? lessonTrack(id)
@@ -35,7 +66,7 @@ export default function PageReferences() {
     <footer className="page-references" aria-label="Sources and attribution">
       <div className="page-references-heading">
         <strong>
-          {lesson ? "Lesson references" : "Sources & attribution"}
+          {lessonMeta ? "Lesson references" : "Sources & attribution"}
         </strong>
         <Link className="text-link" to="/library">
           Full reference library

@@ -1,6 +1,6 @@
 import { lessonExercises } from "@/features/learning/model/progress";
 import { describe, expect, it } from "vitest";
-import { findLesson, trackLabel, tracks } from "./catalog";
+import { findLesson, trackLabel, tracks } from "./catalog-full";
 
 const course = tracks.find((track) => track.id === "trading-ethics")!;
 
