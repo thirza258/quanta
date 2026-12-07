@@ -28,7 +28,16 @@ const ROUTES = [
   { name: "dashboard", path: "/" },
   { name: "curriculum", path: "/learn" },
   { name: "lesson", path: "/learn/0.1" },
-  { name: "simulator", path: "/simulator" },
+  {
+    name: "simulator",
+    path: "/simulator",
+    // The terminal draws a live chart on a canvas and prints a running clock.
+    // Both differ between two runs a second apart, so a screenshot of them
+    // reports noise rather than change. They are masked; everything around
+    // them — the panel layout this suite exists to watch — is still compared,
+    // and the overflow assertion below covers the whole page either way.
+    mask: ["canvas", ".sim-clock", ".sim-last-price", ".sim-quote"],
+  },
   { name: "research", path: "/research" },
 ] as const;
 
@@ -58,10 +67,14 @@ for (const route of ROUTES) {
         `${route.name} scrolls horizontally by ${overflow}px at ${bp.width}px`,
       ).toBeLessThanOrEqual(1);
 
+      const mask = ("mask" in route ? route.mask : []).map((selector) =>
+        page.locator(selector),
+      );
       await expect(page).toHaveScreenshot(`${route.name}-${bp.name}.png`, {
         fullPage: false,
         maxDiffPixelRatio: 0.02,
         animations: "disabled",
+        mask,
       });
     });
   }
@@ -107,6 +120,10 @@ test(`no meaningful text falls below the 12px floor on ${route}`, async ({ page 
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
       if (el.closest(".katex, .katex-display")) continue;
+      // §3.2 sets a floor for meaningful information. A glyph that is hidden
+      // from assistive technology is decoration by declaration — the badge's
+      // own words carry the meaning beside it — so it is not held to it.
+      if (el.closest('[aria-hidden="true"]')) continue;
       const size = parseFloat(style.fontSize);
       if (size > 0 && size < 11.5) {
         offenders.push(

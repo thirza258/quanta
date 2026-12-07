@@ -20,7 +20,9 @@ import {
   FlaskConical,
   Play,
 } from "lucide-react";
+import { PageHeader } from "@/design-system";
 import { Link } from "react-router-dom";
+import WorkspaceSummary from "../components/WorkspaceSummary";
 import TrackCard from "../components/TrackCard";
 export default function Overview() {
   const { state, user } = useWorkspace(),
@@ -50,26 +52,26 @@ export default function Overview() {
       Object.keys(state.examAttempts).length > 0;
   return (
     <div className="page overview-page">
-      <div className="page-eyebrow">
-        <span className="green-dot" /> YOUR LEARNING WORKSPACE
-      </div>
-      <div className="page-title-row">
-        <div>
-          <h1>
-            {user
-              ? `Welcome back, ${user.name.split(" ")[0]}.`
-              : "A little theory. A lot of understanding."}
-          </h1>
-          <p className="page-subtitle">
-            Build a deeper understanding of markets, one principle at a time.
-          </p>
-        </div>
-        <Link to="/lab" className="button secondary">
-          <FlaskConical size={16} />
-          Open sandbox
-          <ArrowUpRight size={15} />
-        </Link>
-      </div>
+      <PageHeader
+        eyebrow={
+          <>
+            <span className="green-dot" /> YOUR LEARNING WORKSPACE
+          </>
+        }
+        title={
+          user
+            ? `Welcome back, ${user.name.split(" ")[0]}.`
+            : "A little theory. A lot of understanding."
+        }
+        subtitle="Build a deeper understanding of markets, one principle at a time."
+        actions={
+          <Link to="/lab" className="button secondary">
+            <FlaskConical size={16} />
+            Open sandbox
+            <ArrowUpRight size={15} />
+          </Link>
+        }
+      />
       <div className="stats-strip">
         <div>
           <span className="stat-icon">
@@ -117,6 +119,7 @@ export default function Overview() {
           </span>
         </div>
       </div>
+      <WorkspaceSummary />
       <div className="feature-row">
         <section className="continue-card">
           <div className="continue-copy">

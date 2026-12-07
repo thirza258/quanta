@@ -3,7 +3,7 @@ import AuthModal from "@/features/workspace/components/AuthModal";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { Loading } from "@/shared/components/ui";
 import LessonSearch from "./LessonSearch";
-import { nav } from "./navigation";
+import { breadcrumbsFor, pageTitleFor } from "./navigation";
 import Sidebar from "./Sidebar";
 
 import {
@@ -23,7 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 
 const mobileQuery = "(max-width: 760px)";
 function subscribeMobile(notify: () => void) {
@@ -115,19 +115,14 @@ export default function Layout() {
       menuButton.current?.focus();
     };
   }, [mobileMenuOpen, authOpen, searchOpen]);
-  const current =
-    nav.find((n) =>
-      n.path === "/"
-        ? location.pathname === "/"
-        : location.pathname.startsWith(n.path),
-    )?.label ||
-    (location.pathname.startsWith("/learn")
-      ? "Learning room"
-      : location.pathname.startsWith("/exams")
-        ? "Assessment room"
-        : location.pathname.startsWith("/resources")
-          ? "Learning resources"
-          : "Reference library");
+  // The trail comes from the navigation model, so the breadcrumb and the
+  // sidebar can never disagree about where the reader is. It used to be a
+  // chain of path guesses that ended in "Reference library" for anything it
+  // did not recognise, including a page that did not exist.
+  const crumbs = breadcrumbsFor(location.pathname);
+  useEffect(() => {
+    document.title = `${pageTitleFor(location.pathname)} · Quanta`;
+  }, [location.pathname]);
   if (!ready) return <Loading label="Opening your workspace…" />;
   return (
     <div
@@ -180,9 +175,27 @@ export default function Layout() {
               )}
             </button>
             <span className="breadcrumb-divider" />
-            <span>Workspace</span>
-            <ChevronRight size={13} />
-            <strong>{current}</strong>
+            <nav aria-label="Breadcrumb" className="breadcrumb-trail">
+              <ol>
+                {crumbs.map((crumb, index) => {
+                  const last = index === crumbs.length - 1;
+                  return (
+                    <li key={`${crumb.label}-${index}`}>
+                      {index > 0 ? (
+                        <ChevronRight size={13} aria-hidden="true" />
+                      ) : null}
+                      {crumb.path && !last ? (
+                        <Link to={crumb.path}>{crumb.label}</Link>
+                      ) : last ? (
+                        <strong aria-current="page">{crumb.label}</strong>
+                      ) : (
+                        <span>{crumb.label}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
           </div>
           <div className="topbar-actions">
             <span

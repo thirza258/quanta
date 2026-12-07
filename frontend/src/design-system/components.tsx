@@ -50,6 +50,68 @@ export function Button({
   );
 }
 
+/* ---- PageHeader -------------------------------------------------------- */
+
+/**
+ * The top of a page: an optional eyebrow, the title, a sentence saying what
+ * the page is for, and the page's actions on the right (§5.1).
+ *
+ * One component so that every page puts its title and its actions in the same
+ * place. Pages used to each build their own title row.
+ */
+export function PageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  actions,
+}: {
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="ds-page-header">
+      {eyebrow ? <div className="ds-page-eyebrow">{eyebrow}</div> : null}
+      <div className="ds-page-title-row">
+        <div className="ds-page-title-text">
+          <h1>{title}</h1>
+          {subtitle ? <p>{subtitle}</p> : null}
+        </div>
+        {actions ? <div className="ds-page-actions">{actions}</div> : null}
+      </div>
+    </header>
+  );
+}
+
+/* ---- Section ----------------------------------------------------------- */
+
+/** A titled block within a page, with an optional action on the right. */
+export function Section({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="ds-section">
+      <div className="ds-section-heading">
+        <div>
+          <h2>{title}</h2>
+          {description ? <p>{description}</p> : null}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 /* ---- StatusBadge ------------------------------------------------------ */
 
 export type StatusTone =

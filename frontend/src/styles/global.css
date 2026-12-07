@@ -455,11 +455,44 @@ kbd {
   color: var(--muted);
 }
 .breadcrumbs .desktop-menu {
-  color: #9a9f99;
+  color: var(--muted);
 }
-.breadcrumbs strong {
-  color: var(--secondary);
-  font-weight: 400;
+.breadcrumb-trail ol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.breadcrumb-trail li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.breadcrumb-trail a {
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+}
+.breadcrumb-trail a:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.breadcrumb-trail strong {
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* On a narrow screen only the page itself is kept; the ancestors would wrap
+ * the topbar onto a second line and the back arrow already covers them. */
+@media (max-width: 599px) {
+  .breadcrumb-trail li:not(:last-child) {
+    display: none;
+  }
 }
 .breadcrumb-divider,
 .topbar-divider {

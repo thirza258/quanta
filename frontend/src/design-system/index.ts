@@ -8,6 +8,8 @@
 
 export {
   Button,
+  PageHeader,
+  Section,
   StatusBadge,
   Metric,
   HelpTip,

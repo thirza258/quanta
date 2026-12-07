@@ -326,3 +326,122 @@
     display: none;
   }
 }
+
+/* ---- PageHeader and Section -------------------------------------------- */
+
+.ds-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
+.ds-page-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.ds-page-title-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.ds-page-title-text h1 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-title);
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+.ds-page-title-text p {
+  margin: var(--space-2) 0 0;
+  max-width: 68ch;
+  font-size: var(--text-sm);
+  color: var(--secondary);
+}
+.ds-page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ds-section {
+  margin-top: var(--space-8);
+}
+.ds-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.ds-section-heading h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.ds-section-heading p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--secondary);
+}
+
+/* ---- Workspace summary (overview) --------------------------------------- */
+
+.workspace-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.summary-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.summary-metrics .ds-metric-value {
+  font-size: var(--text-lg);
+}
+.summary-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--secondary);
+  line-height: var(--leading-normal);
+}
+.summary-card .button,
+.summary-card .text-link {
+  align-self: flex-start;
+}
+.summary-sync {
+  justify-content: flex-start;
+}

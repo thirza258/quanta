@@ -1,15 +1,6 @@
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 
-import {
-  ArrowUpRight,
-  ChevronRight,
-  CircleHelp,
-  GraduationCap,
-  Library,
-  LogOut,
-  Search,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, ChevronRight, LogOut, Search, X } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { nav, navGroups } from "./navigation";
 export default function Sidebar({
@@ -61,22 +52,23 @@ export default function Sidebar({
           </div>
         </div>
         <nav aria-label="Main navigation">
-          {navGroups.map((group, index) => (
-            <div
-              key={group.id}
-              role="group"
-              aria-labelledby={`nav-group-${group.id}`}
-            >
+          {navGroups.map((group, index) => {
+            const items = nav.filter((item) => item.group === group.id);
+            if (items.length === 0) return null;
+            return (
               <div
-                className="nav-section-label"
-                id={`nav-group-${group.id}`}
-                style={index ? { marginTop: 22 } : undefined}
+                key={group.id}
+                role="group"
+                aria-labelledby={`nav-group-${group.id}`}
               >
-                {group.label}
-              </div>
-              {nav
-                .filter((item) => item.group === group.id)
-                .map(({ path, label, icon: Icon }) => (
+                <div
+                  className="nav-section-label"
+                  id={`nav-group-${group.id}`}
+                  style={index ? { marginTop: 22 } : undefined}
+                >
+                  {group.label}
+                </div>
+                {items.map(({ path, label, icon: Icon, trailing }) => (
                   <NavLink
                     to={path}
                     key={path}
@@ -95,43 +87,15 @@ export default function Sidebar({
                         {state.experiments.length}
                       </small>
                     ) : null}
+                    {trailing ? (
+                      <ArrowUpRight className="trailing-icon" size={14} />
+                    ) : null}
                   </NavLink>
                 ))}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </nav>
-        <div className="nav-section-label resources-label">RESOURCES</div>
-        <NavLink
-          to="/library"
-          className="nav-item"
-          aria-label="Reference library"
-          title={collapsed ? "Reference library" : undefined}
-          onClick={onClose}
-        >
-          <Library size={18} strokeWidth={1.7} />
-          <span>Reference library</span>
-          <ArrowUpRight className="trailing-icon" size={14} />
-        </NavLink>
-        <NavLink
-          to="/resources"
-          className="nav-item"
-          aria-label="Learning resources"
-          title={collapsed ? "Learning resources" : undefined}
-          onClick={onClose}
-        >
-          <GraduationCap size={18} strokeWidth={1.7} />
-          <span>Learning resources</span>
-        </NavLink>
-        <NavLink
-          to="/methodology"
-          className="nav-item"
-          aria-label="How Quanta works"
-          title={collapsed ? "How Quanta works" : undefined}
-          onClick={onClose}
-        >
-          <CircleHelp size={18} strokeWidth={1.7} />
-          <span>How Quanta works</span>
-        </NavLink>
         <div className="learning-note">
           <div className="little-rule" />
           <p>
