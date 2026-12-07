@@ -329,3 +329,38 @@ A blotter row in the terminal becomes a card below 700px from the same markup,
 each cell carrying its column name in `data-label` — the pattern `DataTable`
 already used on the rest of the application. Sorting and CSV export keep
 working, because only the drawing changed.
+## Left open
+
+Two things were measured but not finished, and neither should be taken on
+trust by whoever picks this up.
+
+**Seven end-to-end specs need a clean baseline comparison.** The full Chromium
+run on this branch is 226 passed, 12 failed, all of them in the course-content
+suites. Most of those predate this work, but the comparison that would prove
+it was run against a baseline whose preview server sat on port 5178 while the
+API only allowed writes from 5174, so the baseline failed extra tests for a
+reason unrelated to the code. These seven failed on the branch and passed on
+that contaminated baseline, which makes them the ones to check first:
+
+```
+assistant.spec.ts:261       missing connection keeps course downloads available
+c-lab.spec.ts:4             C lab edits survive navigation and reload
+certifications.spec.ts:96   claims once, survives reload, prints one page
+course-attribution.spec.ts:64, :107, :139
+course-readability.spec.ts:41
+```
+
+`certifications.spec.ts:96` is already known to fail on the commit before this
+branch: an AdSense iframe loads at 1200px and does not reflow when the test
+resizes the viewport afterwards. Re-run the rest with
+`ALLOWED_ORIGINS` naming the baseline's own port.
+
+**The 5.5 MB index chunk.** 91% of it is lesson and exam body text, reaching
+the entry through one eager `import data from "@content/catalog/curriculum.json"`
+in `features/learning/model/catalog.ts`. A build-time split — a Vite plugin
+serving a light index plus one chunk per course, with pages suspending into
+Layout's existing boundary — measures at 511 kB raw / 127 kB gzip for the main
+chunk and roughly 426 KiB transferred on the landing route against 1.8 MB
+today. It is not applied: it rewrites the catalogue's types and touches eleven
+test files and six pages, which is not a change to make at the end of a phase
+without the end-to-end suite green first.
