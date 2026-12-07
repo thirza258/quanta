@@ -364,13 +364,56 @@ cd backend && ALLOWED_ORIGINS="http://127.0.0.1:5174,http://127.0.0.1:5178" \
 # build and preview each tree on its own port, then run the same specs at both
 ```
 
+## Performance
+
+The entry chunk was 5.5 MB, and four fifths of it was lesson prose,
+exercises, exam questions and case studies, reached through one eager import
+of `content/catalog/curriculum.json`. Every first paint downloaded all 471
+lessons to draw a dashboard.
+
+`frontend/vite-plugins/curriculum.ts` splits that file while bundling, so
+`content/` is untouched and the chunks cannot drift from the single source. It
+serves a light index, one chunk per course for lesson bodies and exam
+questions, another per course for case studies, and separate chunks for the
+curriculum search text and the reference library's sources.
+
+What makes it safe rather than merely smaller is the type split. `Lesson`
+divides into `LessonMeta` and `LessonBody`, `Track` into `TrackMeta` and
+`Track`, `Exam` into `ExamMeta` and `Exam`, so reading a body field off the
+light catalogue is a compile error, not a runtime `undefined`. Pages that need
+bodies call `use()` and suspend into the boundary Layout already had.
+
+Two separate build faults were fixed alongside it. `manualChunks` in object
+form assigns each package's whole dependency subgraph, so `recharts` swallowed
+react-dom and the entry then statically imported — and preloaded — 594 kB of
+charting libraries on the landing page. And `TrackCard` rendered a course
+description through `MarkdownRenderer`, which pulled 434 kB of KaTeX into the
+first paint to draw text that contains no markdown at all.
+
+Measured on this branch, production build, throttled to 1.6 Mbit/s with the
+CPU at a quarter speed, ad network blocked:
+
+| Route | LCP before | after | Transferred before | after |
+| --- | --- | --- | --- | --- |
+| `/` | 8,936 ms | 2,172 ms | 1,807 KiB | 435 KiB |
+| `/curriculum` | 8,780 ms | 1,940 ms | 1,790 KiB | 418 KiB |
+| `/learn/0.1` | 9,800 ms | 3,260 ms | 1,851 KiB | 518 KiB |
+| `/research` | 8,976 ms | 2,228 ms | 1,669 KiB | 297 KiB |
+
+Against §13.3: CLS is 0.000–0.041 against a 0.1 target on all four. LCP is
+under 2.5 s on three; `/learn/0.1` is 3.26 s on this profile because it also
+fetches the markdown and KaTeX chunk and its course's text.
+
+Two layout-shift fixes went with it. A route-level spinner is 180px tall, so
+everything below it rendered high and jumped when the route arrived; a
+route-level loading state now holds the viewport's height. And `index.html`
+loaded the AdSense script twice and gave its slot no reserved height, which
+was measurably the whole of this application's shift.
+
+Not measured, so not claimed: Lighthouse scores and INP.
+
 ## Left open
 
-**The 5.5 MB index chunk.** 91% of it is lesson and exam body text, reaching
-the entry through one eager `import data from "@content/catalog/curriculum.json"`
-in `features/learning/model/catalog.ts`. A build-time split — a Vite plugin
-serving a light index plus one chunk per course, with pages suspending into
-Layout's existing boundary — measures at 511 kB raw / 127 kB gzip for the main
-chunk and roughly 426 KiB transferred on the landing route against 1.8 MB
-today. It is not applied: it rewrites the catalogue's types and touches eleven
-test files and six pages.
+Nothing from this project. The thirteen end-to-end failures are pre-existing,
+as the comparison above shows, and two of them have known causes recorded
+there.
