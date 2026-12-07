@@ -177,7 +177,10 @@ export function normalizePreferences(
   );
   p.bottomHeight = Math.min(
     LAYOUT.bottom.max,
-    Math.max(LAYOUT.bottom.min, Number(p.bottomHeight) || LAYOUT.bottom.initial),
+    Math.max(
+      LAYOUT.bottom.min,
+      Number(p.bottomHeight) || LAYOUT.bottom.initial,
+    ),
   );
   return p;
 }

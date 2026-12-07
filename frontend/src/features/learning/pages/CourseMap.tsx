@@ -169,10 +169,10 @@ export default function CourseMap() {
       {/* Next Recommended Step Banner */}
       <div className="map-recommendation-box">
         <div className="map-rec-header">
-          <div className="map-rec-title">
+          <h2 className="map-rec-title">
             <Compass size={18} />
             <span>Recommended Next Courses for You</span>
-          </div>
+          </h2>
           <span style={{ fontSize: "var(--text-xs)", color: "var(--muted)" }}>
             Based on your completed prerequisites and drafts
           </span>
@@ -194,7 +194,7 @@ export default function CourseMap() {
                     </span>
                     {renderReadinessBadge(getCourseReadiness(recTrack, state))}
                   </div>
-                  <h4>{recTrack.title}</h4>
+                  <h3>{recTrack.title}</h3>
                   <p className="map-rec-desc">
                     {conn?.focusSummary || recTrack.description}
                   </p>
@@ -334,7 +334,7 @@ export default function CourseMap() {
                       {stageConns.length === 1 ? "course" : "courses"}
                     </span>
                   </div>
-                  <h3 className="stage-title">{stageConfig.name}</h3>
+                  <h2 className="stage-title">{stageConfig.name}</h2>
                   <p className="stage-desc">{stageConfig.subtitle}</p>
                 </div>
 
@@ -378,7 +378,7 @@ export default function CourseMap() {
                             </span>
                             {renderReadinessBadge(readiness)}
                           </div>
-                          <h4 className="node-title">{track.title}</h4>
+                          <h3 className="node-title">{track.title}</h3>
                           <p className="node-summary">{conn.focusSummary}</p>
                         </div>
 
@@ -495,9 +495,9 @@ export default function CourseMap() {
               <div className="inspector-grid">
                 {/* Prerequisites Column */}
                 <div className="inspector-section">
-                  <h4>
+                  <h3>
                     <Lock size={15} /> Prerequisites (What to take first)
-                  </h4>
+                  </h3>
                   <p>{selectedConnection.whyPrerequisites}</p>
                   {selectedConnection.prerequisites.length === 0 ? (
                     <span
@@ -616,9 +616,9 @@ export default function CourseMap() {
 
                 {/* Unlocks Column */}
                 <div className="inspector-section">
-                  <h4>
+                  <h3>
                     <Sparkles size={15} /> Subsequent Steps (What this unlocks)
-                  </h4>
+                  </h3>
                   <p>{selectedConnection.whyUnlocks}</p>
                   {selectedConnection.unlocks.length === 0 ? (
                     <span
@@ -655,9 +655,9 @@ export default function CourseMap() {
 
                 {/* Skills Column */}
                 <div className="inspector-section">
-                  <h4>
+                  <h3>
                     <FileText size={15} /> Key Skills & Methodologies
-                  </h4>
+                  </h3>
                   <p>
                     Practical competencies developed throughout this course:
                   </p>

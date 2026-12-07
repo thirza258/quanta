@@ -1,4 +1,4 @@
-import { price, working } from "@/features/simulator/model/format";
+import { price, tone, working } from "@/features/simulator/model/format";
 import { indicatorSpec } from "@/features/simulator/model/preferences";
 import type {
   Candle,
@@ -503,9 +503,15 @@ export default function SimChart(props: Props) {
           {props.run.config.mode === "synthetic" ? "SYNTHETIC" : "HISTORICAL"}
         </span>
         {shown ? (
-          <span className={shown.close >= shown.open ? "sim-up" : "sim-down"}>
+          <span className={tone(shown.close - shown.open)}>
             O {price(shown.open)} &nbsp;H {price(shown.high)} &nbsp;L{" "}
             {price(shown.low)} &nbsp;C {price(shown.close)}{" "}
+            {/* §11: the readout used to say whether the bar rose only by
+                being green or red. The signed change says it in the text. */}
+            <span className="sim-bar-change">
+              {shown.close >= shown.open ? "+" : "−"}
+              {price(Math.abs(shown.close - shown.open))}
+            </span>
             <span className="sim-volume-readout">
               &nbsp;Vol {shown.volume.toLocaleString()}
             </span>

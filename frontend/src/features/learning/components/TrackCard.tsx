@@ -26,7 +26,7 @@ export default function TrackCard({ track }: { track: Track }) {
           <TrackIcon kind={track.icon} />
         </span>
       </div>
-      <h3>{track.title}</h3>
+      <h2>{track.title}</h2>
       <p>
         <MarkdownRenderer content={track.description} inline />
       </p>

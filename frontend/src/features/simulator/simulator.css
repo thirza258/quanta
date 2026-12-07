@@ -1246,7 +1246,12 @@
   .sim-account-bar {
     gap: 20px;
   }
-  .sim-volume-readout {
+  /* The signed change beside the OHLC readout, so the bar's direction is in
+ * the text and not only in the colour (§11). */
+.sim-bar-change {
+  font-variant-numeric: tabular-nums;
+}
+.sim-volume-readout {
     display: none;
   }
   .sim-panel-tabs [role="tab"] {

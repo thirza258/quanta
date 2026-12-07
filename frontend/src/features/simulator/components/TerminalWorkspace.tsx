@@ -8,7 +8,7 @@ import NewsPanel from "@/features/simulator/components/NewsPanel";
 import OrderTicket from "@/features/simulator/components/OrderTicket";
 import PortfolioPanel from "@/features/simulator/components/PortfolioPanel";
 import SimChart from "@/features/simulator/components/SimChart";
-import { clock, price, stamp } from "@/features/simulator/model/format";
+import { clock, price, stamp, tone } from "@/features/simulator/model/format";
 import { LAYOUT } from "@/features/simulator/model/preferences";
 import "@/features/simulator/simulator.css";
 import {
@@ -597,11 +597,7 @@ export default function TerminalWorkspace({
                             </small>
                           ) : null}
                         </span>
-                        <span
-                          className={
-                            q && q.change_pct >= 0 ? "sim-up" : "sim-down"
-                          }
-                        >
+                        <span className={tone(q?.change_pct)}>
                           {q
                             ? `${q.change_pct >= 0 ? "+" : ""}${q.change_pct.toFixed(2)}%`
                             : "—"}
@@ -653,7 +649,7 @@ export default function TerminalWorkspace({
                     <small>USD</small>
                   </div>
                   {quote ? (
-                    <p className={quote.change >= 0 ? "sim-up" : "sim-down"}>
+                    <p className={tone(quote.change)}>
                       {quote.change >= 0 ? "+" : ""}
                       {price(quote.change)} ({quote.change_pct.toFixed(2)}%){" "}
                       <span>vs. prior session</span>

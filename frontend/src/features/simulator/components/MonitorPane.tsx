@@ -3,6 +3,7 @@ import {
   millions,
   percent,
   price,
+  tone,
 } from "@/features/simulator/model/format";
 import { MONITOR_TOOLS } from "@/features/simulator/model/preferences";
 import type {
@@ -132,7 +133,7 @@ function Heatmap({
           <div className="sim-heat-sector" key={sector.sector}>
             <h5>
               {sector.sector}
-              <span className={sector.change_pct >= 0 ? "sim-up" : "sim-down"}>
+              <span className={tone(sector.change_pct)}>
                 {sector.change_pct >= 0 ? "+" : ""}
                 {sector.change_pct.toFixed(2)}%
               </span>
@@ -213,7 +214,7 @@ function Screener({
                 </button>
               </td>
               <td>${price(row.close)}</td>
-              <td className={row.change_pct >= 0 ? "sim-up" : "sim-down"}>
+              <td className={tone(row.change_pct)}>
                 {row.change_pct >= 0 ? "+" : ""}
                 {row.change_pct.toFixed(2)}%
               </td>
@@ -273,7 +274,7 @@ function Sessions({
               <td>${price(row.high)}</td>
               <td>${price(row.low)}</td>
               <td>${price(row.close)}</td>
-              <td className={row.change_pct >= 0 ? "sim-up" : "sim-down"}>
+              <td className={tone(row.change_pct)}>
                 {row.change_pct >= 0 ? "+" : ""}
                 {row.change_pct.toFixed(2)}%
               </td>
@@ -312,7 +313,7 @@ function Quotes({
                 </button>
               </td>
               <td>${price(row.close)}</td>
-              <td className={row.change_pct >= 0 ? "sim-up" : "sim-down"}>
+              <td className={tone(row.change_pct)}>
                 {row.change_pct >= 0 ? "+" : ""}
                 {row.change_pct.toFixed(2)}%
               </td>

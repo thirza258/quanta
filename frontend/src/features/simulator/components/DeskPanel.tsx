@@ -1,4 +1,9 @@
-import { multiple, percent, price } from "@/features/simulator/model/format";
+import {
+  multiple,
+  percent,
+  price,
+  tone,
+} from "@/features/simulator/model/format";
 import type {
   DeskView,
   MoverRow,
@@ -36,11 +41,11 @@ function Movers({
                 </button>
               </td>
               <td>{price(row.close)}</td>
-              <td className={row.change_pct >= 0 ? "sim-up" : "sim-down"}>
+              <td className={tone(row.change_pct)}>
                 {row.change_pct >= 0 ? "+" : ""}
                 {row.change_pct.toFixed(2)}%
               </td>
-              <td className={(row.sentiment ?? 0) >= 0 ? "sim-up" : "sim-down"}>
+              <td className={tone(row.sentiment)}>
                 {row.sentiment === null ? "—" : row.sentiment.toFixed(2)}
               </td>
             </tr>
@@ -157,7 +162,7 @@ export default function DeskPanel({
               {desk.movers.sectors.map((row) => (
                 <tr key={row.sector}>
                   <td>{row.sector}</td>
-                  <td className={row.change_pct >= 0 ? "sim-up" : "sim-down"}>
+                  <td className={tone(row.change_pct)}>
                     {row.change_pct >= 0 ? "+" : ""}
                     {row.change_pct.toFixed(2)}%
                   </td>

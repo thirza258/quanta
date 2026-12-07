@@ -54,7 +54,7 @@ export function EmptyState({
   return (
     <div className="empty-state">
       <span className="empty-icon">{icon}</span>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <p>{description}</p>
       {children}
     </div>

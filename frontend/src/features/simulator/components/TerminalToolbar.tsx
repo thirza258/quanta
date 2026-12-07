@@ -1,5 +1,5 @@
 import { HelpTip } from "@/design-system";
-import { dollars } from "@/features/simulator/model/format";
+import { dollars, tone } from "@/features/simulator/model/format";
 import { GLOSSARY } from "@/features/simulator/model/glossary";
 import type { Interval, Preferences } from "@/features/simulator/model/types";
 import "@/features/simulator/simulator.css";
@@ -74,9 +74,7 @@ export default function TerminalToolbar({
           </span>
           <span>
             Realized P&L{" "}
-            <strong
-              className={Number(run.realized) >= 0 ? "sim-up" : "sim-down"}
-            >
+            <strong className={tone(run.realized)}>
               {dollars(run.realized)}
             </strong>
             <HelpTip {...GLOSSARY.realized} />

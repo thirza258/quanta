@@ -376,7 +376,7 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
-.summary-head h3 {
+.summary-head h2 {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);

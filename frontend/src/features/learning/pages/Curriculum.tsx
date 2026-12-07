@@ -116,7 +116,7 @@ export default function Curriculum() {
       {!filtered.length ? (
         <div className="empty-state">
           <Search size={28} />
-          <h3>No matching tracks</h3>
+          <h2>No matching tracks</h2>
           <p>Try another topic or switch to all tracks.</p>
           <button
             className="button secondary"

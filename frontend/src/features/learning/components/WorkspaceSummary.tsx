@@ -53,10 +53,10 @@ export default function WorkspaceSummary() {
     <div className="workspace-summary">
       <section className="summary-card" aria-labelledby="summary-account">
         <div className="summary-head">
-          <h3 id="summary-account">
+          <h2 id="summary-account">
             <ChartNoAxesCombined size={16} aria-hidden="true" />
             Paper trading account
-          </h3>
+          </h2>
           <StatusBadge tone="info">Simulated</StatusBadge>
         </div>
 
@@ -116,7 +116,7 @@ export default function WorkspaceSummary() {
             </div>
             {recent.length ? (
               <div className="summary-activity">
-                <h4>Recent activity</h4>
+                <h3>Recent activity</h3>
                 <ul>
                   {recent.map((fill) => (
                     <li key={fill.id}>
@@ -160,10 +160,10 @@ export default function WorkspaceSummary() {
 
       <section className="summary-card" aria-labelledby="summary-research">
         <div className="summary-head">
-          <h3 id="summary-research">
+          <h2 id="summary-research">
             <Microscope size={16} aria-hidden="true" />
             Research
-          </h3>
+          </h2>
           <StatusBadge tone={state.experiments.length ? "positive" : "neutral"}>
             {state.experiments.length
               ? `${state.experiments.length} saved`
@@ -196,7 +196,7 @@ export default function WorkspaceSummary() {
         aria-labelledby="summary-sync"
       >
         <div className="summary-head">
-          <h3 id="summary-sync">Workspace</h3>
+          <h2 id="summary-sync">Workspace</h2>
           <StatusBadge
             tone={online ? "positive" : "warning"}
             symbol={online ? "●" : "○"}

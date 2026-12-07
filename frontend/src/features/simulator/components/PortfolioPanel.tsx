@@ -4,6 +4,7 @@ import {
   stamp,
   live,
   working,
+  tone,
 } from "@/features/simulator/model/format";
 import type {
   DeskView,
@@ -213,9 +214,7 @@ export default function PortfolioPanel({
                   <td data-label="Market value">{dollars(p.market_value)}</td>
                   <td
                     data-label="Unrealized P&L"
-                    className={
-                      Number(p.unrealized) >= 0 ? "sim-up" : "sim-down"
-                    }
+                    className={tone(p.unrealized)}
                   >
                     {dollars(p.unrealized)}
                   </td>
@@ -391,10 +390,7 @@ export default function PortfolioPanel({
                   <td data-label="Shares">{f.quantity}</td>
                   <td data-label="Fill price">{dollars(f.price)}</td>
                   <td data-label="Fee">{dollars(f.fee)}</td>
-                  <td
-                    data-label="Realized P&L"
-                    className={Number(f.realized) >= 0 ? "sim-up" : "sim-down"}
-                  >
+                  <td data-label="Realized P&L" className={tone(f.realized)}>
                     {dollars(f.realized)}
                   </td>
                   <td data-label="Journal" title={f.note}>
@@ -435,10 +431,7 @@ export default function PortfolioPanel({
                 <tr key={e.id}>
                   <td data-label="Time">{stamp(e.time)}</td>
                   <td data-label="Event">{e.description}</td>
-                  <td
-                    data-label="Cash change"
-                    className={Number(e.amount) >= 0 ? "sim-up" : "sim-down"}
-                  >
+                  <td data-label="Cash change" className={tone(e.amount)}>
                     {dollars(e.amount)}
                   </td>
                   <td data-label="Cash balance">{dollars(e.cash)}</td>

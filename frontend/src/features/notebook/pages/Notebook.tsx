@@ -97,7 +97,7 @@ export default function Notebook() {
                 className="note-edit"
                 onClick={() => setEditing({ ...n })}
               >
-                <h3>{n.title}</h3>
+                <h2>{n.title}</h2>
                 <p>{n.body}</p>
               </button>
               <footer>

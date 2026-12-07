@@ -699,7 +699,7 @@ export default function Sandbox({
               <path d="M0 45 15 40 25 43 39 30 49 33 61 26 73 32 88 17 100 22 112 14 124 22 138 10 154 15 167 6 180 10 200 0" />
             </svg>
           </span>
-          <h4>A hypothesis is a good start.</h4>
+          <h2>A hypothesis is a good start.</h2>
           <p>Run your first experiment to see the evidence.</p>
         </div>
       )}

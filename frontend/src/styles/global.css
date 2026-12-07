@@ -1036,7 +1036,7 @@ kbd {
 .track-card:nth-child(6) .track-art {
   color: #a89d88;
 }
-.track-card h3 {
+.track-card h2 {
   font-size: var(--text-lg);
   line-height: 1.4;
   font-weight: 500;
@@ -2453,7 +2453,7 @@ kbd {
   padding: 0;
   flex: 1;
 }
-.note-edit h3 {
+.note-edit h2 {
   font-size: var(--text-base);
   line-height: 1.5;
 }
@@ -2505,7 +2505,7 @@ kbd {
   flex: 1;
   min-width: 0;
 }
-.experiment-info h3 {
+.experiment-info h2 {
   font-size: var(--text-sm);
   display: flex;
   align-items: center;
@@ -2677,7 +2677,7 @@ kbd {
   color: #8a9e80;
   margin-bottom: 20px;
 }
-.empty-state h3 {
+.empty-state h2 {
   font-size: var(--text-lg);
   color: var(--secondary);
   font-weight: 500;
@@ -3640,7 +3640,7 @@ kbd {
   .note-card {
     padding: 18px;
   }
-  .note-edit h3 {
+  .note-edit h2 {
     font-size: var(--text-sm);
   }
   .note-edit p {
@@ -3654,7 +3654,7 @@ kbd {
     padding: 18px;
     gap: 12px;
   }
-  .experiment-info h3 {
+  .experiment-info h2 {
     font-size: var(--text-sm);
   }
   .experiment-info p {
@@ -3811,7 +3811,7 @@ kbd {
     width: 17px;
     height: 17px;
   }
-  .track-card h3 {
+  .track-card h2 {
     line-height: 1.5;
     min-height: 36px;
     letter-spacing: -0.25px;
@@ -3999,7 +3999,7 @@ kbd {
   .notes-grid {
     grid-template-columns: 1fr;
   }
-  .note-edit h3 {
+  .note-edit h2 {
     font-size: var(--text-base);
   }
   .note-edit p {
@@ -4015,7 +4015,7 @@ kbd {
   .experiment-info p > span:last-child {
     display: none;
   }
-  .experiment-info h3 {
+  .experiment-info h2 {
     font-size: var(--text-sm);
   }
   .reference-card {

@@ -5,6 +5,7 @@ import {
   price,
   signed,
   stamp,
+  tone,
 } from "@/features/simulator/model/format";
 import type {
   Fundamentals,
@@ -172,11 +173,7 @@ export default function CompanyPanel({
               <span>
                 EPS ${price(latest.eps)} against ${price(latest.consensus_eps)}{" "}
                 expected ·{" "}
-                <span
-                  className={
-                    (latest.eps_surprise ?? 0) >= 0 ? "sim-up" : "sim-down"
-                  }
-                >
+                <span className={tone(latest.eps_surprise)}>
                   {signed(latest.eps_surprise)} surprise
                 </span>
               </span>

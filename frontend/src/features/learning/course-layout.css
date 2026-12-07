@@ -74,7 +74,7 @@
 .track-card .level-badge {
   font-size: var(--text-xs);
 }
-.track-card h3 {
+.track-card h2 {
   font-size: var(--text-lg);
   line-height: 1.4;
   min-height: 0;

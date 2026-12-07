@@ -1,4 +1,9 @@
-import { dollars, percent, signed } from "@/features/simulator/model/format";
+import {
+  dollars,
+  percent,
+  signed,
+  tone,
+} from "@/features/simulator/model/format";
 import type { DeskView } from "@/features/simulator/model/types";
 import "@/features/simulator/simulator.css";
 
@@ -208,15 +213,11 @@ export default function PerformancePanel({
               </td>
               <td>{row.quantity}</td>
               <td>{row.fills}</td>
-              <td className={row.realized >= 0 ? "sim-up" : "sim-down"}>
-                {dollars(row.realized)}
-              </td>
-              <td className={row.unrealized >= 0 ? "sim-up" : "sim-down"}>
+              <td className={tone(row.realized)}>{dollars(row.realized)}</td>
+              <td className={tone(row.unrealized)}>
                 {dollars(row.unrealized)}
               </td>
-              <td className={row.total >= 0 ? "sim-up" : "sim-down"}>
-                {dollars(row.total)}
-              </td>
+              <td className={tone(row.total)}>{dollars(row.total)}</td>
             </tr>
           ))}
           {!p.attribution.length ? (

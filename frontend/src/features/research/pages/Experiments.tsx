@@ -62,10 +62,10 @@ export default function Experiments() {
               </div>
               <div className="experiment-info">
                 <Link to={`/lab?experiment=${e.id}`}>
-                  <h3>
+                  <h2>
                     {e.title}
                     <ArrowUpRight size={15} />
-                  </h3>
+                  </h2>
                 </Link>
                 <p>
                   <span className="tag">{e.config.dataset_type}</span>

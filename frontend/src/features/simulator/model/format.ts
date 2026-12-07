@@ -86,3 +86,20 @@ export const clock = (time: number) =>
     minute: "2-digit",
     hour12: false,
   });
+
+/**
+ * The gain-or-loss class for a figure, or none when the figure is neither.
+ *
+ * `value >= 0 ? "sim-up" : "sim-down"` paints an unchanged account green,
+ * which says it made money. Zero is its own state and is left in the ordinary
+ * text colour. A figure that is absent or not a number is not a loss either.
+ *
+ * §11: the colour is never the only signal. Every figure that carries one of
+ * these classes also carries a sign, a bracket or a word.
+ */
+export const tone = (value: number | string | null | undefined) => {
+  const n = typeof value === "string" ? Number(value) : value;
+  if (n === null || n === undefined || !Number.isFinite(n) || n === 0)
+    return "";
+  return n > 0 ? "sim-up" : "sim-down";
+};
