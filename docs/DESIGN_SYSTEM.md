@@ -159,6 +159,46 @@ Two checks exist because the terminal hides most of itself:
   `overflow: hidden`, so the page-level horizontal-scroll assertion cannot
   see a label that outgrew a fixed-height bar inside it.
 
+## Accessibility
+
+`frontend/e2e/accessibility.spec.ts` checks the mechanical parts of §11 on
+every route: one `main` landmark and one visible `h1`, no skipped heading
+level, a name on every control, an `alt` on every image, a skip link that
+becomes visible when focused, reduced motion honoured, and — in the terminal
+— that no gain or loss is carried by colour alone.
+
+It does not establish that the application is accessible. It establishes that
+those rules hold, which is all an automated check can do.
+
+`tone()` in the simulator's `model/format.ts` is the reason the last of those
+passes. `value >= 0 ? "sim-up" : "sim-down"` paints an unchanged account
+green, which says it made money; `tone()` returns no class for zero, for an
+absent figure and for one that is not a number.
+
+## Browsers
+
+`playwright.config.ts` declares three projects. `chromium` runs everything,
+including the screenshot comparisons — those compare against baselines from
+one engine on one platform, and Firefox and WebKit shape text differently,
+which is not a regression. `firefox` and `webkit` run the suites that assert
+behaviour and computed layout: responsive, accessibility, sidebar, simulator.
+
+```
+npx playwright test --project=firefox
+npx playwright test --project=webkit
+```
+
+WebKit found two things Chromium could not. A `<select>` that keeps
+`appearance: auto` ignores `min-height` there — the engine's own control
+metric wins, and the same markup measured 20px in Safari against 32px in
+Chrome, below the 24px target minimum. Every select now sets
+`appearance: none` and draws its own chevron, which also makes the control
+look the same everywhere. And Safari does not move Tab focus to links unless
+the user has turned on full keyboard access, so the skip-link test focuses
+the link directly there and still asserts it becomes visible: the browser's
+setting is not this application's bug, but an invisible focused skip link
+would be.
+
 ## Running the checks
 
 ```
@@ -191,10 +231,32 @@ The redesign runs in six phases.
 | 3. Trading simulator | Done — one palette, 12px floor, sortable blotters, order ticket, glossary, resettable layout. |
 | 4. Mobile and tablet | Done — every nav route fits and stays tappable at 320/375/768, blotters become cards. |
 | 5. Learning and research | Done — one palette everywhere, guarded by a test; §8.1 activity; corrected help. |
-| 6. Polish and QA | Not started. |
+| 6. Polish and QA | Done — accessibility suite, three browser engines, select and heading fixes. |
+| 7. Qt desktop | Done — palette and type generated from tokens.css, with a drift test. |
 
-The Qt desktop application adopts the same tokens after the web phases, so that
-the two products read as one.
+## The Qt desktop application
+
+`desktop/tools/generate_design_tokens.py` reads `tokens.css` and writes
+`desktop/src/ui/DesignTokens.h`. The header is committed so the build never
+needs Python; the ctest case `quanta_desktop_token_drift` re-runs the
+generator with `--check` and fails if the header and the stylesheet disagree
+in either direction. `desktop-ci.yml` triggers on `tokens.css` as well as on
+`desktop/**`, because a tokens-only change would otherwise never run it.
+
+```
+cmake --build desktop/build
+cd desktop/build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
+```
+
+Change a colour in `tokens.css`, run the generator, and both products move
+together. Edit the header by hand and the test says so.
+
+Two things the desktop does not take from the web: the seven syntax-highlight
+colours in `CodeEditor.cpp`, because `tokens.css` defines no code colours and
+borrowing the status ones would make a keyword look like a profit; and
+shadows, because QSS has no `box-shadow` and the tokens are `#rrggbbaa` where
+Qt reads `#aarrggbb`. Neither Inter nor IBM Plex Mono is bundled for the
+desktop, so Qt falls back to the nearest system face.
 
 ## The trading terminal
 

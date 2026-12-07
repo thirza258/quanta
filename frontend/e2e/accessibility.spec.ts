@@ -89,26 +89,37 @@ for (const path of ROUTES) {
 
 test("the main workflows are reachable from the keyboard alone", async ({
   page,
+  browserName,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await settle(page);
 
-  // The skip link is the first stop, and it has to become visible when it
-  // takes focus — a skip link nobody can see is a skip link nobody uses.
-  await page.keyboard.press("Tab");
   const skip = page.locator(".skip-link");
+
+  if (browserName === "webkit") {
+    // Safari does not move Tab focus to links unless the user has turned on
+    // full keyboard access, so "Tab reaches the skip link" is a statement
+    // about the browser's setting rather than about this application. What
+    // is still ours to get right is that the link exists, that it can take
+    // focus, and that it becomes visible when it does.
+    await skip.focus();
+  } else {
+    await page.keyboard.press("Tab");
+  }
+
   await expect(skip).toBeFocused();
   await expect(skip).toBeInViewport();
 
-  // Tabbing must reach the navigation without a mouse.
-  const reached = await page.evaluate(async () => {
-    return !!document.querySelector(".sidebar a[href]");
-  });
-  expect(reached).toBe(true);
+  // A skip link that stays off-screen while focused is one nobody can use.
+  const offset = await skip.evaluate((el) => el.getBoundingClientRect().top);
+  expect(offset).toBeGreaterThanOrEqual(0);
 
   await page.keyboard.press("Enter");
   await expect(page.locator("#main-content")).toHaveCount(1);
+
+  // And the navigation itself is reachable without a mouse.
+  await expect(page.locator(".sidebar a[href]").first()).toBeVisible();
 });
 
 test("a gain or a loss is never only a colour", async ({ page }) => {
