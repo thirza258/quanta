@@ -79,12 +79,16 @@
    * or an icon everywhere they are used. */
   --positive: #157b58; /* 4.84:1 on --bg */
   --positive-soft: #e3f3ec;
+  --positive-soft-border: #bfe2d3;
   --negative: #c23d42; /* 4.80:1 on --bg */
   --negative-soft: #fceff0;
+  --negative-soft-border: #f0ccce;
   --warning: #956219; /* 4.80:1 on --bg */
   --warning-soft: #f8efdf;
+  --warning-soft-border: #e6d2a8;
   --info: #2563a6; /* 5.68:1 on --bg */
   --info-soft: #e7f0fa;
+  --info-soft-border: #c4d9f0;
 
   /* ---- Typography (§3) ------------------------------------------------- */
   /* Inter for the interface, IBM Plex Mono for anything with a decimal point
@@ -197,12 +201,16 @@
 
   --positive: #3fbf8f; /* 7.83:1 */
   --positive-soft: #15291f;
+  --positive-soft-border: #26493a;
   --negative: #f2767d; /* 6.62:1 */
   --negative-soft: #2d1a1d;
+  --negative-soft-border: #4e2b2f;
   --warning: #e0a64a; /* 8.40:1 */
   --warning-soft: #2a2114;
+  --warning-soft-border: #4a3a20;
   --info: #6fa8e8; /* 7.30:1 */
   --info-soft: #152333;
+  --info-soft-border: #27405c;
 
   color-scheme: dark;
 }

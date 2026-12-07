@@ -585,7 +585,7 @@ kbd {
   box-shadow: 0 1px 2px #00000004;
 }
 .button.secondary:hover {
-  border-color: #b0bfb0;
+  border-color: var(--border-strong);
   background: var(--surface);
 }
 .button.small {
@@ -594,8 +594,9 @@ kbd {
   padding: 8px 12px;
 }
 .button.danger {
-  background: #ad5262;
-  color: white;
+  background: var(--negative);
+  border-color: var(--negative);
+  color: #fff;
 }
 .full-width {
   width: 100%;
@@ -756,14 +757,14 @@ kbd {
   align-items: center;
   gap: 5px;
   font-size: var(--text-xs);
-  color: #8c9685;
+  color: var(--muted);
 }
 .continue-bottom .button {
   font-size: var(--text-sm);
   padding: 10px 14px;
-  background: #355f41;
-  border-color: #355f41;
-  color: white;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--text-on-primary);
 }
 .continue-art {
   position: absolute;
@@ -1473,7 +1474,7 @@ kbd {
   color: var(--accent);
 }
 .quiz-feedback.incorrect {
-  background: #b86b7410;
+  background: var(--negative-soft);
   color: var(--negative);
 }
 .lesson-completion {
@@ -2219,7 +2220,7 @@ kbd {
   align-items: center;
   gap: 10px;
   padding: 15px;
-  background: #b86b7410;
+  background: var(--negative-soft);
   color: var(--negative);
   font-size: var(--text-xs);
   line-height: 1.7;
@@ -2318,7 +2319,7 @@ kbd {
   font-weight: 500;
 }
 .order-side.sell {
-  background: #b56b7615;
+  background: var(--negative-soft);
   color: var(--negative);
 }
 .order-log strong {
@@ -2715,8 +2716,8 @@ kbd {
   gap: 10px;
 }
 .error-message {
-  background: #bf697611;
-  border: 1px solid #bf697630;
+  background: var(--negative-soft);
+  border: 1px solid var(--negative-soft-border);
   padding: 12px 14px;
   border-radius: 5px;
   color: var(--negative);
@@ -2736,7 +2737,7 @@ kbd {
   justify-content: space-between;
   gap: 15px;
   padding: 12px 30px;
-  border-bottom: 1px solid #bf697630;
+  border-bottom: 1px solid var(--negative-soft-border);
   background: #bf697610;
   color: var(--negative);
   font-size: var(--text-xs);
@@ -2784,23 +2785,23 @@ kbd {
   display: none;
 }
 :root[data-theme="dark"] .continue-card {
-  background: #1c1d22;
-  border-color: #282a30;
+  background: var(--surface);
+  border-color: var(--border);
 }
 :root[data-theme="dark"] .continue-card h2 {
-  color: #f0f1f3;
+  color: var(--text);
 }
 :root[data-theme="dark"] .continue-card p,
 :root[data-theme="dark"] .continue-track,
 :root[data-theme="dark"] .continue-bottom > span {
-  color: #9ea3ac;
+  color: var(--muted);
 }
 :root[data-theme="dark"] .continue-card .eyebrow {
-  color: #3ec893;
+  color: var(--primary);
 }
 :root[data-theme="dark"] .continue-card .small-circle {
   border-color: #2b3d34;
-  color: #3ec893;
+  color: var(--primary);
 }
 :root[data-theme="dark"] .continue-track > span {
   color: #606570;
@@ -2810,12 +2811,12 @@ kbd {
   border-color: #ffffff14;
 }
 :root[data-theme="dark"] .formula-tag {
-  background: #202228;
+  background: var(--surface-sunken);
   border-color: #2d3037;
-  color: #9ea3ac;
+  color: var(--muted);
 }
 :root[data-theme="dark"] .level-badge {
-  background: #202228;
+  background: var(--surface-sunken);
   border-color: #2e3038;
   color: #a8adb6;
 }
@@ -2849,7 +2850,7 @@ kbd {
 }
 :root[data-theme="dark"] ::selection {
   background: #234d3d;
-  color: #f0f1f3;
+  color: var(--text);
 }
 @media (min-width: 1600px) {
   .page {

@@ -1,5 +1,6 @@
 import App from "@/app/App";
 import "@/styles/global.css";
+import "@/design-system/design-system.css";
 // Course overrides follow the shared baseline at every viewport size.
 import "@/features/learning/course-layout.css";
 import "@fontsource-variable/inter";
