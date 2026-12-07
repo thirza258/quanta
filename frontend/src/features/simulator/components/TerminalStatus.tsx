@@ -58,13 +58,15 @@ export default function TerminalStatus({
     <>
       <footer className="sim-statusbar">
         <span className="sim-status-dot" />
-        {connectionError
-          ? "Disconnected"
-          : run.guest
-            ? "Guest · saved for this browser"
-            : "Account synced"}
+        <span className="sim-status-text">
+          {connectionError
+            ? "Disconnected"
+            : run.guest
+              ? "Guest · saved for this browser"
+              : "Account synced"}
+        </span>
         <span className="sim-status-separator">|</span>
-        <span title={run.disclosure}>
+        <span className="sim-status-mode" title={run.disclosure}>
           {run.config.mode === "synthetic"
             ? `Simulated market · ${run.quotes.length} fictional companies · seed ${run.config.seed}`
             : "Imported historical"}

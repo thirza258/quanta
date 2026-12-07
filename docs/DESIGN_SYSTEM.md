@@ -118,6 +118,16 @@ The 12px floor exempts anything inside `[aria-hidden="true"]`. §3.2 sets a
 floor for meaningful information, and a glyph hidden from assistive
 technology is decoration by declaration.
 
+Two checks exist because the terminal hides most of itself:
+
+* *the terminal holds the 12px floor on every panel* walks all five side tabs
+  and all six blotter tabs, measuring each. A single page load shows the
+  ordinary floor check perhaps a third of the terminal's text.
+* *no terminal label is clipped without an ellipsis* looks for an element
+  whose own text is wider than the box drawing it. `.trading-terminal` is
+  `overflow: hidden`, so the page-level horizontal-scroll assertion cannot
+  see a label that outgrew a fixed-height bar inside it.
+
 ## Running the checks
 
 ```
@@ -147,10 +157,56 @@ The redesign runs in six phases.
 | --- | --- |
 | 1. Design foundation | Done — tokens, themes, fonts, primitives, formatting, visual-regression suite. |
 | 2. Application shell | Done — §5.2 navigation groups, model-derived breadcrumbs, PageHeader/Section, §8.1 overview. |
-| 3. Trading simulator | Not started — resizable workspace, order ticket, terminology help. |
+| 3. Trading simulator | Done — one palette, 12px floor, sortable blotters, order ticket, glossary, resettable layout. |
 | 4. Mobile and tablet | Partly — tables become cards, breadcrumbs collapse; navigation and charts remain. |
 | 5. Learning and research | Not started. |
 | 6. Polish and QA | Not started. |
 
 The Qt desktop application adopts the same tokens after the web phases, so that
 the two products read as one.
+
+## The trading terminal
+
+The terminal was the last part of the application with a palette and a type
+scale of its own. Phase 3 removed both.
+
+* **Colour.** Fifty-seven literal hex values — its own greens, reds, ambers and
+  blues — now resolve to `--positive`, `--negative`, `--warning`, `--primary`
+  and the neutrals. Four `.dark` overrides went with them: the tokens already
+  flip. The watchlist symbol chip used to cycle through four hues, two of them
+  the gain and loss colours, which beside a change percentage read as a signal.
+  Every chip is the same neutral now.
+* **Type.** 111 declarations between 7px and 12px were mapped onto `--text-xs`,
+  and 13px onto `--text-dense`. The map is monotone, so nothing that used to be
+  larger than its neighbour became smaller; hierarchy inside the terminal is
+  carried by weight and colour, as §3.2 asks.
+* **What grew.** Raising the floor made the expanded mission briefing tall
+  enough to push the replay controls off the bottom of the terminal. It is
+  bounded and scrolls now. The status bar's run description truncates rather
+  than overflowing its bar.
+
+### Explaining the figures
+
+`model/glossary.ts` defines what the terminal's numbers mean, and every entry
+describes what this engine computes rather than what a textbook says. Equity is
+cash plus positions with a short counting negative; buying power is twice
+equity less gross exposure; the account is bought in below 30% of gross. Those
+three numbers come from `backend/quanta/domain/simulator_margin.py` and
+`backend/engine/src/engine.cpp`, and `model/workspace.test.ts` fails if the
+help and the engine disagree.
+
+The definitions are attached with the shared `HelpTip`. Note that the help
+button is a labelable element: it cannot sit inside the `<label>` that names a
+control, or it becomes the thing that label names and the control is left
+without one. Where a field carries help, the label wraps its own text and the
+control is tied to it by `id`.
+
+### Layout
+
+`LAYOUT` in `model/preferences.ts` is the one definition of how far the two
+separators travel. The drag handler, the keyboard handlers and
+`normalizePreferences` all read it, so a workspace saved under the older, 
+narrower bounds is brought inside the current ones on load rather than kept and
+rendered too narrow to read. `Home` on a separator, and the toolbar's reset
+button, restore the layout — and only the layout: the watchlist, indicators and
+drawings are the trader's work, not the furniture.

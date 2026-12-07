@@ -9,6 +9,7 @@ import OrderTicket from "@/features/simulator/components/OrderTicket";
 import PortfolioPanel from "@/features/simulator/components/PortfolioPanel";
 import SimChart from "@/features/simulator/components/SimChart";
 import { clock, price, stamp } from "@/features/simulator/model/format";
+import { LAYOUT } from "@/features/simulator/model/preferences";
 import "@/features/simulator/simulator.css";
 import {
   ArrowUp,
@@ -75,6 +76,7 @@ export default function TerminalWorkspace({
     | "marketClosed"
     | "setResetOpen"
     | "resize"
+    | "resetLayout"
     | "sideTab"
     | "setMobileTab"
     | "setAddSymbol"
@@ -139,6 +141,7 @@ export default function TerminalWorkspace({
     marketClosed,
     setResetOpen,
     resize,
+    resetLayout,
     sideTab,
     setMobileTab,
     setAddSymbol,
@@ -509,20 +512,25 @@ export default function TerminalWorkspace({
               role="separator"
               aria-label="Watchlist width"
               aria-valuenow={prefs.rightWidth}
-              aria-valuemin={250}
-              aria-valuemax={420}
+              aria-valuemin={LAYOUT.right.min}
+              aria-valuemax={LAYOUT.right.max}
               aria-orientation="vertical"
               tabIndex={0}
               onPointerDown={(e) => resize(e, "right")}
               onKeyDown={(e) => {
+                if (e.key === "Home") {
+                  e.preventDefault();
+                  resetLayout();
+                }
                 if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
                   e.preventDefault();
                   setPrefs({
                     rightWidth: Math.max(
-                      250,
+                      LAYOUT.right.min,
                       Math.min(
-                        420,
-                        prefs.rightWidth + (e.key === "ArrowLeft" ? 20 : -20),
+                        LAYOUT.right.max,
+                        prefs.rightWidth +
+                          (e.key === "ArrowLeft" ? LAYOUT.step : -LAYOUT.step),
                       ),
                     ),
                   });
@@ -724,20 +732,25 @@ export default function TerminalWorkspace({
               role="separator"
               aria-label="Trading panel height"
               aria-valuenow={prefs.bottomHeight}
-              aria-valuemin={130}
-              aria-valuemax={420}
+              aria-valuemin={LAYOUT.bottom.min}
+              aria-valuemax={LAYOUT.bottom.max}
               aria-orientation="horizontal"
               tabIndex={0}
               onPointerDown={(e) => resize(e, "bottom")}
               onKeyDown={(e) => {
+                if (e.key === "Home") {
+                  e.preventDefault();
+                  resetLayout();
+                }
                 if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                   e.preventDefault();
                   setPrefs({
                     bottomHeight: Math.max(
-                      130,
+                      LAYOUT.bottom.min,
                       Math.min(
-                        420,
-                        prefs.bottomHeight + (e.key === "ArrowUp" ? 20 : -20),
+                        LAYOUT.bottom.max,
+                        prefs.bottomHeight +
+                          (e.key === "ArrowUp" ? LAYOUT.step : -LAYOUT.step),
                       ),
                     ),
                   });

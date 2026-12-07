@@ -1,6 +1,7 @@
 import { simApi } from "@/features/simulator/api/client";
 import type { TradingTab } from "@/features/simulator/components/PortfolioPanel";
 import {
+  LAYOUT,
   defaultPreferences,
   emptyTicket,
   normalizePreferences,
@@ -974,15 +975,15 @@ export function useTradingTerminal() {
       if (side === "right")
         setPrefs({
           rightWidth: Math.max(
-            250,
-            Math.min(420, initial + start - event.clientX),
+            LAYOUT.right.min,
+            Math.min(LAYOUT.right.max, initial + start - event.clientX),
           ),
         });
       else
         setPrefs({
           bottomHeight: Math.max(
-            130,
-            Math.min(420, initial + top - event.clientY),
+            LAYOUT.bottom.min,
+            Math.min(LAYOUT.bottom.max, initial + top - event.clientY),
           ),
         });
     };
@@ -992,6 +993,24 @@ export function useTradingTerminal() {
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+  }
+  /**
+   * Put the panels back where they started.
+   *
+   * A workspace a trader can drag is a workspace a trader can lose, and the
+   * only way back used to be clearing the saved preferences. Only the layout
+   * is restored: the watchlist, the indicators and the drawings are the
+   * trader's work, not the furniture.
+   */
+  function resetLayout() {
+    setPrefs({
+      rightWidth: LAYOUT.right.initial,
+      bottomHeight: LAYOUT.bottom.initial,
+      rightOpen: true,
+      bottomOpen: true,
+      monitors: 1,
+    });
+    setNotice("Workspace layout reset.");
   }
 
   return {
@@ -1064,6 +1083,7 @@ export function useTradingTerminal() {
     setSpeed,
     setResetOpen,
     resize,
+    resetLayout,
     sideTab,
     chooseSymbol,
     quote,

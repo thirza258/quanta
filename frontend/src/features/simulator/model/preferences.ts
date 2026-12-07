@@ -24,6 +24,21 @@ export const emptyTicket = (): Ticket => ({
   lesson: "",
 });
 
+/**
+ * How far the two workspace separators may travel.
+ *
+ * One definition, used by the drag handler, by the keyboard handlers on the
+ * separators and by `normalizePreferences`, so a layout saved under older
+ * bounds is brought inside the current ones on load rather than kept and
+ * rendered wrongly. Raised in Phase 3: at 12px the panels need more room than
+ * the 9px and 10px layout they were measured for.
+ */
+export const LAYOUT = {
+  right: { min: 280, max: 520, initial: 320 },
+  bottom: { min: 160, max: 520, initial: 240 },
+  step: 20,
+} as const;
+
 export const defaultPreferences = (): Preferences => ({
   symbol: "NVRA",
   interval: "1m",
@@ -41,8 +56,8 @@ export const defaultPreferences = (): Preferences => ({
     { id: "sma", kind: "SMA", period: 20, slow: 26, signal: 9, visible: true },
   ],
   drawings: {},
-  rightWidth: 300,
-  bottomHeight: 230,
+  rightWidth: LAYOUT.right.initial,
+  bottomHeight: LAYOUT.bottom.initial,
   rightOpen: true,
   bottomOpen: true,
   monitors: 1,
@@ -156,7 +171,13 @@ export function normalizePreferences(
   p.panes = [0, 1].map((slot) =>
     tools.includes(panes[slot]) ? panes[slot] : (defaults.panes ?? [])[slot],
   );
-  p.rightWidth = Math.min(420, Math.max(250, Number(p.rightWidth) || 300));
-  p.bottomHeight = Math.min(420, Math.max(130, Number(p.bottomHeight) || 230));
+  p.rightWidth = Math.min(
+    LAYOUT.right.max,
+    Math.max(LAYOUT.right.min, Number(p.rightWidth) || LAYOUT.right.initial),
+  );
+  p.bottomHeight = Math.min(
+    LAYOUT.bottom.max,
+    Math.max(LAYOUT.bottom.min, Number(p.bottomHeight) || LAYOUT.bottom.initial),
+  );
   return p;
 }

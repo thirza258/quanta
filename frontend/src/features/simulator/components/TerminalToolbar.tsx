@@ -1,4 +1,6 @@
+import { HelpTip } from "@/design-system";
 import { dollars } from "@/features/simulator/model/format";
+import { GLOSSARY } from "@/features/simulator/model/glossary";
 import type { Interval, Preferences } from "@/features/simulator/model/types";
 import "@/features/simulator/simulator.css";
 import {
@@ -8,6 +10,7 @@ import {
   ChevronRight,
   Expand,
   Layers,
+  LayoutGrid,
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
@@ -33,6 +36,7 @@ export default function TerminalToolbar({
     | "setMobileTab"
     | "setChartAction"
     | "root"
+    | "resetLayout"
   >;
 }) {
   const {
@@ -47,6 +51,7 @@ export default function TerminalToolbar({
     setMobileTab,
     setChartAction,
     root,
+    resetLayout,
   } = terminal;
   return (
     <>
@@ -61,9 +66,11 @@ export default function TerminalToolbar({
         <div className="sim-account-metrics">
           <span>
             Equity <strong>{dollars(run.equity)}</strong>
+            <HelpTip {...GLOSSARY.equity} />
           </span>
           <span>
             Cash <strong>{dollars(run.cash)}</strong>
+            <HelpTip {...GLOSSARY.cash} />
           </span>
           <span>
             Realized P&L{" "}
@@ -72,6 +79,7 @@ export default function TerminalToolbar({
             >
               {dollars(run.realized)}
             </strong>
+            <HelpTip {...GLOSSARY.realized} />
           </span>
           {run.account === "margin" ? (
             <>
@@ -80,9 +88,11 @@ export default function TerminalToolbar({
                   what it can still buy and what it is already carrying. */}
               <span>
                 Buying power <strong>{dollars(run.buying_power)}</strong>
+                <HelpTip {...GLOSSARY.buyingPower} />
               </span>
-              <span title="Longs and shorts added together, not netted against each other">
+              <span>
                 Gross <strong>{dollars(run.gross_exposure)}</strong>
+                <HelpTip {...GLOSSARY.gross} />
               </span>
               <span className="sim-paper-badge">MARGIN</span>
             </>
@@ -183,6 +193,14 @@ export default function TerminalToolbar({
           }}
         >
           <Maximize2 size={16} />
+        </button>
+        <button
+          className="sim-icon"
+          aria-label="Reset workspace layout"
+          title="Reset workspace layout"
+          onClick={resetLayout}
+        >
+          <LayoutGrid size={16} />
         </button>
         <button
           className="sim-icon"

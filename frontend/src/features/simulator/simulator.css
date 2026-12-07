@@ -22,7 +22,7 @@
   display: none;
 }
 .simulator-shell .connection-status {
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .trading-terminal {
   /* The terminal used to carry its own blue palette, which is why it read as a
@@ -72,7 +72,7 @@
 .trading-terminal input:focus-visible,
 .trading-terminal select:focus-visible,
 .trading-terminal [role="separator"]:focus-visible {
-  outline: 2px solid #5384db;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .sim-account-bar {
@@ -94,28 +94,25 @@
   color: var(--sim-accent);
 }
 .sim-brand > strong {
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 650;
   letter-spacing: -0.65px;
 }
 .sim-brand > strong > span {
   font-weight: 400;
   color: var(--sim-muted);
-  font-size: 13px;
+  font-size: var(--text-dense);
 }
 .sim-paper-badge {
-  font-size: 8px;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.9px;
   padding: 4px 6px;
-  border: 1px solid #4a987251;
-  color: #358264;
+  border: 1px solid var(--positive-soft-border);
+  color: var(--positive);
   border-radius: 3px;
-  background: #4a987209;
+  background: var(--positive-soft);
   white-space: nowrap;
-}
-.dark .sim-paper-badge {
-  color: #7ac9a6;
 }
 .sim-account-metrics {
   display: flex;
@@ -125,13 +122,13 @@
 }
 .sim-account-metrics > span {
   color: var(--sim-muted);
-  font-size: 10px;
+  font-size: var(--text-xs);
   display: flex;
   gap: 9px;
   align-items: center;
 }
 .sim-account-metrics strong {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--sim-text);
   font-weight: 550;
 }
@@ -140,7 +137,7 @@
   align-items: center;
   gap: 6px;
   color: var(--sim-muted);
-  font-size: 10px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   text-decoration: none;
 }
@@ -161,7 +158,7 @@
   background: none;
   color: var(--sim-text);
   padding: 7px 12px 7px 2px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .sim-timeframes {
   display: flex;
@@ -175,7 +172,7 @@
   background: none;
   color: var(--sim-muted);
   padding: 6px 8px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   border-radius: 3px;
 }
 .sim-timeframes button.active {
@@ -189,7 +186,7 @@
   color: var(--sim-text);
   max-width: 108px;
   padding: 7px;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-toolbar-button {
   display: flex;
@@ -199,7 +196,7 @@
   border: 0;
   background: none;
   color: var(--sim-muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-toolbar-button:hover,
 .sim-icon:hover {
@@ -230,15 +227,12 @@
   padding: 7px 18px;
   border-bottom: 1px solid var(--sim-border);
   background: var(--sim-blue-bg);
-  font-size: 11px;
+  font-size: var(--text-xs);
   flex-shrink: 0;
 }
 .sim-notice.error {
-  background: #d45c7012;
-  color: #b5435a;
-}
-.dark .sim-notice.error {
-  color: #f38b9d;
+  background: var(--negative-soft);
+  color: var(--negative);
 }
 .sim-notice > button:not(.sim-icon),
 .sim-archive-banner button {
@@ -249,9 +243,9 @@
   white-space: nowrap;
 }
 .sim-archive-banner {
-  background: #bd934117;
+  background: var(--warning-soft);
   padding: 8px 18px;
-  color: #aa7e29;
+  color: var(--warning);
   display: flex;
   gap: 20px;
   flex-shrink: 0;
@@ -335,18 +329,18 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   pointer-events: none;
   line-height: 1.6;
   max-width: calc(100% - 70px);
   flex-wrap: wrap;
 }
 .sim-chart-readout > strong {
-  font-size: 13px;
+  font-size: var(--text-dense);
   font-weight: 650;
 }
 .sim-chart-readout > span:nth-child(2) {
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   letter-spacing: 0.35px;
 }
@@ -357,7 +351,7 @@
   left: 14px;
   display: flex;
   gap: 12px;
-  font-size: 9px;
+  font-size: var(--text-xs);
   pointer-events: none;
 }
 .sim-drawing-overlay {
@@ -370,7 +364,7 @@
   overflow: hidden;
 }
 .sim-drawing-overlay text {
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-family: Inter, sans-serif;
 }
 .sim-drawing {
@@ -405,23 +399,17 @@
   border: 1px solid var(--sim-border);
   border-radius: 4px;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: var(--text-xs);
   pointer-events: none;
 }
 .drawing-active .sim-chart-canvas {
   cursor: crosshair;
 }
 .sim-up {
-  color: #219781 !important;
+  color: var(--positive) !important;
 }
 .sim-down {
-  color: #d65c70 !important;
-}
-.dark .sim-up {
-  color: #4fc1a6 !important;
-}
-.dark .sim-down {
-  color: #ef8190 !important;
+  color: var(--negative) !important;
 }
 .sim-replay-bar {
   height: 35px;
@@ -446,12 +434,12 @@
   background: var(--sim-bg);
   color: var(--sim-muted);
   border: 1px solid var(--sim-border);
-  font-size: 10px;
+  font-size: var(--text-xs);
   border-radius: 3px;
   padding: 3px;
 }
 .sim-clock {
-  font-size: 9px;
+  font-size: var(--text-xs);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -461,21 +449,21 @@
 .sim-clock > span {
   width: 5px;
   height: 5px;
-  background: #8798b0;
+  background: var(--muted);
   border-radius: 50%;
 }
 .sim-clock > span.sim-pulse {
-  background: #32b397;
-  box-shadow: 0 0 0 3px #32b39720;
+  background: var(--positive);
+  box-shadow: 0 0 0 3px var(--positive-soft);
 }
 .sim-replay-bar progress {
   height: 3px;
   min-width: 20px;
   flex: 1;
-  accent-color: #5c87cf;
+  accent-color: var(--primary);
 }
 .sim-replay-count {
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
 }
 .sim-right-resize {
@@ -509,7 +497,7 @@
   border: 0;
   background: none;
   color: var(--sim-muted);
-  font-size: 10px;
+  font-size: var(--text-xs);
   border-bottom: 2px solid transparent;
 }
 .sim-sidebar-tabs button.active {
@@ -521,10 +509,10 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-section-title > span {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
 }
 .sim-watchlist,
@@ -540,7 +528,7 @@
   grid-template-columns: 1fr 68px 70px;
   text-align: right;
   color: var(--sim-muted);
-  font-size: 9px;
+  font-size: var(--text-xs);
   padding: 6px 14px;
   border-top: 1px solid var(--sim-border);
   border-bottom: 1px solid var(--sim-border);
@@ -562,7 +550,7 @@
   padding: 10px 14px;
   background: none;
   color: var(--sim-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-watchlist-row.selected {
   background: var(--sim-blue-bg);
@@ -581,21 +569,18 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #798caa25;
-  color: #7b91b3;
-  font-size: 9px;
+  background: var(--surface-sunken);
+  color: var(--secondary);
+  font-size: var(--text-xs);
 }
-.logo-1 {
-  background: #e28d3020;
-  color: #b08750;
-}
-.logo-2 {
-  background: #49ae8d20;
-  color: #459b7f;
-}
+/* The symbol chip used to cycle through four hues, two of which were the
+ * gain and loss colours. On a watchlist row beside a change percentage that
+ * reads as a signal, so every chip is now the same neutral. */
+.logo-1,
+.logo-2,
 .logo-3 {
-  background: #d9637c20;
-  color: #c96a7d;
+  background: var(--surface-sunken);
+  color: var(--secondary);
 }
 .sim-watchlist-edit {
   position: absolute;
@@ -628,23 +613,23 @@
   padding: 12px 0;
 }
 .sim-large-price {
-  font-size: 31px;
+  font-size: var(--text-3xl);
   letter-spacing: -1.2px;
   font-weight: 500;
   margin-top: 10px;
 }
 .sim-large-price small {
-  font-size: 10px;
+  font-size: var(--text-xs);
   letter-spacing: 0;
   color: var(--sim-muted);
 }
 .sim-symbol-details > p {
-  font-size: 11px;
+  font-size: var(--text-xs);
   margin: 5px 0;
 }
 .sim-symbol-details > p > span {
   color: var(--sim-muted);
-  font-size: 9px;
+  font-size: var(--text-xs);
 }
 .sim-quick-trade {
   display: flex;
@@ -653,17 +638,17 @@
 }
 .sim-quick-trade button {
   flex: 1;
-  border: 1px solid #379f823f;
+  border: 1px solid var(--positive-soft-border);
   border-radius: 4px;
   padding: 9px;
-  background: #24957a12;
-  color: #279e81;
+  background: var(--positive-soft);
+  color: var(--positive);
   font-weight: 600;
 }
 .sim-quick-trade button.sell {
-  border-color: #c360733f;
-  background: #cc5e7112;
-  color: #c96577;
+  border-color: var(--negative-soft-border);
+  background: var(--negative-soft);
+  color: var(--negative);
 }
 .sim-ticket {
   padding: 15px;
@@ -671,7 +656,7 @@
 .sim-ticket-heading {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--text-xs);
   margin-bottom: 14px;
 }
 .sim-ticket-heading > span {
@@ -698,24 +683,59 @@
   border-radius: 3px;
 }
 .sim-side-tabs button.active.buy {
-  background: #259d8420;
-  color: #279c83;
+  background: var(--positive-soft);
+  color: var(--positive);
 }
 .sim-side-tabs button.active.sell {
-  background: #d2657820;
-  color: #d26578;
+  background: var(--negative-soft);
+  color: var(--negative);
 }
 .sim-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--secondary);
   margin-bottom: 13px;
   font-weight: 500;
 }
 .trading-terminal .sim-field {
   color: var(--sim-muted);
+}
+/* A label that carries a help button sits on one line with it, so the control
+ * below still starts where every other control starts. */
+.sim-field-label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* Size presets: a trader sizes an order as a share of what the account can
+ * commit far more often than by typing a number. */
+.sim-size-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: -6px 0 13px;
+}
+.sim-size-presets button {
+  border: 1px solid var(--sim-border);
+  background: none;
+  color: var(--sim-muted);
+  border-radius: 4px;
+  padding: 4px 9px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.sim-size-presets button:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.sim-size-presets button:disabled {
+  opacity: 0.45;
+}
+.sim-size-presets > .sim-small {
+  margin-left: 2px;
 }
 .sim-field input,
 .sim-field select,
@@ -726,7 +746,7 @@
   padding: 9px 10px;
   background: var(--bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   outline: none;
   border-radius: 4px;
 }
@@ -755,7 +775,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-order-estimates span {
   color: var(--sim-muted);
@@ -771,22 +791,22 @@
   border: 0;
   border-radius: 4px;
   padding: 11px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   margin: 12px 0;
   color: white;
-  background: #287e69;
+  background: var(--positive);
   cursor: pointer;
 }
 .sim-submit.sell {
-  background: #be596b;
+  background: var(--negative);
 }
 .sim-submit:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 .sim-small {
-  font-size: 10px !important;
+  font-size: var(--text-xs) !important;
   line-height: 1.75 !important;
   color: var(--muted);
   margin: 12px 0;
@@ -795,7 +815,7 @@
   color: var(--sim-muted);
 }
 .sim-journal-fields {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   margin-top: 7px;
 }
@@ -807,9 +827,9 @@
   margin-top: 9px;
 }
 .sim-validation {
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1.7;
-  color: #c66274;
+  color: var(--negative);
   margin: 8px 0;
 }
 .sim-outline {
@@ -822,7 +842,7 @@
   color: var(--text);
   border-radius: 4px;
   padding: 10px 14px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 .trading-terminal .sim-outline {
@@ -871,7 +891,7 @@
   border-bottom: 2px solid transparent;
   background: none;
   color: var(--sim-muted);
-  font-size: 10px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   padding: 0 10px;
 }
@@ -881,7 +901,7 @@
 }
 .sim-panel-tabs [role="tab"] > span {
   margin-left: 6px;
-  font-size: 9px;
+  font-size: var(--text-xs);
   background: var(--sim-hover);
   padding: 2px 4px;
   border-radius: 3px;
@@ -899,12 +919,12 @@
 .sim-table-scroll table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10px;
+  font-size: var(--text-xs);
   text-align: right;
   white-space: nowrap;
 }
 .sim-table-scroll th {
-  font-size: 9px;
+  font-size: var(--text-xs);
   font-weight: 400;
   color: var(--sim-muted);
   background: var(--sim-panel);
@@ -924,6 +944,30 @@
 .sim-table-scroll td {
   color: var(--sim-text);
 }
+/* A sortable column header. The chevron only appears on the active column,
+ * so a blotter at rest is not a row of arrows. */
+.sim-sort-header {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+.sim-sort-header:hover {
+  color: var(--sim-text);
+}
+.sim-table-scroll th[aria-sort="ascending"] .sim-sort-header,
+.sim-table-scroll th[aria-sort="descending"] .sim-sort-header {
+  color: var(--sim-text);
+  font-weight: 600;
+}
+.sim-table-scroll th:has(.ds-help) {
+  white-space: nowrap;
+}
 .sim-text-button {
   border: 0;
   background: none;
@@ -937,20 +981,20 @@
   text-decoration: underline;
 }
 .sim-order-status {
-  font-size: 9px;
+  font-size: var(--text-xs);
   padding: 3px 6px;
   border-radius: 3px;
   background: var(--sim-hover);
   color: var(--sim-muted);
 }
 .sim-order-status.filled {
-  background: #21978118;
-  color: #219781;
+  background: var(--positive-soft);
+  color: var(--positive);
 }
 .sim-order-status.working,
 .sim-order-status.partially_filled {
-  background: #ca973518;
-  color: #b18a42;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 .sim-empty-table {
   min-height: 112px;
@@ -960,7 +1004,7 @@
   gap: 8px;
   flex-direction: column;
   color: var(--sim-muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-align: center;
   padding: 18px;
 }
@@ -969,7 +1013,7 @@
   color: var(--sim-text);
 }
 .sim-empty-table span {
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-statusbar {
   height: 30px;
@@ -979,16 +1023,27 @@
   gap: 9px;
   border-top: 1px solid var(--sim-border);
   background: var(--sim-panel);
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   flex-shrink: 0;
   white-space: nowrap;
+  overflow: hidden;
+}
+/* The run description is the one line here long enough to outgrow a narrow
+ * window, so it is the one that gives way. */
+.sim-status-mode {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sim-status-text {
+  flex-shrink: 0;
 }
 .sim-status-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #3aad92;
+  background: var(--positive);
 }
 .sim-status-separator {
   color: var(--sim-border);
@@ -997,7 +1052,7 @@
   flex: 1;
 }
 .sim-statusbar select {
-  font-size: 9px;
+  font-size: var(--text-xs);
   background: var(--sim-panel);
   color: var(--sim-muted);
   border: 0;
@@ -1034,7 +1089,7 @@
   background: none;
   text-align: left;
   color: var(--sim-text);
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-object-list > button.selected {
   background: var(--sim-blue-bg);
@@ -1048,7 +1103,7 @@
   gap: 8px;
   align-items: center;
   margin: 12px 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-checkbox > input {
   width: auto;
@@ -1070,7 +1125,7 @@
   background: none;
   width: 100%;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 .sim-search-results {
   margin-top: 14px;
@@ -1088,7 +1143,7 @@
   text-align: left;
   color: var(--text);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .sim-search-results > button > strong {
   width: 55px;
@@ -1098,11 +1153,11 @@
   color: var(--muted);
 }
 .sim-preview {
-  font-size: 13px;
+  font-size: var(--text-dense);
   line-height: 1.8;
 }
 .sim-preview > strong {
-  font-size: 21px;
+  font-size: var(--text-xl);
 }
 .sim-preview > p {
   margin: 12px 0;
@@ -1119,7 +1174,7 @@
 }
 .sim-indicator-editor > strong {
   flex: 1;
-  font-size: 14px;
+  font-size: var(--text-sm);
   min-width: 60%;
 }
 .sim-indicator-editor > .sim-field {
@@ -1127,11 +1182,11 @@
   margin-bottom: 0;
 }
 .sim-walkthrough {
-  font-size: 13px;
+  font-size: var(--text-dense);
   line-height: 1.85;
 }
 .sim-walkthrough h3 {
-  font-size: 22px;
+  font-size: var(--text-xl);
   margin: 10px 0;
 }
 .sim-walkthrough p {
@@ -1142,7 +1197,7 @@
   border-top: 1px solid var(--border);
   margin-top: 24px;
   padding-top: 16px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.8;
 }
 .sim-model-details summary {
@@ -1205,7 +1260,7 @@
     bottom: 30px;
     width: 300px;
     z-index: 10;
-    box-shadow: -8px 0 25px #00000015;
+    box-shadow: -8px 0 25px var(--shadow-panel, rgba(0, 0, 0, 0.08));
   }
   .sim-right-resize {
     display: none;
@@ -1221,7 +1276,7 @@
     min-height: 42px;
   }
   .simulator-shell .topbar .breadcrumbs {
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .simulator-shell .topbar .connection-status,
   .simulator-shell .topbar .topbar-divider {
@@ -1243,13 +1298,13 @@
     gap: 7px;
   }
   .sim-brand > strong {
-    font-size: 16px;
+    font-size: var(--text-base);
   }
   .sim-brand > svg {
     width: 17px;
   }
   .sim-paper-badge {
-    font-size: 7px;
+    font-size: var(--text-xs);
   }
   .sim-account-metrics {
     flex-basis: 100%;
@@ -1257,11 +1312,11 @@
     order: 3;
   }
   .sim-account-metrics > span {
-    font-size: 9px;
+    font-size: var(--text-xs);
     gap: 5px;
   }
   .sim-account-metrics strong {
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .sim-account-metrics > span:last-child {
     display: none;
@@ -1281,7 +1336,7 @@
   .sim-symbol-trigger {
     gap: 5px;
     padding-right: 5px;
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .sim-symbol-trigger > svg:first-child {
     width: 12px;
@@ -1290,11 +1345,11 @@
     padding: 0 4px;
   }
   .sim-timeframes button {
-    font-size: 9px;
+    font-size: var(--text-xs);
     padding: 5px;
   }
   .sim-chart-type {
-    font-size: 9px;
+    font-size: var(--text-xs);
     max-width: 70px;
     padding: 4px;
   }
@@ -1333,19 +1388,19 @@
     grid-column: 2;
   }
   .sim-chart-readout {
-    font-size: 8px;
+    font-size: var(--text-xs);
     left: 8px;
     top: 7px;
     gap: 5px;
   }
   .sim-chart-readout > strong {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .sim-chart-readout > span:nth-child(2) {
-    font-size: 7px;
+    font-size: var(--text-xs);
   }
   .sim-indicator-legend {
-    font-size: 8px;
+    font-size: var(--text-xs);
     top: 43px;
     left: 8px;
   }
@@ -1364,7 +1419,7 @@
     gap: 5px;
   }
   .sim-clock {
-    font-size: 8px;
+    font-size: var(--text-xs);
     flex: 1;
   }
   .sim-replay-bar progress {
@@ -1378,17 +1433,18 @@
     height: 25px;
     gap: 6px;
     padding: 0 7px;
-    font-size: 8px;
+    font-size: var(--text-xs);
   }
   .sim-statusbar > span:nth-last-of-type(1),
   .sim-statusbar > .sim-text-button,
   .sim-status-separator,
+  .sim-status-mode,
   .sim-statusbar > .sim-icon:last-child {
     display: none;
   }
   .sim-statusbar > select {
     max-width: 115px;
-    font-size: 8px;
+    font-size: var(--text-xs);
   }
   .sim-statusbar > .sim-icon {
     width: 21px;
@@ -1411,7 +1467,7 @@
     border: 0;
     background: none;
     color: var(--sim-muted);
-    font-size: 9px;
+    font-size: var(--text-xs);
   }
   .sim-mobile-nav > button.active {
     color: var(--sim-accent);
@@ -1446,7 +1502,7 @@
     gap: 16px;
   }
   .sim-panel-tabs [role="tab"] {
-    font-size: 9px;
+    font-size: var(--text-xs);
     padding: 0 7px;
   }
   .sim-panel-tabs .sim-panel-actions > .sim-icon:last-child {
@@ -1458,20 +1514,20 @@
   }
   .sim-notice {
     padding: 7px 10px;
-    font-size: 9px;
+    font-size: var(--text-xs);
     align-items: flex-start;
   }
   .sim-notice > button:not(.sim-icon) {
     white-space: normal;
     max-width: 110px;
-    font-size: 9px;
+    font-size: var(--text-xs);
   }
   .sim-archive-banner {
-    font-size: 9px;
+    font-size: var(--text-xs);
     padding: 6px 10px;
   }
   .sim-drawing-hint {
-    font-size: 8px;
+    font-size: var(--text-xs);
     max-width: 92%;
     white-space: normal;
     text-align: center;
@@ -1501,14 +1557,14 @@
 
 .sim-absolute-change {
   display: block;
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   margin-top: 3px;
 }
 .sim-preview-estimates {
   display: grid;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   margin-top: 18px;
 }
 .sim-preview-estimates > div {
@@ -1533,7 +1589,7 @@
     flex-shrink: 0;
     background: var(--sim-panel);
     border-top: 1px solid var(--sim-border);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .sim-mobile-trade-entry > span {
     flex: 1;
@@ -1545,18 +1601,18 @@
     font-weight: 600;
   }
   .sim-mobile-trade-entry > .buy {
-    color: #20a78d;
-    background: #20a78d18;
+    color: var(--positive);
+    background: var(--positive-soft);
   }
   .sim-mobile-trade-entry > .sell {
-    color: #e76676;
-    background: #e7667618;
+    color: var(--negative);
+    background: var(--negative-soft);
   }
 }
 
 .sim-order-reason {
   display: block;
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   white-space: normal;
   max-width: 190px;
@@ -1576,7 +1632,7 @@
   overflow: hidden;
   border-bottom: 1px solid var(--sim-border);
   background: var(--sim-panel);
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-tape-badge,
 .sim-sim-badge {
@@ -1584,7 +1640,7 @@
   padding: 2px 6px;
   border-radius: 2px;
   letter-spacing: 0.08em;
-  font-size: 8px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--sim-accent);
   background: var(--sim-blue-bg);
@@ -1608,13 +1664,13 @@
   padding: 0;
   color: var(--sim-text);
   white-space: nowrap;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-tape-item.positive > strong {
-  color: #20a78d;
+  color: var(--positive);
 }
 .sim-tape-item.negative > strong {
-  color: #e76676;
+  color: var(--negative);
 }
 .sim-tape-time,
 .sim-news-time {
@@ -1631,7 +1687,7 @@
   color: var(--sim-muted);
   border-radius: 3px;
   padding: 3px 7px;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-jumps > button:hover:not(:disabled) {
   color: var(--sim-text);
@@ -1661,7 +1717,7 @@
   color: var(--sim-muted);
   border-radius: 3px;
   padding: 5px 8px;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-news-scope > button.active,
 .sim-statement-tabs > button.active,
@@ -1680,7 +1736,7 @@
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-gauge-label {
   color: var(--sim-muted);
@@ -1698,10 +1754,10 @@
   border-radius: 3px;
 }
 .sim-gauge-track > span.up {
-  background: #20a78d;
+  background: var(--positive);
 }
 .sim-gauge-track > span.down {
-  background: #e76676;
+  background: var(--negative);
 }
 .sim-gauge-value {
   text-align: right;
@@ -1718,16 +1774,16 @@
   border-left: 2px solid transparent;
 }
 .sim-news-item.positive {
-  border-left-color: #20a78d;
+  border-left-color: var(--positive);
 }
 .sim-news-item.negative {
-  border-left-color: #e76676;
+  border-left-color: var(--negative);
 }
 .sim-news-meta {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 9px;
+  font-size: var(--text-xs);
   margin-bottom: 3px;
 }
 .sim-news-scope-tag {
@@ -1742,7 +1798,7 @@
   padding: 1px 5px;
   border-radius: 2px;
   font-weight: 700;
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-accent);
   background: var(--sim-blue-bg);
 }
@@ -1753,14 +1809,14 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 8px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--sim-muted);
   background: var(--sim-border);
 }
 .sim-news-impact.impact-high {
-  color: #fff;
-  background: #e0873a;
+  color: var(--text-on-primary);
+  background: var(--warning);
 }
 .sim-news-impact.impact-medium {
   color: var(--sim-text);
@@ -1768,12 +1824,12 @@
 }
 .sim-news-headline {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 .sim-news-source {
   margin: 3px 0 0;
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
 }
 .sim-news-disclosure {
@@ -1788,7 +1844,7 @@
   gap: 12px;
   justify-content: space-between;
   align-items: flex-start;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .sim-company-head .sim-sim-badge {
   margin-left: 8px;
@@ -1798,7 +1854,7 @@
   flex-direction: column;
   gap: 2px;
   text-align: right;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
 }
 .sim-ratio-grid {
@@ -1809,7 +1865,7 @@
 }
 .sim-ratio-grid h4 {
   margin: 0 0 6px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--sim-muted);
@@ -1823,7 +1879,7 @@
   gap: 10px;
   padding: 3px 0;
   border-bottom: 1px solid var(--sim-border);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-ratio-grid dt {
   color: var(--sim-muted);
@@ -1836,7 +1892,7 @@
   width: 100%;
   margin-top: 10px;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-statement caption {
   text-align: left;
@@ -1859,7 +1915,7 @@
 .sim-desk-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-desk-table th,
 .sim-desk-table td {
@@ -1881,12 +1937,12 @@
   background: none;
   padding: 0;
   font-weight: 700;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--sim-text);
 }
 .sim-desk h4 {
   margin: 12px 14px 4px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--sim-muted);
@@ -1920,7 +1976,7 @@
   gap: 10px;
   padding: 3px 0;
   border-bottom: 1px solid var(--sim-border);
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-desk-stats dt {
   color: var(--sim-muted);
@@ -1945,7 +2001,7 @@
   color: var(--sim-muted);
   border-radius: 3px;
   padding: 4px 8px;
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-command-help > button:hover {
   color: var(--sim-text);
@@ -1979,10 +2035,10 @@
   font-weight: 600;
 }
 .sim-news-points.up {
-  color: #20a78d;
+  color: var(--positive);
 }
 .sim-news-points.down {
-  color: #e76676;
+  color: var(--negative);
 }
 .sim-news-points.flat {
   color: var(--sim-muted);
@@ -1994,7 +2050,7 @@
   flex-shrink: 0;
   border-bottom: 1px solid var(--sim-border);
   background: var(--sim-blue-bg);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sim-mission > summary {
   display: flex;
@@ -2016,7 +2072,7 @@
   font-weight: 600;
 }
 .sim-mission.complete .sim-mission-score {
-  color: #20a78d;
+  color: var(--positive);
 }
 .sim-mission-chips {
   display: inline-flex;
@@ -2029,10 +2085,16 @@
   background: var(--sim-border);
 }
 .sim-mission-chips > span.met {
-  background: #20a78d;
+  background: var(--positive);
 }
+/* A campaign can carry nine objectives across several stages. Expanded, that
+ * used to push the replay controls off the bottom of the terminal, so the
+ * briefing scrolls within a bounded height instead of displacing the chart. */
 .sim-mission-body {
   padding: 0 14px 12px 38px;
+  max-height: 34vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sim-mission-brief {
   margin: 0 0 10px;
@@ -2061,17 +2123,17 @@
   border: 1px solid var(--sim-border);
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--text-on-primary);
 }
 .sim-mission-list > li.met .sim-mission-mark {
-  background: #20a78d;
-  border-color: #20a78d;
+  background: var(--positive);
+  border-color: var(--positive);
 }
 .sim-mission-detail,
 .sim-mission-progress {
   display: block;
   color: var(--sim-muted);
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 .sim-mission-progress {
@@ -2134,7 +2196,7 @@
   gap: 6px;
 }
 .sim-monitor-index {
-  font-size: 9px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--sim-bg);
   background: var(--sim-muted);
@@ -2145,7 +2207,7 @@
   background: var(--sim-bg);
   color: var(--sim-text);
   border: 1px solid var(--sim-border);
-  font-size: 10px;
+  font-size: var(--text-xs);
   border-radius: 3px;
   padding: 2px 4px;
 }
@@ -2156,12 +2218,12 @@
   padding: 0 8px 8px;
 }
 .sim-monitor-summary {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   margin: 6px 0;
 }
 .sim-monitor-note {
-  font-size: 9px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
   margin: 8px 0 0;
   line-height: 1.45;
@@ -2177,21 +2239,21 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--sim-muted);
 }
 .sim-monitor-controls select {
   background: var(--sim-bg);
   color: var(--sim-text);
   border: 1px solid var(--sim-border);
-  font-size: 10px;
+  font-size: var(--text-xs);
   border-radius: 3px;
   padding: 2px 4px;
 }
 .sim-monitor-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .sim-monitor-table th {
@@ -2246,7 +2308,7 @@
 .sim-heat-sector h5 {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   margin: 0 0 3px;
   color: var(--sim-muted);
@@ -2266,12 +2328,12 @@
   padding: 4px 5px;
   cursor: pointer;
   color: var(--sim-text);
-  font-size: 9px;
+  font-size: var(--text-xs);
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 .sim-heat-cell strong {
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .sim-monitor-headlines {
   list-style: none;
@@ -2280,7 +2342,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 .sim-monitor-headlines li {
@@ -2309,7 +2371,7 @@
   background: var(--sim-bg);
   color: var(--sim-muted);
   border: none;
-  font-size: 10px;
+  font-size: var(--text-xs);
   padding: 3px 7px;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
@@ -2349,7 +2411,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--sim-text);
   cursor: pointer;
 }
@@ -2392,7 +2454,7 @@
   flex: 1;
 }
 .sim-decision-body > strong {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.3;
 }
 .sim-decision-actions {
@@ -2416,7 +2478,7 @@
   background: var(--sim-bg);
   color: var(--sim-muted);
   border: 1px solid var(--sim-border);
-  font-size: 10px;
+  font-size: var(--text-xs);
   border-radius: 3px;
   padding: 3px;
   max-width: 190px;
@@ -2441,7 +2503,7 @@
   align-items: center;
   gap: 6px;
   margin: 0 0 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .sim-mission-locked {

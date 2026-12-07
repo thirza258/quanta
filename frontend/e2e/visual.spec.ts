@@ -96,22 +96,20 @@ test("both themes render the shell consistently", async ({ page }) => {
   }
 });
 
-// The trading terminal still has 91 declarations between 9px and 11px. Its
-// whole dense layout is built around them, so they are raised in Phase 3 when
-// that layout is rebuilt, not before. Until then the route is listed here
-// rather than quietly skipped, so the debt stays visible.
-const FLOOR_ROUTES = ["/", "/learn", "/learn/0.1", "/research"] as const;
-
-for (const route of FLOOR_ROUTES) {
-test(`no meaningful text falls below the 12px floor on ${route}`, async ({ page }) => {
-  // §3.2 rule 1. Measured on the rendered page rather than read off the
-  // stylesheet, so a cascade that shrinks text is caught too.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(route);
-  await settle(page);
-  const tooSmall = await page.evaluate(() => {
+/**
+ * Every visible element whose own text renders below the 12px floor (§3.2).
+ *
+ * Measured on the rendered page rather than read off the stylesheet, so a
+ * cascade that shrinks text is caught too. KaTeX sets its own sub- and
+ * superscript sizes from the maths, and anything inside `aria-hidden` is
+ * decoration by declaration, so neither is held to the floor.
+ */
+async function smallText(page: import("@playwright/test").Page) {
+  return page.evaluate(() => {
     const offenders: string[] = [];
-    for (const el of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
+    for (const el of Array.from(
+      document.body.querySelectorAll<HTMLElement>("*"),
+    )) {
       const text = Array.from(el.childNodes)
         .filter((n) => n.nodeType === Node.TEXT_NODE)
         .map((n) => n.textContent?.trim() ?? "")
@@ -119,10 +117,8 @@ test(`no meaningful text falls below the 12px floor on ${route}`, async ({ page 
       if (!text) continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
+      if (!el.getClientRects().length) continue;
       if (el.closest(".katex, .katex-display")) continue;
-      // §3.2 sets a floor for meaningful information. A glyph that is hidden
-      // from assistive technology is decoration by declaration — the badge's
-      // own words carry the meaning beside it — so it is not held to it.
       if (el.closest('[aria-hidden="true"]')) continue;
       const size = parseFloat(style.fontSize);
       if (size > 0 && size < 11.5) {
@@ -133,8 +129,28 @@ test(`no meaningful text falls below the 12px floor on ${route}`, async ({ page 
     }
     return offenders.slice(0, 10);
   });
-  expect(tooSmall, `text below 12px: ${tooSmall.join("; ")}`).toEqual([]);
-});
+}
+
+const FLOOR_ROUTES = [
+  "/",
+  "/learn",
+  "/learn/0.1",
+  "/research",
+  "/simulator",
+] as const;
+
+for (const route of FLOOR_ROUTES) {
+  test(`no meaningful text falls below the 12px floor on ${route}`, async ({
+    page,
+  }) => {
+    // §3.2 rule 1. Measured on the rendered page rather than read off the
+    // stylesheet, so a cascade that shrinks text is caught too.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(route);
+    await settle(page);
+    const tooSmall = await smallText(page);
+    expect(tooSmall, `text below 12px: ${tooSmall.join("; ")}`).toEqual([]);
+  });
 }
 
 test("keyboard focus is always visible", async ({ page }) => {
@@ -154,5 +170,92 @@ test("keyboard focus is always visible", async ({ page }) => {
       return ring;
     });
     expect(visible, `element ${i} focused with no visible ring`).toBe(true);
+  }
+});
+
+/**
+ * The terminal hides most of itself behind tabs, so a single page load shows
+ * the floor check perhaps a third of its text. This walks every side tab and
+ * every bottom-panel tab, measuring each in turn.
+ */
+test("the terminal holds the 12px floor on every panel", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/simulator");
+  await expect(page.getByTestId("trading-terminal")).toBeVisible();
+  await settle(page);
+
+  const panels = ["Watchlist", "News", "Desk", "Trade", "Drawings"];
+  for (const panel of panels) {
+    await page
+      .locator(".sim-sidebar-tabs")
+      .getByText(panel, { exact: true })
+      .click();
+    await page.waitForTimeout(120);
+    const offenders = await smallText(page);
+    expect(
+      offenders,
+      `${panel} panel below 12px: ${offenders.join("; ")}`,
+    ).toEqual([]);
+  }
+
+  const tabs = [
+    "Positions",
+    "Open orders",
+    "Trade history",
+    "Order history",
+    "Performance",
+    "Company",
+  ];
+  for (const name of tabs) {
+    await page
+      .getByRole("tab", { name: new RegExp(`^${name}`) })
+      .first()
+      .click();
+    await page.waitForTimeout(150);
+    const offenders = await smallText(page);
+    expect(
+      offenders,
+      `${name} tab below 12px: ${offenders.join("; ")}`,
+    ).toEqual([]);
+  }
+});
+
+/**
+ * `.trading-terminal` is `overflow: hidden`, so the page-level horizontal
+ * scroll assertion cannot see text clipped inside it. This finds any element
+ * whose own text is wider than the box drawing it and that has not opted into
+ * an ellipsis — the signature of a label that outgrew a fixed-height bar.
+ */
+test("no terminal label is clipped without an ellipsis", async ({ page }) => {
+  for (const width of [375, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/simulator");
+    await expect(page.getByTestId("trading-terminal")).toBeVisible();
+    await settle(page);
+    const clipped = await page.evaluate(() => {
+      const out: string[] = [];
+      const root = document.querySelector(".trading-terminal");
+      if (!root) return out;
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
+        const text = Array.from(el.childNodes)
+          .filter((n) => n.nodeType === Node.TEXT_NODE)
+          .map((n) => n.textContent?.trim() ?? "")
+          .join("");
+        if (!text) continue;
+        const style = getComputedStyle(el);
+        if (style.visibility === "hidden" || style.display === "none") continue;
+        if (!el.getClientRects().length) continue;
+        if (style.textOverflow === "ellipsis") continue;
+        if (style.overflowX === "auto" || style.overflowX === "scroll")
+          continue;
+        if (el.scrollWidth - el.clientWidth > 1 && el.clientWidth > 0) {
+          out.push(
+            `${el.className} "${text.slice(0, 30)}" ${el.clientWidth}<${el.scrollWidth}`,
+          );
+        }
+      }
+      return out.slice(0, 8);
+    });
+    expect(clipped, `clipped at ${width}px: ${clipped.join("; ")}`).toEqual([]);
   }
 });

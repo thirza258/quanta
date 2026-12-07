@@ -1,7 +1,10 @@
+import { HelpTip } from "@/design-system";
 import { dollars, price } from "@/features/simulator/model/format";
+import { GLOSSARY } from "@/features/simulator/model/glossary";
 import { orderEstimate } from "@/features/simulator/model/orders";
 import type { SimRun, Ticket } from "@/features/simulator/model/types";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { useId } from "react";
 export default function OrderTicket({
   run,
   symbol,
@@ -17,6 +20,7 @@ export default function OrderTicket({
   onPreview: () => void;
   disabled: boolean;
 }) {
+  const ids = useId();
   const quote = run.quotes.find((q) => q.symbol === symbol),
     position = run.positions.find((p) => p.symbol === symbol);
   const quantity = Number(ticket.quantity),
@@ -94,6 +98,29 @@ export default function OrderTicket({
       : null;
   const change = (key: keyof Ticket, value: string) =>
     setTicket({ ...ticket, [key]: value });
+  // The help beside the order-type picker explains the type that is chosen,
+  // not order types in general.
+  const kindHelp = {
+    market: GLOSSARY.marketOrder,
+    limit: GLOSSARY.limitOrder,
+    stop: GLOSSARY.stopOrder,
+    stop_limit: GLOSSARY.stopOrder,
+    trailing_stop: GLOSSARY.trailingStop,
+  }[ticket.kind];
+  /**
+   * Shares a given fraction of what the account can commit buys, or that
+   * fraction of the position a sale would close. Rounded down: a size control
+   * that overshoots into a rejected order is worse than one that undershoots.
+   */
+  const sizeTo = (fraction: number) => {
+    const reference = needsLimit ? limit : estimate;
+    if (ticket.side === "sell") {
+      const available = position?.available ?? 0;
+      if (available > 0) return Math.floor(available * fraction);
+    }
+    if (!(reference > 0)) return 0;
+    return Math.floor((Number(capacity) * fraction) / reference);
+  };
   return (
     <section className="sim-ticket" aria-label="Order ticket">
       <div className="sim-ticket-heading">
@@ -122,9 +149,17 @@ export default function OrderTicket({
           if (!problem && !disabled) onPreview();
         }}
       >
-        <label className="sim-field">
-          Order type
+        {/* The help button is a labelable element, so it cannot sit inside the
+            `label` that names the control: it would become the thing the label
+            names and the control would be left without one. The label wraps
+            only its own text, and the control is tied to it by id. */}
+        <div className="sim-field">
+          <span className="sim-field-label">
+            <label htmlFor={`${ids}-kind`}>Order type</label>
+            <HelpTip {...kindHelp} />
+          </span>
           <select
+            id={`${ids}-kind`}
             value={ticket.kind}
             onChange={(e) => change("kind", e.target.value)}
           >
@@ -134,7 +169,7 @@ export default function OrderTicket({
             <option value="stop_limit">Stop-limit</option>
             <option value="trailing_stop">Trailing stop</option>
           </select>
-        </label>
+        </div>
         <div className="sim-field-pair">
           <label className="sim-field">
             Shares
@@ -149,16 +184,52 @@ export default function OrderTicket({
               required
             />
           </label>
-          <label className="sim-field">
-            Duration
+          <div className="sim-field">
+            <span className="sim-field-label">
+              <label htmlFor={`${ids}-tif`}>Duration</label>
+              <HelpTip {...GLOSSARY.timeInForce} />
+            </span>
             <select
+              id={`${ids}-tif`}
               value={ticket.tif}
               onChange={(e) => change("tif", e.target.value)}
             >
               <option>GTC</option>
               <option>DAY</option>
             </select>
-          </label>
+          </div>
+        </div>
+        <div
+          className="sim-size-presets"
+          role="group"
+          aria-label="Size the order"
+        >
+          {([0.25, 0.5, 1] as const).map((fraction) => {
+            const shares = sizeTo(fraction);
+            const label = `${Math.round(fraction * 100)}%`;
+            return (
+              <button
+                key={label}
+                type="button"
+                disabled={disabled || shares < 1}
+                aria-label={
+                  ticket.side === "sell" && (position?.available ?? 0) > 0
+                    ? `Sell ${label} of the position — ${shares} shares`
+                    : `Buy with ${label} of ${margin ? "buying power" : "available cash"} — ${shares} shares`
+                }
+                onClick={() => change("quantity", String(shares))}
+              >
+                {label}
+              </button>
+            );
+          })}
+          <span className="sim-small">
+            {ticket.side === "sell" && (position?.available ?? 0) > 0
+              ? "of the position"
+              : margin
+                ? "of buying power"
+                : "of available cash"}
+          </span>
         </div>
         {needsLimit ? (
           <label className="sim-field">
@@ -205,16 +276,19 @@ export default function OrderTicket({
         ) : null}
         {canBracket ? (
           <fieldset className="sim-bracket">
-            <label className="sim-check">
-              <input
-                type="checkbox"
-                checked={ticket.bracket}
-                onChange={(e) =>
-                  setTicket({ ...ticket, bracket: e.target.checked })
-                }
-              />
-              Attach exits to this entry
-            </label>
+            <div className="sim-field-label">
+              <label className="sim-check">
+                <input
+                  type="checkbox"
+                  checked={ticket.bracket}
+                  onChange={(e) =>
+                    setTicket({ ...ticket, bracket: e.target.checked })
+                  }
+                />
+                Attach exits to this entry
+              </label>
+              <HelpTip {...GLOSSARY.bracket} />
+            </div>
             {bracket ? (
               <>
                 <div className="sim-field-pair">
@@ -282,7 +356,10 @@ export default function OrderTicket({
             <strong>{quote ? price(quote.close) : "Unavailable"}</strong>
           </div>
           <div>
-            <span>Estimated value</span>
+            <span>
+              Estimated value
+              <HelpTip {...GLOSSARY.notional} />
+            </span>
             <strong>
               {Number.isFinite(quantity * estimate)
                 ? dollars(quantity * estimate)
@@ -300,6 +377,9 @@ export default function OrderTicket({
                   ? "Buying power"
                   : "Available cash"
                 : "Available shares"}
+              {ticket.side === "buy" && margin ? (
+                <HelpTip {...GLOSSARY.buyingPower} />
+              ) : null}
             </span>
             <strong>
               {ticket.side === "buy"
