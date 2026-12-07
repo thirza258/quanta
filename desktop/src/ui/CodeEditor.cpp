@@ -2,10 +2,12 @@
 
 #include "projects/ProjectManager.h"
 
+#include "ui/DesignTokens.h"
+#include "ui/Theme.h"
+
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QCompleter>
-#include <QFontDatabase>
 #include <QEnterEvent>
 #include <QHBoxLayout>
 #include <QHelpEvent>
@@ -133,6 +135,9 @@ private:
     {
         m_rules.clear();
         m_commentFormat = QTextCharFormat();
+        // Syntax colours are deliberately not design tokens. tokens.css names
+        // none, and borrowing the status palette would make a keyword look like
+        // a profit and a string like a warning.
         QTextCharFormat keyword;
         QFont bold = QFont();
         bold.setWeight(QFont::DemiBold);
@@ -259,18 +264,7 @@ CodeEditor::CodeEditor(QWidget* parent)
     setCenterOnScroll(true);
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    QFont monospace;
-#if defined(Q_OS_WIN)
-    monospace.setFamily(QStringLiteral("Cascadia Mono"));
-#elif defined(Q_OS_MACOS)
-    monospace.setFamily(QStringLiteral("Menlo"));
-#else
-    monospace.setFamily(QStringLiteral("JetBrains Mono"));
-#endif
-    if (!QFontInfo(monospace).exactMatch())
-        monospace = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    monospace.setPointSizeF(10.5);
-    setFont(monospace);
+    setFont(Theme::monoFont(tokens::kTextDense));
 
     m_lineNumberArea = new LineNumberWidget(this);
     m_highlighter = new CodeHighlighter(document());
@@ -418,10 +412,10 @@ void CodeEditor::applyDiagnostics()
         selection.cursor = cursor;
         selection.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
         selection.format.setUnderlineColor(diagnostic.severity == QLatin1String("warning")
-                                               ? QColor(QStringLiteral("#e3b341"))
-                                               : QColor(QStringLiteral("#e06c75")));
+                                               ? Theme::current().warning
+                                               : Theme::current().negative);
         if (diagnostic.severity != QLatin1String("warning"))
-            selection.format.setBackground(QColor(224, 108, 117, 20));
+            selection.format.setBackground(Theme::current().negativeSoft);
         selections.append(selection);
     }
     setExtraSelections(selections);
@@ -529,7 +523,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event)
             const int line = blockNumber + 1;
             if (severities.contains(line)) {
                 const bool warning = severities.value(line) == QLatin1String("warning");
-                painter.setBrush(warning ? QColor(QStringLiteral("#e3b341")) : QColor(QStringLiteral("#e06c75")));
+                painter.setBrush(warning ? Theme::current().warning : Theme::current().negative);
                 painter.setPen(Qt::NoPen);
                 painter.drawEllipse(QPointF(6, top + fontMetrics().height() / 2.0), 2.5, 2.5);
             }

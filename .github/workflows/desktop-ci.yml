@@ -6,10 +6,14 @@ on:
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-ci.yml"
+      # The desktop's palette is generated from the web's tokens, so a change
+      # there has to run the drift test even when no desktop file is touched.
+      - "frontend/src/styles/tokens.css"
   pull_request:
     paths:
       - "desktop/**"
       - ".github/workflows/desktop-ci.yml"
+      - "frontend/src/styles/tokens.css"
   workflow_dispatch:
 
 permissions:

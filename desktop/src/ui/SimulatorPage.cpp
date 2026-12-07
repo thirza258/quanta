@@ -5,6 +5,8 @@
 #include "simulator/SimulatorService.h"
 #include "simulator/TradingEngineService.h"
 #include "system/JsonUtil.h"
+#include "ui/Theme.h"
+
 #include <QApplication>
 #include <QPalette>
 #include <QPointer>
@@ -496,7 +498,7 @@ void SimulatorPage::refreshWatchlist()
         setCell(m_watchlist, row, 1, close > 0 ? QString::number(close, 'f', 2) : QStringLiteral("—"));
         setCell(m_watchlist, row, 2,
                 close > 0 ? QStringLiteral("%1%").arg(changePct, 0, 'f', 2) : QString(),
-                changePct >= 0 ? QColor(QStringLiteral("#22a06b")) : QColor(QStringLiteral("#c05667")));
+                changePct >= 0 ? Theme::current().positive : Theme::current().negative);
         if (symbol == m_context.simulator->selectedSymbol())
             m_watchlist->selectRow(row);
     }
@@ -530,7 +532,7 @@ void SimulatorPage::refreshPositions()
         setCell(m_positions, row, 4, text(position.value(QStringLiteral("market_value"))));
         const double unrealized = number(position.value(QStringLiteral("unrealized")));
         setCell(m_positions, row, 5, text(position.value(QStringLiteral("unrealized"))),
-                unrealized >= 0 ? QColor(QStringLiteral("#22a06b")) : QColor(QStringLiteral("#c05667")));
+                unrealized >= 0 ? Theme::current().positive : Theme::current().negative);
     }
 }
 
@@ -546,14 +548,14 @@ void SimulatorPage::refreshOrders()
         setCell(m_orders, row, 1, text(order.value(QStringLiteral("symbol"))));
         setCell(m_orders, row, 2, sideLabel(text(order.value(QStringLiteral("side")))),
                 text(order.value(QStringLiteral("side"))) == QLatin1String("buy")
-                    ? QColor(QStringLiteral("#22a06b")) : QColor(QStringLiteral("#c05667")));
+                    ? Theme::current().positive : Theme::current().negative);
         setCell(m_orders, row, 3, text(order.value(QStringLiteral("kind"))));
         setCell(m_orders, row, 4, QString::number(order.value(QStringLiteral("quantity")).toInt()));
         setCell(m_orders, row, 5, QString::number(order.value(QStringLiteral("filled")).toInt()));
         setCell(m_orders, row, 6, text(order.value(QStringLiteral("limit_price"))));
         const QString status = text(order.value(QStringLiteral("status")));
         setCell(m_orders, row, 7, status, status == QLatin1String("working")
-                    ? QColor(QStringLiteral("#9a6700")) : QColor());
+                    ? Theme::current().warning : QColor());
         const bool working = status == QLatin1String("working") || status == QLatin1String("pending");
         if (working) {
             auto* cancel = new QPushButton(QStringLiteral("Cancel"));
@@ -580,7 +582,7 @@ void SimulatorPage::refreshFills()
         setCell(m_fills, row, 5, text(fill.value(QStringLiteral("fee"))));
         const double realized = number(fill.value(QStringLiteral("realized")));
         setCell(m_fills, row, 6, text(fill.value(QStringLiteral("realized"))),
-                realized >= 0 ? QColor(QStringLiteral("#22a06b")) : QColor(QStringLiteral("#c05667")));
+                realized >= 0 ? Theme::current().positive : Theme::current().negative);
     }
 }
 
@@ -634,8 +636,8 @@ void SimulatorPage::refreshNews()
                                                   title,
                                                   symbol.isEmpty() ? source : symbol + QStringLiteral(" · ") + source));
         if (points != 0) {
-            item->setForeground(points > 0 ? QColor(QStringLiteral("#22a06b"))
-                                           : QColor(QStringLiteral("#c05667")));
+            item->setForeground(points > 0 ? Theme::current().positive
+                                           : Theme::current().negative);
         }
         item->setSizeHint(QSize(0, 44));
         m_news->addItem(item);

@@ -1,6 +1,7 @@
 #include "ui/NewsroomPage.h"
 
 #include "simulator/SimulatorService.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 
 #include <QComboBox>
@@ -66,10 +67,10 @@ QString pointsLabel(int points)
 QColor sentimentColor(const QString& sentiment)
 {
     if (sentiment == QLatin1String("positive"))
-        return QColor(QStringLiteral("#22a06b"));
+        return Theme::current().positive;
     if (sentiment == QLatin1String("negative"))
-        return QColor(QStringLiteral("#c05667"));
-    return QColor(QStringLiteral("#8a8f98"));
+        return Theme::current().negative;
+    return Theme::current().muted;
 }
 
 /// Every string here may have come from a model, so it is escaped before it

@@ -1,5 +1,8 @@
 #include "ui/Charts.h"
 
+#include "ui/DesignTokens.h"
+#include "ui/Theme.h"
+
 #include <QApplication>
 #include <QColor>
 #include <QDateTime>
@@ -16,9 +19,28 @@ namespace quanta::desktop {
 
 namespace {
 
-const QColor kPositive(QStringLiteral("#22a06b"));
-const QColor kNegative(QStringLiteral("#c05667"));
-const QColor kAccent(QStringLiteral("#3ec893"));
+/// Read at paint time, not held in a constant: these colours belong to the
+/// theme the user is running, and a file-scope QColor would be fixed at static
+/// initialisation, long before any theme is installed.
+QColor positive()
+{
+    return Theme::current().positive;
+}
+
+QColor negative()
+{
+    return Theme::current().negative;
+}
+
+QColor accent()
+{
+    return Theme::current().accent;
+}
+
+QColor translucent(const QColor& color, int alpha)
+{
+    return QColor(color.red(), color.green(), color.blue(), alpha);
+}
 
 double jsonNumber(const QJsonValue& value)
 {
@@ -134,7 +156,7 @@ void PriceChart::paintEvent(QPaintEvent*)
     const QRectF fullRect = rect().adjusted(0, 0, -1, -1);
 
     QFont headerFont = font();
-    headerFont.setPointSizeF(font().pointSizeF() + 1);
+    headerFont.setPixelSize(tokens::kTextBase);
     headerFont.setWeight(QFont::DemiBold);
     painter.setFont(headerFont);
     painter.setPen(textColor);
@@ -171,7 +193,7 @@ void PriceChart::paintEvent(QPaintEvent*)
 
     painter.setPen(QPen(border, 1, Qt::SolidLine));
     QFont axisFont = font();
-    axisFont.setPointSizeF(qMax(7.5, font().pointSizeF() - 1.5));
+    axisFont.setPixelSize(tokens::kTextXs);
     painter.setFont(axisFont);
     for (int step = 0; step <= 4; ++step) {
         const double ratio = step / 4.0;
@@ -206,7 +228,7 @@ void PriceChart::paintEvent(QPaintEvent*)
         const double closeY = pricePlot.bottom() - (candle.close - minPrice) / priceRange * pricePlot.height();
         const double highY = pricePlot.bottom() - (candle.high - minPrice) / priceRange * pricePlot.height();
         const double lowY = pricePlot.bottom() - (candle.low - minPrice) / priceRange * pricePlot.height();
-        const QColor color = candle.close >= candle.open ? kPositive : kNegative;
+        const QColor color = candle.close >= candle.open ? positive() : negative();
         painter.setPen(QPen(color, qMax(0.8, candleWidth * 0.18)));
         painter.drawLine(QPointF(x, highY), QPointF(x, lowY));
         painter.setPen(Qt::NoPen);
@@ -218,22 +240,20 @@ void PriceChart::paintEvent(QPaintEvent*)
     painter.restore();
 
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(kPositive.red(), kPositive.green(), kPositive.blue(), 90));
+    painter.setBrush(translucent(positive(), 90));
     for (int index = 0; index < m_bars.size(); ++index) {
         if (maxVolume <= 0.0)
             break;
         const ChartCandle& candle = m_bars.at(index);
         const double x = volumePlot.left() + (index + 0.5) * stepWidth;
         const double h = volumePlot.height() * candle.volume / maxVolume;
-        painter.setBrush(candle.close >= candle.open
-                             ? QColor(kPositive.red(), kPositive.green(), kPositive.blue(), 100)
-                             : QColor(kNegative.red(), kNegative.green(), kNegative.blue(), 100));
+        painter.setBrush(translucent(candle.close >= candle.open ? positive() : negative(), 100));
         painter.drawRect(QRectF(x - candleWidth / 2.0, volumePlot.bottom() - h, candleWidth, h));
     }
 
     const ChartCandle& last = m_bars.last();
     const double lastY = pricePlot.bottom() - (last.close - minPrice) / priceRange * pricePlot.height();
-    const QColor lastColor = last.close >= last.open ? kPositive : kNegative;
+    const QColor lastColor = last.close >= last.open ? positive() : negative();
     painter.setPen(QPen(lastColor, 1, Qt::DashLine));
     painter.drawLine(QPointF(pricePlot.left(), lastY), QPointF(pricePlot.right(), lastY));
     painter.setPen(Qt::NoPen);
@@ -352,7 +372,7 @@ void EquityChart::paintEvent(QPaintEvent*)
         return;
     }
     QFont axisFont = font();
-    axisFont.setPointSizeF(qMax(7.5, font().pointSizeF() - 1.5));
+    axisFont.setPixelSize(tokens::kTextXs);
     painter.setFont(axisFont);
 
     double minValue = std::numeric_limits<double>::max();
@@ -400,13 +420,13 @@ void EquityChart::paintEvent(QPaintEvent*)
     area.lineTo(QPointF(plot.right(), plot.bottom()));
     area.lineTo(QPointF(plot.left(), plot.bottom()));
     area.closeSubpath();
-    QColor fill = kAccent;
+    QColor fill = accent();
     fill.setAlpha(28);
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     painter.drawPath(area);
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(kAccent, 2.0));
+    painter.setPen(QPen(accent(), 2.0));
     painter.drawPath(equity);
 
     painter.setPen(muted);
@@ -414,7 +434,7 @@ void EquityChart::paintEvent(QPaintEvent*)
     painter.drawRect(QRectF(plot.left(), 6, 14, 3));
     painter.drawText(QRectF(plot.left() + 18, 0, 120, 16), Qt::AlignLeft | Qt::AlignVCenter,
                      QStringLiteral("Strategy"));
-    painter.setPen(kNegative);
+    painter.setPen(negative());
     painter.drawRect(QRectF(plot.left() + 100, 6, 14, 3));
     painter.setPen(muted);
     painter.drawText(QRectF(plot.left() + 118, 0, 180, 16), Qt::AlignLeft | Qt::AlignVCenter,
@@ -436,7 +456,7 @@ void EquityChart::paintEvent(QPaintEvent*)
         }
         drawdown.lineTo(QPointF(drawdownPlot.right(), drawdownPlot.top()));
         drawdown.closeSubpath();
-        QColor drawdownFill = kNegative;
+        QColor drawdownFill = negative();
         drawdownFill.setAlpha(60);
         painter.setPen(Qt::NoPen);
         painter.setBrush(drawdownFill);
@@ -450,7 +470,7 @@ void EquityChart::paintEvent(QPaintEvent*)
 
 Sparkline::Sparkline(QWidget* parent)
     : QWidget(parent)
-    , m_color(kAccent)
+    , m_color(Theme::current().accent)
 {
     setMinimumHeight(34);
 }

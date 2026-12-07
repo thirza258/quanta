@@ -9,6 +9,7 @@
 #include "system/Logger.h"
 #include "ui/Charts.h"
 #include "ui/IconFactory.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "workspace/WorkspaceManager.h"
 
@@ -314,7 +315,7 @@ void StrategyLabPage::applyResult(const BacktestResult& result)
         set(3, QString::number(trade.entryPrice, 'f', 2));
         set(4, QString::number(trade.exitPrice, 'f', 2));
         set(5, QString::number(trade.pnl, 'f', 2),
-            trade.pnl >= 0 ? QColor(QStringLiteral("#22a06b")) : QColor(QStringLiteral("#c05667")));
+            trade.pnl >= 0 ? Theme::current().positive : Theme::current().negative);
     }
 
     m_configTable->setRowCount(0);

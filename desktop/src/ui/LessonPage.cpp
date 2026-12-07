@@ -6,12 +6,13 @@
 #include "settings/Settings.h"
 #include "system/JsonUtil.h"
 #include "ui/IconFactory.h"
+#include "ui/DesignTokens.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "workspace/WorkspaceManager.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QButtonGroup>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLabel>
@@ -275,15 +276,26 @@ void LessonPage::rebuild()
     m_reader->setFrameShape(QFrame::NoFrame);
     m_reader->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_reader->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_reader->document()->setDefaultStyleSheet(QStringLiteral(
-        "body { color: palette(text); font-size: 14px; line-height: 1.65; }"
-        "h1,h2,h3 { color: palette(text); margin-top: 18px; margin-bottom: 8px; }"
-        "h2 { font-size: 19px; } h3 { font-size: 16px; }"
-        "p { margin: 8px 0 12px 0; } li { margin-bottom: 4px; }"
-        "code { font-family: monospace; background: palette(alternate-base); padding: 1px 4px; }"
-        "pre { background: palette(alternate-base); padding: 10px; }"
-        "blockquote { border-left: 3px solid #3ec893; margin-left: 0; padding-left: 12px; color: palette(mid); }"
-        "table { border-collapse: collapse; } td,th { border: 1px solid palette(mid); padding: 4px 7px; }"));
+    // Lesson prose is the one place in the desktop that is read rather than
+    // scanned, so it takes the web's long-form size and leading.
+    m_reader->document()->setDefaultStyleSheet(
+        QStringLiteral(
+            "body { color: palette(text); font-size: %1px; line-height: %2; }"
+            "h1,h2,h3 { color: palette(text); margin-top: 18px; margin-bottom: 8px; }"
+            "h2 { font-size: %3px; } h3 { font-size: %4px; }"
+            "p { margin: 8px 0 12px 0; } li { margin-bottom: 4px; }"
+            "code { font-family: monospace; background: palette(alternate-base); padding: 1px 4px; }"
+            "pre { background: palette(alternate-base); padding: 10px; }"
+            "blockquote { border-left: 3px solid %5; margin-left: 0; padding-left: 12px; color: %6; }"
+            "table { border-collapse: collapse; } td,th { border: 1px solid palette(mid); padding: 4px 7px; }")
+            .arg(tokens::kTextBase)
+            .arg(tokens::kLeadingRelaxed)
+            .arg(tokens::kTextXl)
+            .arg(tokens::kTextLg)
+            .arg(Theme::current().accent.name(),
+                 // Quoted prose is still prose: it takes the secondary text
+                 // colour, not the border colour Qt's palette(mid) now carries.
+                 Theme::current().secondary.name()));
     m_reader->setMarkdown(renderMarkdown(lesson));
     auto adjustHeight = [this]() {
         if (!m_reader)
@@ -305,8 +317,7 @@ void LessonPage::rebuild()
         codeView->setReadOnly(true);
         codeView->setPlainText(code);
         codeView->setMaximumHeight(220);
-        QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        mono.setPointSizeF(10);
+        const QFont mono = Theme::monoFont(tokens::kTextDense);
         codeView->setFont(mono);
         codeCard->body()->addWidget(codeView);
         auto* runRow = new QHBoxLayout();

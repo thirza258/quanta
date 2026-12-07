@@ -280,7 +280,7 @@ QPixmap IconFactory::logo(int size)
     QPainterPath background;
     background.addRoundedRect(QRectF(1, 1, size - 2, size - 2), size * 0.24, size * 0.24);
     painter.fillPath(background, colors.accent);
-    painter.setPen(QPen(colors.dark ? QColor(QStringLiteral("#101114")) : QColor(QStringLiteral("#ffffff")),
+    painter.setPen(QPen(colors.textOnPrimary,
                         qMax(1.4, size * 0.055), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.setBrush(Qt::NoBrush);
     QPainterPath stroke;
@@ -289,7 +289,7 @@ QPixmap IconFactory::logo(int size)
     stroke.lineTo(size * 0.55, size * 0.58);
     stroke.lineTo(size * 0.74, size * 0.3);
     painter.drawPath(stroke);
-    painter.setBrush(colors.dark ? QColor(QStringLiteral("#101114")) : QColor(QStringLiteral("#ffffff")));
+    painter.setBrush(colors.textOnPrimary);
     painter.drawEllipse(QPointF(size * 0.74, size * 0.3), size * 0.055, size * 0.055);
     painter.end();
     return pixmap;

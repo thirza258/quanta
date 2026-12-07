@@ -19,6 +19,7 @@
 #include "system/JsonUtil.h"
 #include "system/Logger.h"
 #include "ui/IconFactory.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "workspace/WorkspaceManager.h"
 
@@ -615,10 +616,10 @@ void EnvironmentDoctorDialog::render(const QVector<DoctorCheck>& checks)
                                                       ? QString()
                                                       : QStringLiteral("\n     → %1").arg(check.action)));
         item->setForeground(check.status == DoctorCheck::Status::Ok
-                                ? QColor(QStringLiteral("#22a06b"))
+                                ? Theme::current().positive
                                 : check.status == DoctorCheck::Status::Warning
-                                      ? QColor(QStringLiteral("#b58200"))
-                                      : QColor(QStringLiteral("#c05667")));
+                                      ? Theme::current().warning
+                                      : Theme::current().negative);
         item->setSizeHint(QSize(0, check.action.isEmpty() ? 44 : 60));
         m_list->addItem(item);
     }

@@ -1,5 +1,7 @@
 #include "ui/Widgets.h"
 
+#include "ui/Theme.h"
+
 #include <QApplication>
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -240,9 +242,9 @@ QString timeAgo(const QString& iso)
 QColor valueColor(double value)
 {
     if (value > 0.0)
-        return QColor(QStringLiteral("#22a06b"));
+        return Theme::current().positive;
     if (value < 0.0)
-        return QColor(QStringLiteral("#c05667"));
+        return Theme::current().negative;
     return QApplication::palette().color(QPalette::WindowText);
 }
 

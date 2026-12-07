@@ -4,6 +4,8 @@
 #include "courses/CourseService.h"
 #include "system/JsonUtil.h"
 #include "ui/IconFactory.h"
+#include "ui/DesignTokens.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "workspace/WorkspaceManager.h"
 
@@ -46,12 +48,12 @@ QPixmap stageIcon(int number)
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setBrush(QColor(QStringLiteral("#295b48")));
+    painter.setBrush(Theme::current().accent);
     painter.setPen(Qt::NoPen);
-    painter.drawRoundedRect(QRectF(1, 1, 38, 38), 10, 10);
-    painter.setPen(QColor(QStringLiteral("#ffffff")));
+    painter.drawRoundedRect(QRectF(1, 1, 38, 38), tokens::kRadiusLg, tokens::kRadiusLg);
+    painter.setPen(Theme::current().textOnPrimary);
     QFont font = painter.font();
-    font.setPointSizeF(14);
+    font.setPixelSize(tokens::kTextLg);
     font.setWeight(QFont::DemiBold);
     painter.setFont(font);
     painter.drawText(QRectF(0, 0, 40, 39), Qt::AlignCenter, QString::number(number));

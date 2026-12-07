@@ -687,9 +687,10 @@ void MainWindow::updateOnlineStatus()
     if (!m_online)
         return;
     m_online->setText(m_context.api->online() ? QStringLiteral("● Online") : QStringLiteral("● Offline"));
-    m_online->setStyleSheet(m_context.api->online()
-                                ? QStringLiteral("color: #22a06b;")
-                                : QStringLiteral("color: #c05667;"));
+    m_online->setStyleSheet(QStringLiteral("color: %1;")
+                                .arg((m_context.api->online() ? Theme::current().positive
+                                                              : Theme::current().negative)
+                                         .name()));
     updateSyncStatus();
 }
 

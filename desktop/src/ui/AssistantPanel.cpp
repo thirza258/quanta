@@ -7,6 +7,7 @@
 #include "settings/Settings.h"
 #include "system/JsonUtil.h"
 #include "ui/IconFactory.h"
+#include "ui/DesignTokens.h"
 #include "ui/Widgets.h"
 
 #include <QApplication>
@@ -99,12 +100,19 @@ AssistantPanel::AssistantPanel(const AppContext& context, QWidget* parent)
 
     m_chat = new QTextBrowser();
     m_chat->setOpenExternalLinks(true);
-    m_chat->document()->setDefaultStyleSheet(QStringLiteral(
-        "body { color: palette(text); font-size: 13px; }"
-        ".msg { margin: 8px 0; padding: 8px 10px; border-radius: 7px; background: palette(alternate-base); }"
-        ".user { background: palette(highlight); color: palette(highlighted-text); }"
-        ".role { font-size: 10px; font-weight: 600; opacity: 0.7; }"
-        "pre { white-space: pre-wrap; font-family: monospace; }"));
+    m_chat->document()->setDefaultStyleSheet(
+        QStringLiteral(
+            "body { color: palette(text); font-size: %1px; }"
+            ".msg { margin: 8px 0; padding: 8px 10px; border-radius: %2px; background: palette(alternate-base); }"
+            ".user { background: palette(highlight); color: palette(highlighted-text); }"
+            // The speaker's name is read, so it sits on the type floor rather
+            // than the 10px it used to be set in.
+            ".role { font-size: %3px; font-weight: %4; opacity: 0.7; }"
+            "pre { white-space: pre-wrap; font-family: monospace; }")
+            .arg(tokens::kTextDense)
+            .arg(tokens::kRadius)
+            .arg(tokens::kTextXs)
+            .arg(tokens::kWeightSemibold));
     layout->addWidget(m_chat, 1);
 
     m_files = new QListWidget();

@@ -8,6 +8,7 @@
 #include "system/JsonUtil.h"
 #include "ui/Dialogs.h"
 #include "ui/IconFactory.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "workspace/WorkspaceManager.h"
 
@@ -52,11 +53,11 @@ QColor statusColor(const QString& status)
 {
     if (status == QLatin1String("running") || status == QLatin1String("queued")
         || status == QLatin1String("active"))
-        return QColor(QStringLiteral("#b58200"));
+        return Theme::current().warning;
     if (status == QLatin1String("completed") || status == QLatin1String("validated"))
-        return QColor(QStringLiteral("#22a06b"));
+        return Theme::current().positive;
     if (status == QLatin1String("failed") || status == QLatin1String("interrupted"))
-        return QColor(QStringLiteral("#c05667"));
+        return Theme::current().negative;
     return {};
 }
 

@@ -60,7 +60,31 @@ On a minimal Linux host, install `libgl1-mesa-dev`, `libxkbcommon-dev`,
 Tests cover API request/error handling, JSON utilities, log redaction, ZIP
 traversal rejection and round-trips, workspace persistence/migration, version-aware
 merge, SQLite offline queues, CSV parsing, deep links, file-schema validation,
-path safety, version comparison, and an engine-backed backtest.
+path safety, version comparison, an engine-backed backtest, and the theme.
+
+## Design tokens
+
+The desktop does not choose its own colours. `frontend/src/styles/tokens.css`
+is the product's single source of truth for colour, typography, spacing, radius
+and motion; `tools/generate_design_tokens.py` translates it into
+`src/ui/DesignTokens.h`, which `src/ui/Theme.cpp` turns into a `QPalette`, an
+application font and a style sheet.
+
+After changing a token, regenerate and commit the header:
+
+```sh
+python3 desktop/tools/generate_design_tokens.py
+```
+
+The header is committed so that building needs no Python. The
+`quanta_desktop_token_drift` test re-runs the generator with `--check` and fails
+if the header no longer matches `tokens.css` — in either direction, whether the
+web tokens moved or the header was edited by hand. `quanta_desktop_theme_tests`
+then checks that every colour the style sheet paints is one of that theme's
+tokens, and that no text is set below the 12px floor.
+
+Inter and IBM Plex Mono are *not* bundled with the desktop; the generated font
+lists name them first and fall back to whatever the machine has.
 
 ## Packaging
 
@@ -99,6 +123,7 @@ src/
   notifications/, system/, ui/
 tests/unit/     Qt Test coverage
 packaging/      desktop entry, icons, Info.plist, platform packagers
+tools/          design-token generator (web tokens.css -> src/ui/DesignTokens.h)
 ```
 
 The application layer owns services; pages only consume service signals and

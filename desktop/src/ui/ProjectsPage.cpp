@@ -7,6 +7,7 @@
 #include "system/JsonUtil.h"
 #include "ui/CodeEditor.h"
 #include "ui/IconFactory.h"
+#include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "workspace/WorkspaceManager.h"
 
@@ -657,8 +658,8 @@ void ProjectsPage::showDiagnostics(const QVector<ProjectDiagnostic>& diagnostics
         item->setData(1, Qt::UserRole, diagnostic.file);
         item->setData(2, Qt::UserRole, diagnostic.line);
         item->setForeground(0, diagnostic.severity == QLatin1String("warning")
-                                   ? QColor(QStringLiteral("#b58200"))
-                                   : QColor(QStringLiteral("#c05667")));
+                                   ? Theme::current().warning
+                                   : Theme::current().negative);
     }
     m_problems->resizeColumnToContents(0);
     m_problems->resizeColumnToContents(1);

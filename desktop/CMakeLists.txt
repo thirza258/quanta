@@ -284,6 +284,44 @@ if(BUILD_TESTING)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 120
     )
+
+    # The theme is the one part of the UI worth testing without a window: it
+    # proves that what the application paints is what the web's tokens say.
+    add_executable(quanta_desktop_theme_tests
+        tests/unit/test_theme.cpp
+        src/ui/Theme.cpp
+    )
+    target_link_libraries(quanta_desktop_theme_tests
+        PRIVATE quanta_desktop_core Qt6::Widgets Qt6::Test)
+    target_include_directories(quanta_desktop_theme_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    add_test(NAME quanta_desktop_theme_tests COMMAND quanta_desktop_theme_tests)
+    set_tests_properties(quanta_desktop_theme_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 120
+    )
+
+    # src/ui/DesignTokens.h is generated from the web's tokens.css and committed,
+    # so building never needs Python. This test is what stops the two products
+    # drifting apart: it regenerates the header in memory and fails if either
+    # side was changed without the other.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME quanta_desktop_token_drift
+            COMMAND "${Python3_EXECUTABLE}" -I
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_design_tokens.py"
+                --check
+                --tokens "${CMAKE_CURRENT_SOURCE_DIR}/../frontend/src/styles/tokens.css"
+                --output "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/DesignTokens.h"
+        )
+        set_tests_properties(quanta_desktop_token_drift PROPERTIES TIMEOUT 60)
+    else()
+        # Loudly, not silently: a suite that quietly drops this check is worse
+        # than one that never had it.
+        message(WARNING
+            "Python 3 was not found, so the design-token drift test will not run. "
+            "The desktop may be built from a DesignTokens.h that no longer matches "
+            "frontend/src/styles/tokens.css.")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
