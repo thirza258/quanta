@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sortRows, type Sort } from "../components/SortHeader";
+import { tone } from "./format";
 import { GLOSSARY } from "./glossary";
 import { LAYOUT, normalizePreferences } from "./preferences";
 
@@ -120,5 +121,29 @@ describe("the glossary", () => {
   it("describes equity as cash plus positions, not as cash", () => {
     expect(GLOSSARY.equity.text).toMatch(/cash plus/i);
     expect(GLOSSARY.gross.text).toMatch(/no netting|not netted/i);
+  });
+});
+
+describe("the gain-and-loss class", () => {
+  it("gives a gain and a loss their own classes", () => {
+    expect(tone(12.5)).toBe("sim-up");
+    expect(tone(-0.01)).toBe("sim-down");
+    expect(tone("120.00")).toBe("sim-up");
+    expect(tone("-4.20")).toBe("sim-down");
+  });
+
+  it("leaves an unchanged figure in the ordinary text colour", () => {
+    // §11: painting $0.00 green says the account made money.
+    expect(tone(0)).toBe("");
+    expect(tone("0.00")).toBe("");
+    expect(tone(-0)).toBe("");
+  });
+
+  it("does not call an absent or undefined figure a loss", () => {
+    expect(tone(null)).toBe("");
+    expect(tone(undefined)).toBe("");
+    expect(tone(Number.NaN)).toBe("");
+    expect(tone("")).toBe("");
+    expect(tone(Number.POSITIVE_INFINITY)).toBe("");
   });
 });
