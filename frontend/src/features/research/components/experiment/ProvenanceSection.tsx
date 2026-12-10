@@ -15,6 +15,7 @@ import {
   shortHash,
 } from "@/features/research/model/experiment";
 import { LoaderCircle, RotateCcw } from "lucide-react";
+import { RegisterModel } from "@/features/research/components/models/RegisterModel";
 import { RUN_KIND } from "@/features/research/model/optimization";
 import { HashValue, SectionHeading, StatusBadge } from "./ui";
 
@@ -265,6 +266,15 @@ export function ProvenanceSection({
         ) : (
           <p className="xd-hint">No provenance was recorded for this run.</p>
         )}
+        {run ? (
+          <div className="xd-inline-actions model-register-entry">
+            <RegisterModel
+              runId={run.id}
+              configurations
+              defaultName={experiment.title}
+            />
+          </div>
+        ) : null}
       </div>
       <div className="xd-card">
         <div className="xd-card-head">

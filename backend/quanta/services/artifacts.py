@@ -8,9 +8,10 @@ Two stores live here:
   only after they hash to that SHA-256, and are checked again on every read. Keeping
   them is best-effort: a storage error is logged, never turned into a failed run, and
   the version then reports "content not retained".
-- **Artifacts.** One `Artifact` row per output: a completed run's results document and
-  each distinct research note exported from an experiment, with its checksum, size,
-  media type, where its bytes are kept, what produced it, and a lineage summary.
+- **Artifacts.** One `Artifact` row per output: a completed run's results document,
+  each distinct research note exported from an experiment, and each model version's
+  validation report (M8), with its checksum, size, media type, where its bytes are kept,
+  what produced it, and a lineage summary.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ DATASETS = STORAGE / "datasets"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 RUN_RESULTS, RESEARCH_NOTE = "run_results", "research_note"
 RUN, EXPERIMENT = "research_run", "research_experiment"
+# A model version's validation report (M8), kept inline on the version.
+VALIDATION_REPORT, MODEL_VERSION = "validation_report", "model_version"
 
 
 class ContentNotRetained(LookupError):
@@ -181,6 +184,38 @@ def results_artifact(
             "git_commit": prov.get("git_commit"),
             "code_revision_source": prov.get("code_revision_source"),
         },
+    )
+
+
+def validation_report_artifact(
+    *, version_id: str, owner: str, model_id: str, number: int, report: dict, lineage: dict
+) -> Artifact:
+    """The artifact for a model version's validation report (M8).
+
+    The report is stored inline on the version and never changes; its digest is the
+    version's `evaluation_sha256`, taken over the canonical JSON whose length is the size.
+    """
+    return Artifact(
+        id=str(uuid.uuid4()),
+        owner=owner,
+        kind=VALIDATION_REPORT,
+        sha256=provenance.digest(report),
+        size=len(provenance.canonical(report)),
+        media_type="application/json",
+        storage_ref=f"modelversion:{version_id}#evaluation",
+        producer_kind=MODEL_VERSION,
+        producer_id=version_id,
+        provenance={"model_id": model_id, "version": number, **lineage},
+    )
+
+
+def produced_by(db: Session, producer_kind: str, producer_id: str) -> list[Artifact]:
+    return list(
+        db.exec(
+            select(Artifact)
+            .where(Artifact.producer_kind == producer_kind, Artifact.producer_id == producer_id)
+            .order_by(Artifact.created_at)
+        ).all()
     )
 
 

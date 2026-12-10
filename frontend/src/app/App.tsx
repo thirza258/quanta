@@ -31,6 +31,13 @@ const ExperimentDetail = lazy(
 const CompareExperiments = lazy(
   () => import("@/features/research/pages/Compare"),
 );
+const ModelRegistry = lazy(
+  () => import("@/features/research/pages/ModelRegistry"),
+);
+const ModelDetail = lazy(() => import("@/features/research/pages/ModelDetail"));
+const ModelCompare = lazy(
+  () => import("@/features/research/pages/ModelCompare"),
+);
 const Library = lazy(() => import("@/features/references/pages/Library"));
 const Resources = lazy(() => import("@/features/references/pages/Resources"));
 const ExamRoom = lazy(() => import("@/features/assessments/pages/ExamRoom"));
@@ -90,6 +97,12 @@ export default function App() {
               <Route
                 path="research/:experimentId"
                 element={<ExperimentDetail />}
+              />
+              <Route path="models" element={<ModelRegistry />} />
+              <Route path="models/:modelId" element={<ModelDetail />} />
+              <Route
+                path="models/:modelId/compare"
+                element={<ModelCompare />}
               />
               <Route path="library" element={<Library />} />
               <Route path="resources" element={<Resources />} />

@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, BigInteger, Column, Index, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Column, Index, UniqueConstraint, event
+from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Field, SQLModel
 
 
@@ -199,6 +200,118 @@ class ResearchTrial(SQLModel, table=True):
     cpu_seconds: float | None = None
     sandbox_cpu_seconds: float | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+# ---------------------------------------------------------------- model registry (M8)
+#
+# Self-contained like `researchtrial`: no foreign key and no column on an existing table.
+# The service (services/model_registry.py) checks `owner` before reading any row, and
+# checks the owner and status of the training run when a version is registered. Rows are
+# written once: a version changes only its `stage` and `holds` (each change audited by a
+# `ModelStageEvent`), and a model only its description. The listeners below refuse any
+# other update.
+
+
+class ImmutableRow(RuntimeError):
+    """A registry row was changed outside its audited fields."""
+
+
+class Model(SQLModel, table=True):
+    """A registered model: a name, per owner, that groups numbered versions."""
+
+    __table_args__ = (UniqueConstraint("owner", "name", name="uq_model_owner_name"),)
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    name: str
+    description: str = ""
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class ModelVersion(SQLModel, table=True):
+    """One version of a model: a configuration of the experiment's built-in strategy with
+    the completed run that trained it.
+
+    `run_id` is the training run: an experiment run (`selection` is `selected` or `base`,
+    the configuration taken from it) or a study, with `trial_id` and `trial_number` naming
+    the trial (`selection` `trial`). `dataset_version_id` is the `DatasetVersion` it read.
+    `evaluation` is the validation report frozen at registration, `evaluation_sha256` its
+    digest. `stage` is the lifecycle stage. `holds` repeats it while the stage is one a
+    single version may hold (staging, production_ready) and is null otherwise; its unique
+    constraint keeps one holder per model, as `researchjob.active_owner` keeps one active
+    run per owner (nulls are distinct).
+    """
+
+    __table_args__ = (
+        UniqueConstraint("model_id", "version", name="uq_modelversion_model_version"),
+        UniqueConstraint("model_id", "holds", name="uq_modelversion_model_holds"),
+    )
+    id: str = Field(primary_key=True)
+    model_id: str
+    owner: str = Field(index=True)
+    version: int
+    stage: str
+    holds: str | None = None
+    note: str = ""
+    selection: str
+    experiment_id: str = Field(index=True)
+    run_id: str = Field(index=True)
+    trial_id: str | None = None
+    trial_number: int | None = None
+    dataset_version_id: str
+    parameters: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    strategy_schema: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    signature: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    code_revision: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    environment: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    evaluation: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    evaluation_sha256: str
+    artifacts: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    synthetic: bool
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class ModelStageEvent(SQLModel, table=True):
+    """The audit trail: one row per stage change of a version, never updated.
+
+    `kind` is register, transition, demotion (moved out of a single-holder stage by
+    another version's promotion or a rollback), rollback or restore (out of archived).
+    `number` orders a model's events (1, 2, …); its unique constraint also refuses one of
+    two concurrent changes to the same model. `actor` is the owner who made the change.
+    """
+
+    __table_args__ = (
+        UniqueConstraint("model_id", "number", name="uq_modelstageevent_model_number"),
+    )
+    id: str = Field(primary_key=True)
+    model_id: str
+    number: int
+    owner: str
+    version_id: str = Field(index=True)
+    version: int
+    kind: str
+    from_stage: str | None = None
+    to_stage: str
+    actor: str
+    reason: str = ""
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+_MUTABLE = {Model: {"description"}, ModelVersion: {"stage", "holds"}, ModelStageEvent: set()}
+
+
+def _refuse_changes(mapper, connection, target) -> None:
+    changed = {
+        attr.key for attr in sa_inspect(target).attrs if attr.history.has_changes()
+    } - _MUTABLE[type(target)]
+    if changed:
+        raise ImmutableRow(
+            f"{type(target).__name__} rows are immutable; refused a change to "
+            f"{', '.join(sorted(changed))}."
+        )
+
+
+for _table in _MUTABLE:
+    event.listen(_table, "before_update", _refuse_changes)
 
 
 class StrategyVersion(SQLModel, table=True):

@@ -27,7 +27,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import defer
 from sqlmodel import Session, select
@@ -37,9 +37,12 @@ from quanta.core.config import DATA_DIR
 from quanta.db.models import (
     DatasetVersion,
     ExperimentLink,
+    Model,
+    ModelVersion,
     ResearchExperiment,
     ResearchJob,
     ResearchRun,
+    ResearchTrial,
     StrategyVersion,
 )
 from quanta.db.session import engine
@@ -539,6 +542,7 @@ def delete(db: Session, owner: str, experiment_id: str) -> dict:
     runs = _runs(db, exp.id)
     if any(r.status in ACTIVE for r in runs):
         raise HTTPException(409, "Wait for the run in progress to finish before deleting.")
+    _guard_registered(db, exp)
     artifacts.delete_for_experiment(db, owner, exp.id, [run.id for run in runs])
     jobs.delete_for_runs(db, [run.id for run in runs])
     studies.delete_for_runs(db, [run.id for run in runs])
@@ -551,6 +555,27 @@ def delete(db: Session, owner: str, experiment_id: str) -> dict:
     db.delete(exp)
     db.commit()
     return {"ok": True}
+
+
+def _guard_registered(db: Session, exp: ResearchExperiment) -> None:
+    """Refuse (409) to delete an experiment whose runs trained a registered model version.
+
+    Every version keeps its training run (PRD §9.3), archived versions included."""
+    backing = db.exec(
+        select(Model.name, ModelVersion.version)
+        .join(Model, Model.id == ModelVersion.model_id)
+        .where(ModelVersion.experiment_id == exp.id)
+        .order_by(Model.name, ModelVersion.version)
+    ).all()
+    if backing:
+        named = ", ".join(f"{name} v{version}" for name, version in backing[:5])
+        more = f" and {len(backing) - 5} more" if len(backing) > 5 else ""
+        raise HTTPException(
+            409,
+            f"Registered model versions were trained by this experiment's runs ({named}{more}). "
+            "The model registry keeps every version's training run, so the experiment "
+            "cannot be deleted.",
+        )
 
 
 def fork(db: Session, owner: str, experiment_id: str, payload: ExperimentFork | None) -> dict:
@@ -1200,34 +1225,88 @@ def _trial_keys(experiment: dict, strategy_sha: str, data: dict | None = None) -
     spec = ExperimentSpec.model_validate(experiment)
     dataset = data if data is not None else spec.dataset.model_dump(mode="json")
     return {
-        provenance.digest({"strategy": strategy_sha, "dataset": dataset, "params": params})[:24]
+        _trial_key(strategy_sha, dataset, params)
         for params in expand_grid(spec.strategy.parameters)
     }
+
+
+def _trial_key(strategy_sha: str, dataset: dict, params: dict) -> str:
+    return provenance.digest({"strategy": strategy_sha, "dataset": dataset, "params": params})[:24]
+
+
+# Study trials that count as tried: the search saw their result (labs M8). A pruned trial
+# was stopped part-way and a cancelled one never finished, so neither counts.
+COUNTED_TRIALS = ("complete", "failed")
+
+
+def _tried(owner: str, name: str) -> tuple[set[str], set[str]]:
+    """Keys of the configurations of strategy `name` the owner has tried: in completed
+    runs of kind `run`, and in study trials that completed or failed.
+
+    A study trial's key is built as a run configuration's is, from the study's strategy
+    digest, its dataset and the trial's parameters. A grid study over the experiment's own
+    grid therefore adds nothing that a run of that grid has already counted.
+    """
+    with Session(engine) as db:
+        rows = db.exec(
+            select(ResearchRun.id, ResearchRun.kind, ResearchRun.spec).where(
+                ResearchRun.owner == owner,
+                or_(
+                    and_(ResearchRun.kind == "run", ResearchRun.status == "completed"),
+                    ResearchRun.kind == studies.STUDY,
+                ),
+            )
+        ).all()
+        searched = {
+            run_id: frozen
+            for run_id, kind, frozen in rows
+            if kind == studies.STUDY and frozen["experiment"]["strategy"]["name"] == name
+        }
+        trials = (
+            db.exec(
+                select(ResearchTrial.run_id, ResearchTrial.params).where(
+                    ResearchTrial.run_id.in_(list(searched)),
+                    ResearchTrial.status.in_(COUNTED_TRIALS),
+                )
+            ).all()
+            if searched
+            else []
+        )
+    runs: set[str] = set()
+    for _, kind, frozen in rows:
+        if kind == "run" and frozen["experiment"]["strategy"]["name"] == name:
+            runs |= _trial_keys(
+                frozen["experiment"],
+                frozen["strategy"]["sha256"],
+                _store_data(frozen.get("dataset_version")),
+            )
+    datasets = {
+        run_id: ExperimentSpec.model_validate(frozen["experiment"]).dataset.model_dump(mode="json")
+        for run_id, frozen in searched.items()
+    }
+    found = {
+        _trial_key(searched[run_id]["strategy"]["sha256"], datasets[run_id], params)
+        for run_id, params in trials
+    }
+    return runs, found
+
+
+def tried(owner: str, name: str) -> dict:
+    """How many distinct configurations of strategy `name` the owner has tried so far: in
+    completed runs, in counted study trials, and in all (a configuration that was both run
+    and studied counts once)."""
+    runs, found = _tried(owner, name)
+    return {"runs": len(runs), "study_trials": len(found), "total": len(runs | found)}
 
 
 def _prior_trials(
     owner: str, spec: ExperimentSpec, strategy_sha: str, pin: dict | None = None
 ) -> int:
-    """Distinct configurations of this strategy name tried in earlier completed runs,
-    excluding the ones this run repeats."""
-    name = spec.strategy.name
-    with Session(engine) as db:
-        rows = db.exec(
-            select(ResearchRun.spec).where(
-                ResearchRun.owner == owner,
-                ResearchRun.kind == "run",
-                ResearchRun.status == "completed",
-            )
-        ).all()
-    earlier: set[str] = set()
-    for frozen in rows:
-        if frozen["experiment"]["strategy"]["name"] == name:
-            earlier |= _trial_keys(
-                frozen["experiment"],
-                frozen["strategy"]["sha256"],
-                _store_data(frozen.get("dataset_version")),
-            )
-    return len(earlier - _trial_keys(spec.model_dump(mode="json"), strategy_sha, _store_data(pin)))
+    """Distinct configurations of this strategy name tried in earlier completed runs and in
+    study trials that completed or failed, excluding the ones this run repeats."""
+    runs, found = _tried(owner, spec.strategy.name)
+    mine = _trial_keys(spec.model_dump(mode="json"), strategy_sha, _store_data(pin))
+    return len((runs | found) - mine)
 
 
 def _finish(

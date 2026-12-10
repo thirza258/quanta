@@ -227,10 +227,24 @@ def compare(db: Session, owner: str, run_ids: list[str], experiment_ids: list[st
             raise HTTPException(
                 409, f"Run {run.number} has not completed, so it cannot be compared."
             )
-    owners = {run.experiment_id: experiments._owned(db, owner, run.experiment_id) for run in unique}
-    items = [_item(db, run, owners[run.experiment_id]) for run in unique]
-    scoped = [scopes(run.results) for run in unique]
-    levels = [run_level(run) for run in unique]
+    return table(db, owner, [(run, None) for run in unique])
+
+
+def table(db: Session, owner: str, columns: list[tuple[ResearchRun, dict | None]]) -> dict:
+    """The comparison of completed runs, one column each, in order.
+
+    A column's second element, when given, replaces the run's own scopes: a model
+    version (M8) compares the configuration it registered, which may be the base
+    configuration or a study trial other than the best. A run may fill several columns.
+    """
+    from quanta.services import experiments
+
+    owners = {
+        run.experiment_id: experiments._owned(db, owner, run.experiment_id) for run, _ in columns
+    }
+    items = [_item(db, run, owners[run.experiment_id]) for run, _ in columns]
+    scoped = [found if found is not None else scopes(run.results) for run, found in columns]
+    levels = [run_level(run) for run, _ in columns]
     categories = []
     for category, label, metrics in SCOPED:
         categories.append(

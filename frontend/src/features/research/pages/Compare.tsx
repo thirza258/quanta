@@ -1,11 +1,11 @@
 import "@/features/research/experiment-detail.css";
 import { SectionHeading } from "@/features/research/components/experiment/ui";
+import { ComparisonTables } from "@/features/research/components/registry/ComparisonTables";
 import {
   formatTimestamp,
   shortHash,
 } from "@/features/research/model/experiment";
 import {
-  formatComparison,
   formatTrialParams,
   MAX_COMPARE,
   parseIds,
@@ -105,7 +105,7 @@ export default function Compare() {
     );
 
   const { comparison } = state;
-  const { items, scopes } = comparison;
+  const { items } = comparison;
   return (
     <div className="page xd xd-compare">
       <div className="page-eyebrow">
@@ -198,94 +198,13 @@ export default function Compare() {
         </div>
       </section>
 
-      {comparison.categories.map((category) => (
-        <section
-          key={category.id}
-          className="xd-section"
-          aria-labelledby={`${category.id}-title`}
-        >
-          <SectionHeading
-            id={category.id}
-            eyebrow={category.label.toUpperCase()}
-            title={category.label}
-          />
-          <div className="table-scroll xd-table xd-table-full">
-            <table>
-              <caption className="sr-only">{category.label}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Metric</th>
-                  {items.map((item) =>
-                    category.scoped ? (
-                      scopes.map((scope) => (
-                        <th
-                          scope="col"
-                          key={`${item.run_id}-${scope.id}`}
-                          className={`num${scope.sample === "in" ? " is-sample-in" : ""}`}
-                        >
-                          {name(item)}
-                          <small>{scope.label}</small>
-                        </th>
-                      ))
-                    ) : (
-                      <th scope="col" key={item.run_id} className="num">
-                        {name(item)}
-                        <small>{runLabel(item)}</small>
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {category.metrics.map((metric) => (
-                  <tr key={metric.id}>
-                    <th scope="row">{metric.label}</th>
-                    {metric.values.map((values, index) =>
-                      category.scoped ? (
-                        scopes.map((scope) => (
-                          <td
-                            key={`${index}-${scope.id}`}
-                            className={`num${scope.sample === "in" ? " is-sample-in" : ""}`}
-                          >
-                            {formatComparison(values[scope.id], metric.unit)}
-                          </td>
-                        ))
-                      ) : (
-                        <td key={index} className="num">
-                          {formatComparison(values.run, metric.unit)}
-                        </td>
-                      ),
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {category.scoped ? (
-            <p className="xd-hint">
-              Shaded columns are in sample: the data the configuration was
-              chosen on. A study has no full-history or walk-forward figures.
-            </p>
-          ) : null}
-        </section>
-      ))}
-
-      {comparison.unavailable.length ? (
-        <section className="xd-section" aria-labelledby="unavailable-title">
-          <SectionHeading
-            id="unavailable"
-            eyebrow="NOT MEASURED YET"
-            title="What this comparison cannot show"
-          />
-          <ul className="xd-hint">
-            {comparison.unavailable.map((gap) => (
-              <li key={gap.category}>
-                <strong>{gap.metrics.join(", ")}</strong>: {gap.reason}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <ComparisonTables
+        comparison={comparison}
+        column={(index) => ({
+          name: name(items[index]),
+          detail: runLabel(items[index]),
+        })}
+      />
     </div>
   );
 }

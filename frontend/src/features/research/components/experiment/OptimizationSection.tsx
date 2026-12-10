@@ -32,6 +32,7 @@ import { decimal } from "@/shared/lib/format";
 import { LoaderCircle, Play, Scale } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { RegisterModel } from "@/features/research/components/models/RegisterModel";
 import { Meter, Notice, SectionHeading, StatusBadge } from "./ui";
 
 const POLL_MS = 1500;
@@ -97,6 +98,7 @@ export function OptimizationSection({
               key={shown.id}
               run={shown}
               currentId={experiment.current?.id ?? null}
+              title={experiment.title}
             />
           ) : null}
         </div>
@@ -306,9 +308,11 @@ function StudyForm({
 function StudyView({
   run,
   currentId,
+  title,
 }: {
   run: RunSummary;
   currentId: string | null;
+  title: string;
 }) {
   const [table, setTable] = useState<TrialTable | null>(null);
   const [error, setError] = useState("");
@@ -387,6 +391,21 @@ function StudyView({
       </div>
       {table.run.error && !active ? (
         <Notice tone="fail">{table.run.error}</Notice>
+      ) : null}
+      {best && table.run.status === "completed" ? (
+        <div className="xd-inline-actions model-register-entry">
+          <RegisterModel
+            runId={run.id}
+            trials={table.trials
+              .filter((trial) => trial.status === "complete")
+              .map((trial) => ({
+                number: trial.number,
+                label: `#${trial.number}${trial.number === best.number ? " (best)" : ""}: ${formatTrialParams(trial.params, order)}`,
+              }))}
+            bestTrial={best.number}
+            defaultName={title}
+          />
+        </div>
       ) : null}
       {best ? (
         <div className="table-scroll xd-table">

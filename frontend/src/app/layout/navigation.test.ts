@@ -68,6 +68,19 @@ describe("breadcrumbsFor", () => {
     });
   });
 
+  it("files the model registry under research, apart from experiments", () => {
+    expect(breadcrumbsFor("/models")).toEqual([
+      { label: "Quantitative research" },
+      { label: "Model registry", path: "/models" },
+    ]);
+    expect(breadcrumbsFor("/models/m1")).toEqual([
+      { label: "Quantitative research" },
+      { label: "Model registry", path: "/models" },
+      { label: "Model" },
+    ]);
+    expect(pageTitleFor("/models/m1/compare")).toBe("Compare versions");
+  });
+
   it("does not claim an unknown page is the reference library", () => {
     // The old code guessed down a chain of prefixes and called anything it
     // did not recognise the reference library, including a 404.

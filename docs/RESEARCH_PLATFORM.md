@@ -613,13 +613,14 @@ A new version is registered only when the same key's content changes. For an imp
 
 ### Trial history
 
-When a run is queued, the platform counts the **distinct configurations** the owner tried in earlier **completed runs of the same strategy name**, across all experiments, leaving out the ones this run repeats. This count is the run's *prior trials*. A configuration is identified by the strategy source's SHA-256, the dataset specification (kind and generator or import settings) and its parameter values, so:
+When a run is queued, the platform counts the **distinct configurations** the owner tried in earlier **completed runs of the same strategy name** and in the **complete or failed trials of the owner's studies of that name** ([M7](#m7-hyperparameter-studies-and-comparison)), across all experiments, leaving out the ones this run repeats. This count is the run's *prior trials*. A configuration is identified by the strategy source's SHA-256, the dataset specification (kind and generator or import settings) and its parameter values, so:
 
 - running an unchanged specification again adds no trials, and its result digest matches the earlier run's;
 - a code change, a new parameter value or different data adds the configurations it introduces;
 - restoring earlier code or settings adds nothing for the configurations already tried;
 - costs and validation settings are not part of a configuration's identity;
 - reruns, failed runs and interrupted runs do not count;
+- a study trial counts once it is complete or failed, whatever became of its study; pruned and cancelled trials do not count. A trial is keyed like a run configuration, so a grid study over a grid that was already run adds nothing;
 - renaming the strategy starts a new count;
 - deleting an experiment deletes its runs, so they stop counting.
 
@@ -960,7 +961,7 @@ GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs P
 - **Failed trials.** A trial whose strategy raises is recorded as `failed` with its error, listed in `results.failed_trials`, and excluded from the best.
 - **Retries.** A retried attempt (after a lost lease) deletes the trials an earlier attempt recorded and starts again. Every trial write is fenced by the job this attempt holds.
 - **Provenance.** The run's provenance has the experiment's `config_sha256`, dataset and engine, as any run, plus `study: {study_sha256, engine_sha256, optimizer}`. `engine_sha256` covers the research engine and the `hpo` modules. `seeds` is `{"study": seed}`.
-- **What a study is not.** It is never the experiment's current run, does not count toward `run_count` or the earlier-trial count of later runs, and is not rerun or reproduced: both return 409 ("A study is not rerun. Start another study with the same settings and seed: it repeats the same trial sequence."). Deleting the experiment deletes its trials.
+- **What a study is not.** It is never the experiment's current run, does not count toward `run_count`, and is not rerun or reproduced: both return 409 ("A study is not rerun. Start another study with the same settings and seed: it repeats the same trial sequence."). Deleting the experiment deletes its trials.
 
 ### Storage
 
@@ -995,11 +996,103 @@ The web app has a comparison page at `/research/compare`, reached by choosing ex
 - No per-fold fit/predict contract for models: a study tunes the parameters of the experiment's signal rule only.
 - Nested mode selects once on a single outer split; it does not re-optimize per outer walk-forward fold.
 - String categorical choices are refused under the guided runtime.
-- Study trials do not count toward the earlier-trial count that deflates later runs' Sharpe ratios (`prior_trials`).
+- Since M8, the complete and failed trials of a study count toward the earlier-trial count of later runs ([Trial history](#trial-history)). A run completed before a study keeps the count it froze, and its probability of backtest overfitting covers its own grid only, because study trials store metrics, not return series.
+
+## M8 model registry
+
+Milestone M8 (`docs/ADVANCED_LABS_GAP_ANALYSIS.md` §8; PRD §6.2 E, §9.3 and §14) adds a registry of versioned models. It adds three tables, `model`, `modelversion` and `modelstageevent` (revision `0007`), and no column to an existing table. `ExperimentSpec`, the fingerprint inputs and every stored digest are unchanged. The code is in `services/model_registry.py` and `api/routes/model_registry.py`.
+
+**Staging and Production-ready are labels only.** Quanta runs research and simulations. It has no live deployment, broker connection or real-money trading (PRD §4.2), so a Production-ready model is not deployed anywhere. The web pages and every model response (`notice`) say so.
+
+### What a model is
+
+A *model* is a name, unique per owner, that groups numbered *versions*. A version is a configuration of the experiment's built-in strategy with fixed parameters, never user-supplied training code. It is registered from the completed run that trained it:
+
+- **An experiment run.** The configuration is `selected` (the train/test split's in-sample choice, the default when the split ran) or `base`. Asking for `selected` when the split was skipped returns 409.
+- **An M7 study.** The version takes the parameters of one complete trial, exactly as the strategy received them: the best trial by default, or `trial_number`. A failed, pruned or cancelled trial returns 409; a missing trial 404.
+
+The run must be completed and belong to the owner: another owner's run returns 404, and a queued, running, failed or cancelled run 409. A version can be registered as the first version of a new model (`POST /models`) or as the next version of an existing one.
+
+### What a version stores
+
+| Field | Content |
+| --- | --- |
+| `experiment_id`, `run_id` | The training experiment and run (PRD §9.3). Both are required. |
+| `trial_id`, `trial_number` | The study trial, for a version registered from a study |
+| `dataset_version_id` | The dataset version the run read; the report adds its key, version, SHA-256, label, source and synthetic flag |
+| `parameters`, `selection` | The fixed parameters, and `selected`, `base` or `trial` |
+| `strategy_schema` | `kind: "signal_rule"`, the strategy name, version and SHA-256, the parameter grid and base, the study's search space, the dataset specification and the costs |
+| `signature` | The input (daily OHLCV bars of one asset), the parameter types, and the output (one long-or-cash signal per bar, traded at the next open) |
+| `code_revision`, `environment` | The commit recorded in the run's provenance, and its environment (lockfile hash, engine ABI and the rest), engine, runtime and Quanta version |
+| `evaluation`, `evaluation_sha256` | The validation report, frozen at registration, and its digest |
+| `artifacts` | References to the run's artifacts, plus a `validation_report` artifact produced by the version (`producer_kind` `model_version`) |
+| `synthetic` | True when the dataset is synthetic. The web pages label such a version "Synthetic data". |
+
+Rows are immutable. Only a version's `stage` (with `holds`, below) and a model's `description` change; a `before_update` listener in `db/models.py` refuses any other update (`ImmutableRow`). Stage events are never updated or deleted. A model and its versions cannot be deleted.
+
+### Validation report
+
+The report is built from the run's stored results when the version is registered, and is never recomputed:
+
+- **Out-of-sample result.** For a run, the preferred source is nested walk-forward (M6) when it completed, then walk-forward, then the train/test split. For a `selected` version these are the selected or re-selected configurations' results; for a `base` version, the base configuration's results on the same test windows. Every completed source is kept in `sources`, with its bars, span and metrics. For a study, only the best trial was run on the test window, so only the best trial has an out-of-sample result (`study_test_window`). Another trial's report says why it has none.
+- **Look-ahead test.** The run's truncation test. For a study's best trial, the study's check that its signals before the test window did not change once the window was visible; other trials have none (`passed: null`), which does not block approval but leaves them without an out-of-sample result anyway.
+- **Trials.** `run` (the run's own configurations), `prior_trials` (the run's frozen earlier-trial count), `deflation_n` (the `N` its deflated Sharpe ratio used), and `at_registration`: the distinct configurations of the strategy name tried so far in runs, in study trials, and in all. `undercounted` is true when more were tried than the deflated Sharpe ratio counted; the version page then warns that the ratio understates the multiple-testing penalty.
+- Also the in-sample result and the dataset. For a run, the deflated Sharpe ratio, PBO and research risk; for a study trial, its feasibility and constraint violations.
+
+### Lifecycle
+
+```
+Development -> Validation -> Approved -> Staging -> Production-ready
+```
+
+| From | Allowed to |
+| --- | --- |
+| Development | Validation, Archived |
+| Validation | Development, Approved, Archived |
+| Approved | Validation, Staging, Archived |
+| Staging | Approved, Production-ready, Archived |
+| Production-ready | Approved, Archived |
+| Archived | Development (a restore) |
+
+- **Every change is audited.** Registration, each transition, each demotion and each rollback writes a `ModelStageEvent` row with `from_stage`, `to_stage`, `kind` (`register`, `transition`, `demotion`, `rollback` or `restore`), the actor, the reason and the time. Events are numbered per model.
+- **Refusals.** A transition outside the table returns 409 and names the allowed stages; so does a move into the stage the version is in. `expected_stage` makes a transition conditional: when the version moved meanwhile, 409.
+- **Approval gate.** Promotion to Approved needs the report's out-of-sample result with at least 126 bars (about six months of daily bars), and a look-ahead test that did not fail. `QUANTA_MODEL_MIN_OOS_BARS` sets the minimum and is read on every check. A refused promotion returns 409 with the reasons, and every version view carries `approval: {ready, reasons}`. A study trial's infeasibility is shown in the report but does not block approval.
+- **Single holders.** Staging and Production-ready hold at most one version per model. Promoting another version into one demotes its holder to Approved, with its own `demotion` event. A unique constraint on `(model_id, holds)` enforces it; a concurrent promotion that loses returns 409.
+- **Archived is terminal**, except for a restore to Development, which is audited as `restore`. A restored version passes the approval gate again.
+
+### Rollback
+
+`POST /models/{model_id}/rollback` with `{stage, reason}` re-promotes the previous holder of Staging or Production-ready: the most recent version other than the current holder that entered the stage. The current holder, if any, is demoted to Approved (`demotion`), and the previous holder moves into the stage (`rollback`, with the request's reason). The previous holder must be Approved, or for Production-ready also in Staging; an archived or unapproved one returns 409, and so does a stage with no earlier holder. A rollback does not re-run the approval gate: the restored version passed it to reach the stage. The model view lists the target of each stage's rollback in `rollback`.
+
+### Comparison
+
+`GET /models/{model_id}/compare?versions=1,2` compares 2 to 8 versions with the M7 comparison (`services/comparison.py::table`). Each column is a version's own configuration, read from its training run: the selected or base arm of a run, or for a study the best trial's in-sample and test-window results. A study trial other than the best has in-sample figures only. The web page at `/models/:modelId/compare?versions=…` adds a table of each version's stage, configuration, training run, dataset version, strategy version and validation report.
+
+### Experiments that back a version
+
+Deleting an experiment whose runs trained a registered version returns 409 and names the versions. The registry keeps every version's training run, so the experiment can no longer be deleted.
+
+### Quotas
+
+Per owner, an account keeps 50 models of 50 versions each, and a guest 5 models of 10 versions each. Beyond a quota, registration returns 409. Model registration is not rate-limited, as it starts no run.
+
+### Web pages
+
+- `/models` lists the owner's models with the latest version's stage, the stage holders and a synthetic-data badge. The sidebar entry is **Model registry**, in the research group.
+- `/models/:modelId` shows the lifecycle, the holders with their rollback, every version with its lineage (experiment, run, study trial, dataset version, strategy version, code revision, environment and artifacts), its validation report and its allowed moves, and the stage history.
+- **Register as a model version** is on the experiment page, in the Provenance section for the current run and in the Optimization section for a completed study.
+- A desktop read-only view is planned for M13; `GET /models` and `GET /models/{model_id}` carry everything it needs.
+
+### Limits
+
+- No live deployment, serving or scheduled retraining: a model is a registered configuration for research and simulation.
+- A version's deflated Sharpe ratio is not recomputed when trials are added later; the report flags it as `undercounted`. PBO cannot include study trials, whose return series are not stored.
+- A study trial other than the best has no out-of-sample result, so it cannot be approved until its parameters are run as an experiment.
+- Models, versions and events are never deleted, so an experiment that backs a version cannot be deleted either.
 
 ## Data model
 
-Eight SQLModel tables are created by the start-up migrations, alongside the existing tables. The data lab adds eight more, described in [DATA_LAB.md](DATA_LAB.md#tables). Timestamps are ISO-8601 UTC strings.
+Eleven SQLModel tables are created by the start-up migrations, alongside the existing tables. The data lab adds eight more, described in [DATA_LAB.md](DATA_LAB.md#tables). Timestamps are ISO-8601 UTC strings.
 
 | Table | Fields | Notes |
 | --- | --- | --- |
@@ -1010,15 +1103,18 @@ Eight SQLModel tables are created by the start-up migrations, alongside the exis
 | `Artifact` | `id`, `owner`, `kind`, `sha256`, `size`, `media_type`, `storage_ref`, `producer_kind`, `producer_id`, `provenance` (JSON), `created_at` | Unique on (producer_kind, producer_id, kind, sha256); no foreign key |
 | `ResearchJob` | `id`, `run_id`, `owner`, `active_owner`, `state`, `attempts`, `deadline_at`, `lease_until`, `worker_id`, `heartbeat_at` (Unix seconds), `idempotency_key`, `error`, `usage` (JSON), `created_at`, `started_at`, `finished_at` | One per run (unique `run_id`); unique on (owner, idempotency_key) and on `active_owner`; no foreign key |
 | `ExperimentLink` | `child_id`, `relation`, `parent_id`, `created_at` | Primary key (child_id, relation): one parent per relation; `parent_id` indexed; no foreign key. `relation` is `fork` |
+| `Model` | `id`, `owner`, `name`, `description`, `created_at` | [M8](#m8-model-registry); unique on (owner, name); `owner` indexed; no foreign key |
+| `ModelVersion` | `id`, `model_id`, `owner`, `version`, `stage`, `holds`, `note`, `selection`, `experiment_id`, `run_id`, `trial_id`, `trial_number`, `dataset_version_id`, `parameters` (JSON), `strategy_schema` (JSON), `signature` (JSON), `code_revision` (JSON), `environment` (JSON), `evaluation` (JSON), `evaluation_sha256`, `artifacts` (JSON), `synthetic`, `created_at` | Unique on (model_id, version) and on (model_id, holds); `owner`, `experiment_id` and `run_id` indexed; no foreign key. Only `stage` and `holds` change. |
+| `ModelStageEvent` | `id`, `model_id`, `number`, `owner`, `version_id`, `version`, `kind`, `from_stage`, `to_stage`, `actor`, `reason`, `created_at` | Unique on (model_id, number); `version_id` indexed; no foreign key; never changes |
 | `ResearchTrial` | `id`, `run_id`, `experiment_id`, `owner`, `number`, `attempt`, `params` (JSON), `params_sha256`, `status`, `value`, `intermediate` (JSON), `metrics` (JSON), `feasible`, `violations` (JSON), `error`, `seed`, `wall_seconds`, `cpu_seconds`, `sandbox_cpu_seconds`, `created_at` | One per study trial ([M7](#m7-hyperparameter-studies-and-comparison)); unique on (run_id, number); `experiment_id` and `params_sha256` indexed; no foreign key |
 
-Deleting an experiment deletes its runs, their jobs, trials and artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain.
+Deleting an experiment deletes its runs, their jobs, trials and artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain. An experiment whose runs trained a registered model version cannot be deleted (409).
 
 ## HTTP API
 
 All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on the API.
 
-**Ownership.** Experiments and runs belong to the signed-in account or, for a guest, to the signed `quanta_trading_guest` cookie the simulator already uses. The cookie is issued when absent and is valid for 30 days. An experiment or run that belongs to someone else returns 404.
+**Ownership.** Experiments, runs and models belong to the signed-in account or, for a guest, to the signed `quanta_trading_guest` cookie the simulator already uses. The cookie is issued when absent and is valid for 30 days. An experiment, run or model that belongs to someone else returns 404.
 
 **Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, rerunning, reproducing and starting a study. Forking starts no run and is not limited.
 
@@ -1031,7 +1127,7 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | POST | `/experiments` | 201 | Register `{title, hypothesis, spec, run}`. `run` defaults to `true`, which queues the first run. Returns 409 at 200 experiments; with `run: true`, also 409 while another run is active, 503 when the queue is full, and 429. A refused request registers nothing. |
 | GET | `/experiments/{experiment_id}` | 200 | Detail: specification, write-up, lifecycle, research quality, strategy versions, runs, the active run, the full current run, the reproduction, and the lineage (`parent`, `children`) |
 | PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec` and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
-| DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running |
+| DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running, and when its runs trained a registered model version |
 | POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. The optional body `{"store": {…}}` runs it on one member of an as-of universe from the data lab ([M4](#m4-data-lab)); 422 when the security is not a member then, 404 for another owner's dataset. Returns 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results |
 | POST | `/runs/{run_id}/rerun` | 202 | Run a completed run again on the current data. Returns 409 when it has not completed or another run is active, 503 when the queue is full, and 429 |
@@ -1042,6 +1138,16 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | POST | `/experiments/{experiment_id}/studies` | 202 | Queue a hyperparameter study of the current specification ([M7](#m7-hyperparameter-studies-and-comparison)). Returns 422 for an invalid search space, constraint or algorithm, 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}/trials` | 200 | A study run with its frozen settings and every trial recorded so far, in trial order. Returns 404 for a run that is not a study |
 | GET | `/compare?runs=…&experiments=…` | 200 | Compare 2 to 8 completed runs; an experiment stands for its current run. Returns 422 for fewer than 2 or more than 8, 409 for an experiment without a completed run or an unfinished run |
+| GET | `/models` | 200 | The owner's models ([M8](#m8-model-registry)), newest first, each with its version count, latest version, stage holders and synthetic flag; plus `limits` (quotas and the approval minimum) |
+| POST | `/models` | 201 | Register `{name, description, version: {run_id, trial_number, configuration, note}}`: a model and its first version. Returns 404 for another owner's run, 409 for a run that has not completed, a trial that is not complete, a duplicate name or a full quota, and 422 for `configuration` on a study or `trial_number` on a run |
+| GET | `/models/{model_id}` | 200 | The model: versions with lineage, report, allowed moves and approval readiness; holders; rollback targets; history, newest first; the approval minimum and the notice |
+| PATCH | `/models/{model_id}` | 200 | Update `description`, the one annotation |
+| POST | `/models/{model_id}/versions` | 201 | Register the next version from `{run_id, trial_number, configuration, note}`. Errors as for `POST /models`, without the name |
+| GET | `/models/{model_id}/versions/{version}` | 200 | One version with its history |
+| POST | `/models/{model_id}/versions/{version}/transitions` | 200 | Move a version: `{to, reason, expected_stage}`. Returns 409 for a move the lifecycle does not allow, a refused approval, or a version that moved meanwhile |
+| POST | `/models/{model_id}/rollback` | 200 | `{stage, reason}`: re-promote the previous holder of `staging` or `production_ready`. Returns 409 when there is none or it is no longer approved |
+| GET | `/models/{model_id}/history` | 200 | Every stage event, newest first |
+| GET | `/models/{model_id}/compare?versions=1,2` | 200 | Compare 2 to 8 versions. Returns 422 for fewer, more or repeated versions, and 404 for a missing version |
 
 Invalid bodies return 422. The existing request guards still apply to writes: an unlisted `Origin` returns 403, and a body over 1,500,000 bytes returns 413. Every response under `/api/v1/research` carries `Cache-Control: no-store`.
 
@@ -1100,6 +1206,7 @@ The Quanta Research Platform PRD is a separate document from [PRD.md](../PRD.md)
 | Walk-forward validation | `validation.folds` and `validation.walk_forward`, rolling or anchored, with a stitched out-of-sample account |
 | Nested walk-forward with embargo and purging (M6) | `domain/research/nested.py`; opt-in `validation.nested` |
 | Hyperparameter studies and experiment comparison (M7) | `domain/research/hpo/` (space, optimizers, study); `services/studies.py`; `services/comparison.py`; `ResearchTrial`; `frontend/src/features/research/pages/Compare.tsx` and `components/experiment/OptimizationSection.tsx` |
+| Model registry (M8) | `services/model_registry.py`; `api/routes/model_registry.py`; `Model`, `ModelVersion`, `ModelStageEvent`; `frontend/src/features/research/pages/ModelRegistry.tsx`, `ModelDetail.tsx` and `ModelCompare.tsx` |
 | Benchmark comparison | Benchmark rows in `domain/research/pipeline.py`; comparison metrics in `metrics.HEADLINE` (cited in code as PRD 8.5); the `benchmark` red-team check |
 | Parameter sweeps | Grid and limits in `domain/research/spec.py`; `robustness.surface` and `robustness.stability` |
 | Transaction-cost stress | `robustness.cost_stress` |

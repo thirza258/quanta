@@ -1,6 +1,7 @@
 import {
   Award,
   BookOpen,
+  Boxes,
   ChartNoAxesCombined,
   CircleHelp,
   Database,
@@ -65,7 +66,12 @@ export const nav: NavItem[] = [
     group: "learning",
     owns: ["/learn", "/exams"],
   },
-  { path: "/course-map", label: "Course map", icon: Network, group: "learning" },
+  {
+    path: "/course-map",
+    label: "Course map",
+    icon: Network,
+    group: "learning",
+  },
   {
     path: "/simulator",
     label: "Trading simulator",
@@ -78,7 +84,18 @@ export const nav: NavItem[] = [
     icon: Microscope,
     group: "research",
   },
-  { path: "/lab", label: "Strategy lab", icon: FlaskConical, group: "research" },
+  {
+    path: "/models",
+    label: "Model registry",
+    icon: Boxes,
+    group: "research",
+  },
+  {
+    path: "/lab",
+    label: "Strategy lab",
+    icon: FlaskConical,
+    group: "research",
+  },
   {
     path: "/experiments",
     label: "Saved experiments",
@@ -183,6 +200,8 @@ function subPageFor(pathname: string, item: NavItem): string | null {
   if (pathname === "/research/new") return "New experiment";
   if (pathname === "/research/compare") return "Compare";
   if (pathname.startsWith("/research/")) return "Experiment";
+  if (/^\/models\/[^/]+\/compare$/.test(pathname)) return "Compare versions";
+  if (pathname.startsWith("/models/")) return "Model";
   if (pathname.startsWith("/certifications/")) return "Certificate";
   if (pathname !== item.path && pathname.startsWith(`${item.path}/`)) {
     const tail = pathname.slice(item.path.length + 1).split("/")[0];
