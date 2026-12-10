@@ -250,6 +250,15 @@ TEST_URL=http://127.0.0.1:8080 npm run test:e2e
 
 Browser tests use installed Google Chrome locally; in CI install Playwright Chromium (`npx playwright install --with-deps chromium`) and set `CI=true`.
 
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request. It runs four jobs:
+
+- the engine tests, `ruff check backend/quanta` and the backend suite on SQLite;
+- the backend suite on Postgres 17, through `QUANTA_TEST_DATABASE_URL`, plus the Postgres migration tests;
+- the frontend type check, unit tests and production build;
+- a dependency audit: `pip-audit --strict` on `backend/requirements.lock`, and `npm audit --omit=dev --audit-level=high`.
+
+The browser tests are not in CI yet. The desktop client has its own workflow.
+
 See [verification results](docs/VERIFICATION.md) for the checks performed during implementation. The tests cover financial edge cases, every lesson template, restricted-code rejection, access control, version conflicts, historical storage, account persistence, and browser flows.
 
 ## Development map

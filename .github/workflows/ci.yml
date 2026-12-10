@@ -1,0 +1,116 @@
+name: CI
+
+# Runs the engine, backend and frontend tests on every push to main and every
+# pull request, and audits the dependency locks for known vulnerabilities.
+# The desktop client has its own workflow (desktop-ci.yml).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Engine and backend (SQLite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install the locked dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.lock -r requirements-dev.txt
+      - name: Build and test the C++ engine
+        run: |
+          make -C backend/engine
+          make -C backend/engine test
+      - name: Lint the backend package
+        run: ruff check backend/quanta
+      - name: Backend tests
+        run: python -m pytest backend/tests -q -o faulthandler_timeout=300
+
+  backend-postgres:
+    name: Backend (Postgres 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: quanta
+          POSTGRES_PASSWORD: quanta-ci
+          POSTGRES_DB: quanta_suite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quanta"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The suite fills this database; the migration tests create and drop their own.
+      QUANTA_TEST_DATABASE_URL: postgresql+psycopg://quanta:quanta-ci@127.0.0.1:5432/quanta_suite
+      QUANTA_TEST_POSTGRES_URL: postgresql+psycopg://quanta:quanta-ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install the locked dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.lock
+      - name: Build the C++ engine
+        run: make -C backend/engine
+      - name: Backend tests on Postgres
+        run: python -m pytest backend/tests -q -o faulthandler_timeout=300
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install the locked dependencies
+        run: npm ci
+      - name: Type check
+        run: npx tsc -b
+        working-directory: frontend
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Audit the Python lock
+        run: |
+          python -m pip install pip-audit
+          pip-audit --strict -r backend/requirements.lock
+      - name: Audit the npm lock (runtime dependencies, high and critical)
+        run: npm audit --omit=dev --audit-level=high

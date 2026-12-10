@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime
 
 
 def _escape_pdf_text(text: str) -> str:
@@ -66,7 +65,7 @@ def generate_certificate_pdf(record: dict) -> bytes:
         "BT",
         "/F2 24 Tf",
         "0.10 0.20 0.35 rg",
-        f"120 405 Td",
+        "120 405 Td",
         f"({recipient_name}) Tj",
         "ET",
         "BT",
