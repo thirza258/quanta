@@ -24,6 +24,7 @@ Milestones M11 and M12 of [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANAL
 | `backend/quanta/db/migrations/versions/0005_add_risk_lab_tables.py` | The three new tables |
 | `backend/tests/test_risk_lab.py` | The M11 tests |
 | `backend/tests/test_risk_lab_m12.py` | The M12 tests |
+| `backend/tests/test_risk_lab_m14.py` | Reference values for the performance measures, reports as artifacts and their run link, the simulated liquidity book, and the Monte Carlo correlation setting |
 
 The domain package is pure: no database and no HTTP. It is not part of the research engine fingerprint (`provenance.ENGINE_SOURCES`), so adding it changed no stored run's rerun verdict.
 
@@ -132,6 +133,23 @@ Portfolios are written once and never updated. `sha256` is the digest of the val
 | `drawdown.recovery_periods` | Periods from the trough until wealth first regains the peak; null when it never does |
 | `drawdown.duration_periods` | Periods from that peak to the recovery; null when it never recovers |
 
+**Conventions.** Each summary also returns `periods_per_year`, `risk_free`, `risk_free_per_period` and `downside_target`.
+
+- **Annualisation.** There are 252 periods a year. Expected return is mean × 252. Volatility and downside deviation scale by √252. CAGR over n periods is (final wealth)^(252/n) − 1.
+- **Risk-free rate.** 3 % a year, compounded to a rate per period: r_f = 1.03^(1/252) − 1 ≈ 0.0117 %. Sharpe and Sortino subtract it from the arithmetic mean. Calmar is CAGR / maximum drawdown, with no risk-free rate.
+- **Downside deviation.** The target is r_f, not 0. It is the root mean square of min(r − r_f, 0) over **all** n periods, not only those below the target. A return of exactly 0 is below the target, so it counts.
+- **Drawdown sign.** A drawdown is a positive depth below the running peak: 0.2 means 20 % below it. `summarize` reports the same figure negated. The wealth curve starts at 1 before the first return. The peak of the deepest drawdown is the last period at that level before the trough.
+- **Recovery.** Wealth within 10⁻¹² (relative) of the peak counts as having regained it. Before this tolerance, a series that returns exactly to its peak could fall a rounding error short in floating point and be reported as never recovered. For example, 1.01 × 0.71 × 1.4084507042253521 regains 1.01 exactly in rational arithmetic, but not in floating point.
+- **Undefined ratios are null.** Sharpe is null with no dispersion, Sortino with no return below r_f, and Calmar with no drawdown.
+
+**Reference values** (`test_risk_lab_m14.py`). The expected figures are literals, computed outside the code with 50-digit decimal arithmetic. A second, plain-Python formula in the test checks them again.
+
+| Series | Total return | CAGR | Sharpe | Sortino | Calmar | Max drawdown, recovery |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.1, −0.2, 0.05, 0.2, −0.1 | −0.00208 | −0.0996225 | 0.982439 | 1.567726 | −0.498113 | 0.2, regained after 2 periods |
+| 0.25, −0.2, 0.25, then 60 zeros (a quarter) | 0.25 | 1.25⁴ − 1 = 1.44140625 | 1.435459 | 2.924353 | 7.20703125 | 0.2, regained after 1 period |
+| 0.001 × 10 | 1.001¹⁰ − 1 | 1.001²⁵² − 1 | null | null | null | 0 |
+
 ### VaR and ES
 
 All four analytic methods use the sample mean μ and standard deviation σ (ddof = 1) of one period's portfolio return. Cornish–Fisher also uses the skewness and excess kurtosis K, computed as moment estimators. Its S is the skewness of the **loss**, S = −S_r, where S_r is the skewness of returns. z = Φ⁻¹(α).
@@ -185,7 +203,10 @@ The components sum exactly to the parametric VaR, and likewise for ES with φ(z)
 
 **Settings.**
 
-- `correlation` replaces every pairwise correlation by one value ρ and keeps the sample volatilities. It applies to the normal and t models only, and needs ρ ≥ −1/(n − 1).
+- `correlation`: **null uses the sample correlation** of the history, through its sample covariance. The bootstrap models resample whole rows, so they keep it too. A number ρ is a stressed override: it replaces every pairwise correlation by ρ and keeps the sample volatilities. No shrinkage estimator is offered.
+  - An override applies to the normal and t models only. The configuration refuses it for a bootstrap model (422), even when Monte Carlo is not among the methods.
+  - It needs ρ ≥ −1/(n − 1) for n positions. A report refuses an impossible ρ (422) whether or not it simulates.
+  - The report's methodology states it: `methodology.monte_carlo.correlation` gives the assumption (`sample` or `override`), ρ and a description, and `methodology.methods.monte_carlo` names it. The results keep `monte_carlo.correlation`.
 - `dof` (ν, default 5) is shared with the parametric Student t.
 
 **Outputs.**
@@ -428,6 +449,18 @@ Worked example (`test_bangia_lvar_on_a_small_portfolio_by_hand`):
 
 With a VaR of 30,000, LVaR = 35,000. A also has ADV 200,000 and volatility 2 %, so at ρ = 0.1 it needs 10,000 / 20,000 = 0.5 days, and its impact is 0.02 × √0.05 × 1,000,000 ≈ 4,472.
 
+### From a stored market simulation
+
+`config.liquidity.simulation = {simulation_id, positions, snapshot?}` takes the spreads and depth of the named positions from a stored M10 market simulation of the owner. Another owner's simulation, or an unknown id, returns 404.
+
+- **Which snapshots.** Only continuous-trading snapshots with a bid and an ask are usable. Call-phase snapshots hold the auction's orders, which may cross.
+- **Spreads.** μ_s and σ_s are the mean and the sample standard deviation (ddof = 1) of (ask − bid) / mid over every usable snapshot. σ_s is 0 for one snapshot.
+- **Depth.** The book is the named `snapshot` (an index into the stored snapshots), else the last usable one. A named snapshot that is out of range, or not usable, returns 422. Only visible quantity is stored, so only visible quantity is walked.
+- **Valuation.** The simulated price level is not the position's, so the walk is valued relative to the simulated mid: cost = (Σ_j x_j |mid − p_j|) / (q × mid) × |MV_i|. Its `book.valuation` is `relative_to_simulated_mid`. A book pasted by the owner keeps `position_currency` (cost × `fx_rate`).
+- **ADV and volatility are not taken from the simulation.** One simulated session is not a day's volume. They come from the fixture's or the owner's inputs for that position. A mapped position with neither returns 422, naming the missing ADV.
+- **Recorded and labelled.** `inputs.simulation` records the simulation's id, seed, result and stored digests, configuration digest, model and book-rule versions, and the snapshot (index, `time_ms`, phase, and whether it was named or the last usable one). It also records the price scale, the positions, the spread figures and the number of snapshots they used, with `simulated: true` and the simulator's label. The section's `label` says which positions' depth and spreads are simulated, and each such position has `input_source: "market_simulation"`. The report's provenance and its artifact repeat the record. The stored simulation is content-addressed and verified on read, so the same simulation and snapshot always give the same section.
+- **The fixture path is unchanged.** A configuration without `simulation` is stored without the key, so its digest is the same as before (`test_the_fixture_path_is_unchanged`).
+
 **Coverage.** A position without inputs is listed under `coverage.not_assessed`, with the reason. Its cost is unknown, not zero: the totals cover only the assessed share of gross exposure, the report warns, and the liquidation-period VaR is unavailable.
 
 ### Liquidity deterioration
@@ -526,7 +559,11 @@ Other limits: no term structure or option pricing, no settlement risk, no two-wa
 
 ## Reports
 
-`POST /reports` takes `{portfolio_id, scenario_id?, config}`.
+`POST /reports` takes `{portfolio_id, scenario_id?, run_id?, config}`.
+
+- **`run_id`** links the report to a completed research run of the same owner: 404 for another owner's, 409 for a run that is not completed.
+- **The link is metadata.** It sits beside `config`, not in it, so it changes neither the configuration digest nor any figure.
+- **Lineage.** The run appears in the report's `run` and `provenance.run`, with its id, number, experiment id and title, and status. The report then belongs to the run's lineage: `GET /reports?run_id=` lists the reports linked to a run, and `artifacts.linked_to_run` returns the run's own artifacts plus those whose provenance names it.
 
 | `config` field | Default | Meaning |
 | --- | --- | --- |
@@ -557,7 +594,18 @@ Unknown fields get 422. **An absent M12 section is left out of the stored config
   - the configuration digest and the seed;
   - the engine version (`quanta-risk/m12.1`; M11 reports say `quanta-risk/m11.1`);
   - the code revision and its source;
-  - the Python, NumPy and SciPy versions.
+  - the Python, NumPy and SciPy versions;
+  - the linked research run (`run`), and the simulated book (`simulation`), each null when there is none.
+- **An artifact (M1).** Every report stored from now on is registered in the same commit as an `artifact` row:
+  - kind and producer kind `risk_report`, `producer_id` the report id;
+  - `storage_ref` `riskreport:<id>`, because the report is kept inline on its row;
+  - `sha256` and `size` over the canonical JSON of `{config, results, methodology}`. That is what the report computed, so a reproduced report has the same digest whatever run it is linked to;
+  - `provenance` holding `report_id`, `run_id`, `experiment_id` and `run_number` (null when not linked), the portfolio (id, name, digest, synthetic) and scenario (id, name, kind, digest), and `config_sha256`;
+  - `seeds`: the report's, the Monte Carlo seed and the interval generator's `[seed, 1]` when used, `factors.seed`, the counterparty seed and the simulation's seed;
+  - a methodology summary: engine, methods, Monte Carlo model, paths, correlation and ρ, sections, liquidity input source, and the methodology's digest;
+  - the simulated book's record, and the code revision with its source.
+
+  The full report returns `artifact` (id, kind, digest, size, media type, storage reference). Deleting a report deletes its artifact. Reports stored before this change have none, and none is registered for them.
 
 **Results.**
 
@@ -645,8 +693,9 @@ All paths start with `/api/v1/risk`. Ownership is the research registry's: the s
 | GET | `/scenario-templates` | 200 | Hypothetical templates, including the Severe Liquidity Shock |
 | POST | `/scenarios` | 201 | A hypothetical scenario; a historical one gets 422 |
 | GET | `/scenarios`, `/scenarios/{id}` | 200 | Scenarios with units and what is not modelled |
-| POST | `/reports` | 201 | Compute and store a report, synchronously |
-| GET | `/reports?portfolio_id=` | 200 | Summaries with headline figures |
+| POST | `/reports` | 201 | Compute and store a report, synchronously, and register it as an artifact; optional `run_id` |
+| GET | `/reports?portfolio_id=&run_id=` | 200 | Summaries with headline figures, of one portfolio or linked to one research run (404 for another owner's run) |
+| GET | `/runs` | 200 | The owner's completed research runs, newest first (at most 200), which a report can be linked to |
 | GET | `/reports/compare?ids=…` | 200 | Two to five reports side by side |
 | GET | `/reports/{id}` | 200 | The full report |
 | DELETE | `/portfolios/{id}` | 204 | Delete a portfolio; 409 while a report reads it |
@@ -670,6 +719,19 @@ M13 added the dashboards of PRD §7.3 at `/risk` (sidebar: Research platform ›
 | Counterparty | Marked "Simplified educational model": EE, effective EE and PFE profiles per counterparty, CVA and the wrong-way scenario, concentration, netting sets |
 | Reports | The portfolio's reports with headline figures; compare two to five (differing figures in bold); export the stored report as JSON, or as a self-contained printable HTML page with the label, figures, methodology and provenance |
 
+**New report.** The composer can:
+
+- link a completed research run (`GET /runs`), marking the portfolio's own run when it has one;
+- set the Monte Carlo correlation: sample, or a stressed override ρ, offered for the normal and t models only and checked against −1/(n − 1);
+- take the liquidity section's depth and spreads from a stored market simulation (`GET /api/v1/simulator/markets`), naming the snapshot (blank for the last usable one) and the positions it describes.
+
+**Where these show.**
+
+- The Monte Carlo tab shows the correlation as a KPI.
+- The Liquidity tab says which positions use a simulated book, from which simulation and snapshot, and marks them in the positions table.
+- The Reports tab shows each report's research run, and the selected report's run and artifact.
+- The printable HTML names the run, the artifact, the correlation and the simulated book.
+
 VaR and ES keep the server's sign: a positive figure is a loss and a negative one is shown with "(gain)". Percentages and amounts are formatted in the browser only; nothing is rounded before display. The shaping code (VaR display, histogram bins and the tail, scenario and report bodies, comparison keys, the HTML export) is in `features/risk/model/` with unit tests in `risk.test.ts`; the client is tested in `api/client.test.ts`.
 
 ## Limits
@@ -680,6 +742,7 @@ VaR and ES keep the server's sign: a positive figure is a loss and a negative on
 - **Linear instruments.** There are no options; repricing is first order, plus convexity for rates. Spreads have no convexity term. Local factor terms add without cross terms.
 - **Constant weights.** No intra-horizon trading, no costs, no financing; cash earns nothing.
 - **Estimation error.** Parameters are full-sample estimates with no decay weighting. Only the Monte Carlo VaR and ES have intervals.
-- **Research runs are linked, not converted.** A run stores no positions and only a downsampled curve, so positions are not derived from runs until runs store them.
+- **Research runs are linked, not converted.** A run stores no positions and only a downsampled curve, so positions are not derived from runs until runs store them. A report's run link records lineage only.
+- **A simulated book is one instrument's market.** A stored simulation describes one simulated instrument. Mapping it to a position takes that market's depth (in units) and relative spreads, not its prices, and not its volume.
 - **Synchronous reports.** They are bounded by the limits above, not by the job queue, and cannot be cancelled.
 - **The pages show stored results and delete nothing.** The dashboard reads a stored report and recomputes no figure in the browser. The DELETE routes above have no button yet.

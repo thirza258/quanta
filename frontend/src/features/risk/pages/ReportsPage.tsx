@@ -6,6 +6,7 @@ import { useRiskLab } from "@/features/risk/context";
 import { reportHtml } from "@/features/risk/model/export";
 import { instant, pct, shortId } from "@/features/risk/model/format";
 import { describeKey, formatKeyValue } from "@/features/risk/model/keys";
+import { artifactText, runText } from "@/features/risk/model/links";
 import type { ReportSummary } from "@/features/risk/model/types";
 import { download } from "@/shared/lib/download";
 import { useState } from "react";
@@ -68,6 +69,7 @@ export default function ReportsPage() {
                   <th>Compare</th>
                   <th style={{ textAlign: "left" }}>Report</th>
                   <th style={{ textAlign: "left" }}>Scenario</th>
+                  <th style={{ textAlign: "left" }}>Research run</th>
                   <th>Seed</th>
                   <th>Config</th>
                   <th>Hist. VaR 95%</th>
@@ -110,6 +112,14 @@ export default function ReportsPage() {
                       }}
                     >
                       {scenarioName(r.scenario_id)}
+                    </td>
+                    <td
+                      style={{
+                        fontFamily: "var(--font-sans)",
+                        textAlign: "left",
+                      }}
+                    >
+                      {r.run ? runText(r.run) : "none"}
                     </td>
                     <td>{r.seed}</td>
                     <td className="dl-hash" title={r.config_sha256}>
@@ -257,6 +267,14 @@ export default function ReportsPage() {
                 </Button>
               </div>
             </div>
+            <dl className="rl-lineage">
+              <dt>Research run</dt>
+              <dd>{runText(report.run)}</dd>
+              <dt>Artifact</dt>
+              <dd className="dl-hash" title={report.artifact?.sha256}>
+                {artifactText(report.artifact)}
+              </dd>
+            </dl>
             <p className="dl-muted" style={{ marginBottom: 0 }}>
               The JSON is the stored report as the server returned it. The HTML
               is a self-contained page with the label, figures, methodology and

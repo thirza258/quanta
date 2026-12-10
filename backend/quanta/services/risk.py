@@ -11,7 +11,19 @@
   there would block the owner's research runs; it is left for a later milestone.
 
 Every read checks `owner`: another owner's portfolio, scenario or report is a 404, and
-so is a run or dataset of another owner named in a request.
+so is a run, dataset or market simulation of another owner named in a request.
+
+**Reports as artifacts.** Each stored report is registered as an M1 artifact (kind and
+producer kind `risk_report`, in the same commit) whose provenance names its portfolio,
+scenario, seeds, methodology, code revision and, when the request names one, the
+completed research run it belongs to (`run_id`). The run link is metadata: it changes
+neither the configuration digest nor the results. A linked report is part of the run's
+lineage (`artifacts.linked_to_run`) and is listed by `GET /reports?run_id=`. Deleting a
+report deletes its artifact. Reports stored before this have no artifact.
+
+**A simulated book.** A liquidity section may name a stored market simulation
+(`config.liquidity.simulation`); its snapshots are read here, through the market
+simulator's owner-checked service, and passed to the pure report function.
 
 **Deletion (M13).** A report is deleted on its own. A portfolio or scenario that a
 stored report reads is refused (409, naming the reports): a report pins its inputs by
@@ -31,10 +43,20 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from quanta.db.models import DatasetVersion, Portfolio, ResearchRun, RiskReport, Scenario, Security
+from quanta.db.models import (
+    Artifact,
+    DatasetVersion,
+    Portfolio,
+    ResearchExperiment,
+    ResearchRun,
+    RiskReport,
+    Scenario,
+    Security,
+)
+from quanta.domain.marketsim.config import MAX_SNAPSHOTS
 from quanta.domain.research import provenance
-from quanta.domain.risk import fixtures, portfolio, report, scenarios
-from quanta.services import artifacts, datasets
+from quanta.domain.risk import fixtures, liquidity, portfolio, report, scenarios
+from quanta.services import artifacts, datasets, market_sim
 
 MAX_PORTFOLIOS = 100
 MAX_SCENARIOS = 200
@@ -53,6 +75,11 @@ PORTFOLIO_NOTE = (
     "performance."
 )
 SCENARIO_NOTE = "Hypothetical scenario: not a forecast and not historical."
+MAX_LINKABLE_RUNS = 200
+RUNS_NOTE = (
+    "Completed research runs a risk report can be linked to. The link records which run "
+    "the report belongs to; the run's positions are not read."
+)
 
 
 class SnapshotPortfolioCreate(BaseModel):
@@ -73,6 +100,9 @@ class ReportCreate(BaseModel):
 
     portfolio_id: str = Field(min_length=1, max_length=80)
     scenario_id: str | None = Field(None, min_length=1, max_length=80)
+    # A completed research run of the owner the report belongs to (its lineage), kept
+    # out of `config`: it changes nothing the report computes.
+    run_id: str | None = Field(None, min_length=1, max_length=80)
     config: report.RiskConfig = Field(default_factory=report.RiskConfig)
 
 
@@ -442,11 +472,30 @@ def templates() -> dict:
 # ---------------------------------------------------------------- reports
 
 
-def _report_view(row: RiskReport, full: bool = True) -> dict:
+def _artifact_ref(row: Artifact | None) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "sha256": row.sha256,
+        "size": row.size,
+        "media_type": row.media_type,
+        "storage_ref": row.storage_ref,
+    }
+
+
+def _report_artifact(db: Session, report_id: str) -> Artifact | None:
+    found = artifacts.produced_by(db, artifacts.RISK_REPORT, report_id)
+    return found[0] if found else None
+
+
+def _report_view(row: RiskReport, full: bool = True, artifact: Artifact | None = None) -> dict:
     body = {
         "id": row.id,
         "portfolio_id": row.portfolio_id,
         "scenario_id": row.scenario_id,
+        "run": row.provenance.get("run"),
         "config_sha256": row.config_sha256,
         "seed": row.seed,
         "created_at": row.created_at,
@@ -461,10 +510,80 @@ def _report_view(row: RiskReport, full: bool = True) -> dict:
             results=row.results,
             methodology=row.methodology,
             provenance=row.provenance,
+            artifact=_artifact_ref(artifact),
         )
     else:
         body["headline"] = headline(row.results)
     return body
+
+
+def _run_record(db: Session, run: ResearchRun) -> dict:
+    experiment = db.get(ResearchExperiment, run.experiment_id)
+    return {
+        "id": run.id,
+        "number": run.number,
+        "experiment_id": run.experiment_id,
+        "experiment_title": experiment.title if experiment is not None else None,
+        "status": run.status,
+    }
+
+
+def _simulated_book(db: Session, owner: str, source: liquidity.SimulatedBook) -> dict:
+    """Spreads and depth from an owned stored simulation (404 for another owner's)."""
+    detail = market_sim.get(db, owner, source.simulation_id)
+    rows = market_sim.snapshots(db, owner, source.simulation_id, 0, MAX_SNAPSHOTS)["rows"]
+    try:
+        picked = liquidity.simulated_inputs(
+            rows, int(detail["config"]["market"]["price_scale"]), source.snapshot
+        )
+    except ValueError as error:
+        raise _invalid(error) from None
+    picked["record"] = {
+        "simulation_id": detail["id"],
+        "label": detail["label"],
+        "seed": detail["seed"],
+        "result_sha256": detail["result_sha256"],
+        "stored_sha256": detail["stored_sha256"],
+        "config_sha256": detail["config_sha256"],
+        "market_model_version": detail["market_model_version"],
+        "book_rules_version": detail["book_rules_version"],
+        "created_at": detail["created_at"],
+    }
+    return picked
+
+
+def _seeds(config: report.RiskConfig, results: dict, simulated: dict | None) -> dict:
+    """Every seed the report's numbers depend on."""
+    mc = results.get("monte_carlo") or {}
+    computed = mc.get("status") == "computed"
+    return {
+        "report": config.seed,
+        "monte_carlo": config.seed if computed else None,
+        "monte_carlo_intervals": [config.seed, 1]
+        if computed and config.monte_carlo.ci_resamples
+        else None,
+        "factors": config.factors.seed if config.factors is not None else None,
+        "counterparty": config.seed if config.counterparty is not None else None,
+        "simulation": simulated["record"]["seed"] if simulated is not None else None,
+    }
+
+
+def _method_summary(config: report.RiskConfig, results: dict, methodology: dict) -> dict:
+    mc = config.monte_carlo
+    liquid = results.get("liquidity") or {}
+    return {
+        "engine": report.ENGINE,
+        "methods": list(config.methods),
+        "monte_carlo": {
+            "model": mc.model,
+            "simulations": mc.simulations,
+            "correlation": "sample" if mc.correlation is None else "override",
+            "rho": mc.correlation,
+        },
+        "sections": [name for name in report.SECTIONS if getattr(config, name) is not None],
+        "liquidity_inputs": (liquid.get("inputs") or {}).get("source"),
+        "sha256": provenance.digest(methodology),
+    }
 
 
 def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
@@ -472,12 +591,20 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
     scenario_row = None
     if payload.scenario_id is not None:
         scenario_row = _owned(db, Scenario, owner, payload.scenario_id, "Scenario")
+    run = _run_record(db, _linked_run(db, owner, payload.run_id)) if payload.run_id else None
     _capacity(db, RiskReport, owner, "reports")
     config = payload.config
+    simulated = None
+    if config.liquidity is not None and config.liquidity.simulation is not None:
+        simulated = _simulated_book(db, owner, config.liquidity.simulation)
     scenario = _scenario_body(scenario_row) if scenario_row is not None else None
     try:
         results = report.assemble(
-            _book(held), scenario, config, {"synthetic": held.synthetic, "label": held.label}
+            _book(held),
+            scenario,
+            config,
+            {"synthetic": held.synthetic, "label": held.label},
+            simulated,
         )
     except ValueError as error:
         raise _invalid(error) from None
@@ -529,18 +656,59 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
                 "scipy": scipy.__version__,
             },
             "execution": "synchronous, in the API process, under the risk lab's limits",
+            "run": run,
+            "simulation": (results.get("liquidity") or {}).get("inputs", {}).get("simulation"),
+        },
+    )
+    artifact = artifacts.risk_report_artifact(
+        report_id=row.id,
+        owner=owner,
+        document={"config": dumped, "results": results, "methodology": methodology},
+        lineage={
+            "run_id": run["id"] if run else None,
+            "experiment_id": run["experiment_id"] if run else None,
+            "run_number": run["number"] if run else None,
+            "portfolio": {
+                "id": held.id,
+                "name": held.name,
+                "sha256": held.sha256,
+                "synthetic": held.synthetic,
+            },
+            "scenario": row.provenance["scenario"],
+            "config_sha256": config_sha256,
+            "seeds": _seeds(config, results, simulated),
+            "methodology": _method_summary(config, results, methodology),
+            "simulation": row.provenance["simulation"],
+            "code_revision": code,
+            "code_revision_source": code_source,
         },
     )
     db.add(row)
+    db.add(artifact)
     db.commit()
     db.refresh(row)
-    return _report_view(row)
+    db.refresh(artifact)
+    return _report_view(row, artifact=artifact)
 
 
-def list_reports(db: Session, owner: str, portfolio_id: str | None = None) -> dict:
+def list_reports(
+    db: Session, owner: str, portfolio_id: str | None = None, run_id: str | None = None
+) -> dict:
+    """The owner's reports, of one portfolio or linked to one research run (another
+    owner's run is a 404)."""
     query = select(RiskReport).where(RiskReport.owner == owner)
     if portfolio_id is not None:
         query = query.where(RiskReport.portfolio_id == portfolio_id)
+    if run_id is not None:
+        found = db.get(ResearchRun, run_id)
+        if found is None or found.owner != owner:
+            raise HTTPException(404, "Research run not found.")
+        linked = [
+            a.producer_id
+            for a in artifacts.linked_to_run(db, owner, run_id)
+            if a.kind == artifacts.RISK_REPORT
+        ]
+        query = query.where(RiskReport.id.in_(linked))
     rows = db.exec(query.order_by(RiskReport.created_at.desc())).all()
     return {
         "reports": [_report_view(r, full=False) for r in rows],
@@ -550,7 +718,35 @@ def list_reports(db: Session, owner: str, portfolio_id: str | None = None) -> di
 
 
 def get_report(db: Session, owner: str, report_id: str) -> dict:
-    return _report_view(_owned(db, RiskReport, owner, report_id, "Risk report"))
+    row = _owned(db, RiskReport, owner, report_id, "Risk report")
+    return _report_view(row, artifact=_report_artifact(db, row.id))
+
+
+def linkable_runs(db: Session, owner: str) -> dict:
+    """The owner's completed research runs, newest first, for a report's run link."""
+    rows = db.exec(
+        select(ResearchRun, ResearchExperiment)
+        .join(ResearchExperiment, ResearchExperiment.id == ResearchRun.experiment_id)
+        .where(ResearchRun.owner == owner, ResearchRun.status == "completed")
+        .order_by(ResearchRun.created_at.desc(), ResearchRun.id)
+        .limit(MAX_LINKABLE_RUNS)
+    ).all()
+    return {
+        "runs": [
+            {
+                "id": run.id,
+                "number": run.number,
+                "kind": run.kind,
+                "experiment_id": experiment.id,
+                "experiment_number": experiment.number,
+                "experiment_title": experiment.title,
+                "finished_at": run.finished_at,
+                "created_at": run.created_at,
+            }
+            for run, experiment in rows
+        ],
+        "note": RUNS_NOTE,
+    }
 
 
 # ---------------------------------------------------------------- deletion (M13)
@@ -573,7 +769,11 @@ def _refuse_if_read(db: Session, owner: str, column, row_id: str, what: str) -> 
 
 
 def delete_report(db: Session, owner: str, report_id: str) -> None:
-    db.delete(_owned(db, RiskReport, owner, report_id, "Risk report"))
+    """Delete a report and its artifact, which leaves the linked run's lineage."""
+    row = _owned(db, RiskReport, owner, report_id, "Risk report")
+    for artifact in artifacts.produced_by(db, artifacts.RISK_REPORT, row.id):
+        db.delete(artifact)
+    db.delete(row)
     db.commit()
 
 

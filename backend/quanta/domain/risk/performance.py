@@ -2,14 +2,27 @@
 
 Total return, CAGR, Sharpe, Sortino, Calmar and maximum drawdown come from
 `analytics.summarize`, the function every research report and the Strategy lab use, so
-the risk lab and the research platform agree on one series. The rest follows the same
-conventions (`research.metrics`): 252 periods a year, a 3 % annual risk-free rate
-compounded to a daily rate, sample standard deviation (ddof = 1), and downside deviation
-as the root mean square of min(r - r_f, 0) over all periods, as `summarize` computes it
-for Sortino.
+the risk lab and the research platform agree on one series. The conventions, the same
+as `research.metrics`:
 
-Drawdowns here are positive depths below the running peak (the risk lab's convention),
-where `summarize` reports them negative.
+- **Annualisation.** 252 periods a year. Expected return is the arithmetic mean x 252;
+  volatility and downside deviation scale by sqrt(252); CAGR is
+  (final wealth)^(252 / n) - 1 over n periods.
+- **Risk-free rate.** 3 % a year compounded to a rate per period,
+  r_f = 1.03^(1/252) - 1, subtracted from the arithmetic mean in Sharpe and Sortino.
+  Calmar uses CAGR, not the arithmetic mean, and no risk-free rate.
+- **Dispersion.** Volatility is the sample standard deviation (ddof = 1). Downside
+  deviation is sqrt(mean(min(r - r_f, 0)^2)): its target is r_f, and it is a root mean
+  square over all n periods, not over the periods below the target.
+- **Drawdown sign.** Drawdowns here are positive depths below the running peak (the
+  risk lab's convention; `summarize` reports them negative). The wealth curve starts at
+  1 before the first return. The peak of the deepest drawdown is the last period at
+  that level before the trough.
+- **Undefined ratios** are None: Sharpe with no dispersion, Sortino with no return below
+  r_f, Calmar with no drawdown.
+
+tests/test_risk_lab_m14.py checks every measure against values computed outside the
+code.
 """
 
 from __future__ import annotations
@@ -21,6 +34,11 @@ import numpy as np
 from quanta.domain.analytics import summarize
 from quanta.domain.research.metrics import PERIODS, RISK_FREE, RISK_FREE_DAILY, finite
 
+# Wealth within this relative distance of the peak has regained it. The product of the
+# returns is computed in floating point, so a series that returns exactly to its peak
+# can land a rounding error below it; without the tolerance its recovery went unreported.
+RECOVERY_TOLERANCE = 1e-12
+
 
 def drawdown(returns) -> dict:
     """Maximum drawdown with its peak, trough and recovery, in periods.
@@ -28,7 +46,8 @@ def drawdown(returns) -> dict:
     The wealth curve starts at 1 before the first return. `recovery_periods` counts
     periods from the trough until wealth first regains the peak; `duration_periods`
     from the peak to that recovery. Both are None when the curve has not recovered by
-    the end of the series."""
+    the end of the series. Wealth within RECOVERY_TOLERANCE (relative) of the peak
+    counts as having regained it."""
     r = np.asarray(returns, dtype=float)
     curve = np.r_[1.0, np.cumprod(1.0 + r)]
     peaks = np.maximum.accumulate(curve)
@@ -47,7 +66,7 @@ def drawdown(returns) -> dict:
             "recovered": True,
         }
     peak = int(np.flatnonzero(curve[: trough + 1] == peaks[trough])[-1])
-    after = np.flatnonzero(curve[trough:] >= peaks[trough])
+    after = np.flatnonzero(curve[trough:] >= peaks[trough] * (1.0 - RECOVERY_TOLERANCE))
     recovered = int(trough + after[0]) if len(after) else None
     return {
         "max_drawdown": deepest,
@@ -86,5 +105,7 @@ def summary(returns) -> dict:
         "max_drawdown": finite(drawdowns["max_drawdown"]),
         "drawdown": drawdowns,
         "risk_free": RISK_FREE,
+        "risk_free_per_period": RISK_FREE_DAILY,
+        "downside_target": "risk_free_per_period",
         "periods_per_year": PERIODS,
     }

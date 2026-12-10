@@ -9,9 +9,13 @@ Two stores live here:
   them is best-effort: a storage error is logged, never turned into a failed run, and
   the version then reports "content not retained".
 - **Artifacts.** One `Artifact` row per output: a completed run's results document,
-  each distinct research note exported from an experiment, and each model version's
-  validation report (M8), with its checksum, size, media type, where its bytes are kept,
-  what produced it, and a lineage summary.
+  each distinct research note exported from an experiment, each model version's
+  validation report (M8) and each stored risk report, with its checksum, size, media
+  type, where its bytes are kept, what produced it, and a lineage summary.
+
+A run's lineage (`linked_to_run`) is what it produced plus the artifacts whose
+provenance names it: notes exported from it, validation reports of model versions
+trained by it, and risk reports linked to it.
 """
 
 from __future__ import annotations
@@ -40,6 +44,10 @@ RUN_RESULTS, RESEARCH_NOTE = "run_results", "research_note"
 RUN, EXPERIMENT = "research_run", "research_experiment"
 # A model version's validation report (M8), kept inline on the version.
 VALIDATION_REPORT, MODEL_VERSION = "validation_report", "model_version"
+# A stored risk report, kept inline on its `riskreport` row; kind and producer kind.
+RISK_REPORT = "risk_report"
+# Kinds whose provenance may name a run (`run_id`) that did not produce them.
+RUN_LINKED_KINDS = (RESEARCH_NOTE, VALIDATION_REPORT, RISK_REPORT)
 
 
 class ContentNotRetained(LookupError):
@@ -207,6 +215,44 @@ def validation_report_artifact(
         producer_id=version_id,
         provenance={"model_id": model_id, "version": number, **lineage},
     )
+
+
+def risk_report_artifact(*, report_id: str, owner: str, document: dict, lineage: dict) -> Artifact:
+    """The artifact for a stored risk report.
+
+    The report is stored inline on its row; `document` is what it computed
+    (configuration, results and methodology), whose canonical JSON gives the digest and
+    the size. `lineage` names its portfolio, scenario, seeds, methodology, code revision
+    and any research run it is linked to (`run_id`)."""
+    return Artifact(
+        id=str(uuid.uuid4()),
+        owner=owner,
+        kind=RISK_REPORT,
+        sha256=provenance.digest(document),
+        size=len(provenance.canonical(document)),
+        media_type="application/json",
+        storage_ref=f"riskreport:{report_id}",
+        producer_kind=RISK_REPORT,
+        producer_id=report_id,
+        provenance={"report_id": report_id, **lineage},
+    )
+
+
+def linked_to_run(db: Session, owner: str, run_id: str) -> list[Artifact]:
+    """A run's lineage: the owner's artifacts it produced, then those whose provenance
+    names it, oldest first.
+
+    The run link is read from each candidate's provenance in Python, not with a JSON
+    path in SQL, so it behaves the same on SQLite and Postgres; the candidates are the
+    owner's artifacts of the few kinds that carry one."""
+    produced = [a for a in produced_by(db, RUN, run_id) if a.owner == owner]
+    candidates = db.exec(
+        select(Artifact)
+        .where(Artifact.owner == owner, Artifact.kind.in_(RUN_LINKED_KINDS))
+        .order_by(Artifact.created_at)
+    ).all()
+    named = [a for a in candidates if (a.provenance or {}).get("run_id") == run_id]
+    return produced + named
 
 
 def produced_by(db: Session, producer_kind: str, producer_id: str) -> list[Artifact]:

@@ -21,6 +21,15 @@ are trading days; amounts in the portfolio's base currency.
   from the asks, sum_j x_j |mid - p_j|. It replaces the spread and impact model for
   that position. Depth that runs out falls back to the parametric model, with a
   warning; nothing beyond the last level is extrapolated.
+- **A stored market simulation (M10).** `config.simulation` names an owned simulation and
+  the positions it describes. The service reads its L2 snapshots; `simulated_inputs`
+  takes the spread inputs (mean and sample deviation of (ask - bid) / mid over every
+  continuous-trading snapshot with both sides) and the depth of one such snapshot (the
+  last, unless one is named). ADV and volatility stay the fixture's or the owner's: one
+  simulated session is not a day's volume. The simulated price level is not the
+  position's, so its walk is valued relative to the simulated mid: the cost is the
+  walk's fraction of the notional at the mid, times |MV_i|. Every input used is recorded
+  and labelled simulated.
 - **Liquidation-period VaR.** Each position is sold in equal daily slices at the
   participation cap: on day t it still holds max(0, 1 - (t - 1) / D_i) of its value.
   Over the schedule the P&L is normal with mean sum_t x_t' mu and variance
@@ -62,6 +71,8 @@ IMPACT_CITATION = (
     "Critical Nature of Liquidity in Financial Markets', Physical Review X 1, 021006."
 )
 MAX_LEVELS = 500
+SIMULATION_SOURCE = "market_simulation"
+RELATIVE = "relative_to_simulated_mid"
 MAX_LIQUIDATION_DAYS = 2520
 BUY, SELL = 1, 2  # M9 order-book sides (docs/ORDER_BOOK.md)
 
@@ -107,8 +118,31 @@ class PositionLiquidity(BaseModel):
     book: BookSnapshot | None = None
 
 
+class SimulatedBook(BaseModel):
+    """Depth and spreads for `positions` from a stored market simulation's snapshots.
+
+    `snapshot` is an index into the simulation's stored L2 snapshots; None takes the
+    last continuous-trading snapshot with both sides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    simulation_id: str = Field(min_length=1, max_length=80)
+    snapshot: int | None = Field(None, ge=0, le=1_000_000)
+    positions: list[str] = Field(min_length=1, max_length=portfolio.MAX_POSITIONS)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len(set(self.positions)) != len(self.positions):
+            raise ValueError("Positions fed by the simulation must be distinct.")
+        return self
+
+
 class LiquidityConfig(BaseModel):
-    """Inputs by position id (or the synthetic fixture's) and the model's parameters."""
+    """Inputs by position id (or the synthetic fixture's) and the model's parameters.
+
+    `simulation`, optional, replaces the spreads and depth of the positions it names with
+    a stored market simulation's; those positions keep their ADV and volatility from the
+    fixture or the owner's inputs."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -120,6 +154,7 @@ class LiquidityConfig(BaseModel):
     spread_multiple: float = Field(3.0, ge=0, le=10, allow_inf_nan=False)
     impact_coefficient: float = Field(1.0, ge=0, le=10, allow_inf_nan=False)
     use_book: bool = True
+    simulation: SimulatedBook | None = None
 
     @model_validator(mode="after")
     def one_source(self):
@@ -199,6 +234,64 @@ def walk_book(snapshot, quantity: float) -> dict:
     }
 
 
+def _usable(row: dict) -> bool:
+    """A book one can trade against: continuous trading, a bid and an ask. Call-phase
+    snapshots hold the auction's orders, which may cross."""
+    return row.get("phase") == "continuous" and bool(row.get("bids")) and bool(row.get("asks"))
+
+
+def simulated_inputs(rows: list[dict], price_scale: int, snapshot: int | None = None) -> dict:
+    """Spreads and depth from a market simulation's stored L2 snapshots.
+
+    `rows` are the snapshots as stored (`time_ms`, `phase`, `bids`, `asks`, ...; each
+    side `[price, visible quantity]` best first). The spread inputs are the mean and the
+    sample standard deviation (ddof = 1; 0 for one snapshot) of (ask - bid) / mid over
+    every usable snapshot; the depth is the named snapshot's, else the last usable one's.
+    Raises ValueError when there is no usable snapshot or the named one is not usable."""
+    usable = [i for i, row in enumerate(rows) if _usable(row)]
+    if not usable:
+        raise ValueError("The simulation has no continuous-trading snapshot with a bid and an ask.")
+    if snapshot is None:
+        index, selected = usable[-1], "last usable"
+    else:
+        if snapshot >= len(rows):
+            raise ValueError(
+                f"The simulation stored {len(rows)} snapshots; snapshot {snapshot} does not exist."
+            )
+        if not _usable(rows[snapshot]):
+            raise ValueError(
+                f"Snapshot {snapshot} was taken in the {rows[snapshot]['phase']} phase or "
+                "has an empty side: choose a continuous-trading snapshot with a bid and an "
+                "ask."
+            )
+        index, selected = snapshot, "named"
+    spreads = []
+    for i in usable:
+        bid, ask = rows[i]["bids"][0][0], rows[i]["asks"][0][0]
+        spreads.append((ask - bid) / ((ask + bid) / 2))
+    row = rows[index]
+    book = BookSnapshot.model_validate(
+        {
+            "price_scale": price_scale,
+            "bids": [{"price": int(p), "quantity": float(q)} for p, q in row["bids"] if q > 0],
+            "asks": [{"price": int(p), "quantity": float(q)} for p, q in row["asks"] if q > 0],
+        }
+    )
+    return {
+        "spread": float(np.mean(spreads)),
+        "spread_std": float(np.std(spreads, ddof=1)) if len(spreads) > 1 else 0.0,
+        "spread_snapshots": len(spreads),
+        "snapshot": {
+            "index": index,
+            "time_ms": row["time_ms"],
+            "phase": row["phase"],
+            "selected": selected,
+        },
+        "book": book.model_dump(),
+        "mid": (book.bids[0].price + book.asks[0].price) / 2 / price_scale,
+    }
+
+
 def schedule(days: np.ndarray) -> np.ndarray:
     """T x n fractions still held on each day: max(0, 1 - (t - 1) / D_i), t = 1..ceil(max D)."""
     horizon = max(1, math.ceil(float(np.max(days)) - 1e-12)) if len(days) else 1
@@ -251,12 +344,49 @@ def _inputs(config: LiquidityConfig) -> tuple[dict, str, str]:
     return dict(config.positions), "owner", OWNER_LABEL
 
 
+def _with_simulation(
+    book: dict, inputs: dict, source: str, config: LiquidityConfig, simulated: dict | None
+) -> tuple[dict, dict]:
+    """The inputs with the simulated positions' spreads and depth, and each position's
+    source."""
+    sources = {p["id"]: source for p in book["positions"] if p["id"] in inputs}
+    if config.simulation is None:
+        return inputs, sources
+    if simulated is None:
+        raise ValueError("The simulation named in the liquidity configuration was not read.")
+    held = {p["id"] for p in book["positions"]}
+    unknown = sorted(set(config.simulation.positions) - held)
+    if unknown:
+        raise ValueError(
+            f"The simulation is mapped to positions not in the portfolio: {', '.join(unknown)}."
+        )
+    merged = dict(inputs)
+    for position_id in config.simulation.positions:
+        base = inputs.get(position_id)
+        if base is None:
+            raise ValueError(
+                f"{position_id} takes its depth and spreads from the simulation but has no "
+                "ADV: a simulated session is not a day's volume, so give its adv (and "
+                "optionally volatility) in liquidity.positions, or use the fixture's inputs."
+            )
+        merged[position_id] = PositionLiquidity(
+            adv=base.adv,
+            spread=simulated["spread"],
+            spread_std=simulated["spread_std"],
+            volatility=base.volatility,
+            book=BookSnapshot.model_validate(simulated["book"]),
+        )
+        sources[position_id] = SIMULATION_SOURCE
+    return merged, sources
+
+
 def _assess(
     book: dict,
     history,
     inputs: dict,
     config: LiquidityConfig,
     *,
+    sources: dict | None = None,
     participation: float,
     spread_multiplier: float = 1.0,
     adv_multiplier: float = 1.0,
@@ -288,6 +418,7 @@ def _assess(
             "impact_fraction": None,
             "impact_cost": None,
             "book": None,
+            "input_source": (sources or {}).get(p["id"]),
             "cost_model": "parametric",
             "liquidatable": None,
             "not_assessed": [],
@@ -324,7 +455,18 @@ def _assess(
                 row["impact_cost"] = abs(value) * row["impact_fraction"]
             if use_book and given.book is not None and q != 0:
                 walked = walk_book(given.book, q)
-                walked["cost_base"] = walked["cost"] * p["fx_rate"]
+                if row["input_source"] == SIMULATION_SOURCE:
+                    # The simulated price level is not the position's: value the walk
+                    # as a fraction of the notional at the simulated mid.
+                    walked["valuation"] = RELATIVE
+                    walked["cost_base"] = (
+                        walked["cost_fraction"] * abs(value)
+                        if walked["cost_fraction"] is not None
+                        else 0.0
+                    )
+                else:
+                    walked["valuation"] = "position_currency"
+                    walked["cost_base"] = walked["cost"] * p["fx_rate"]
                 row["book"] = walked
                 if walked["complete"]:
                     row["cost_model"] = "book"
@@ -467,14 +609,35 @@ def analyse(
     horizon: int,
     scenario: dict | None,
     warnings: list,
+    simulated: dict | None = None,
 ) -> dict:
     """The liquidity section of a report. `var_rows` maps each computed VaR method to
-    its rows (confidence, var_amount)."""
+    its rows (confidence, var_amount). `simulated` is what the service read from the
+    simulation that `config.simulation` names: `simulated_inputs` plus its record."""
     inputs, source, label = _inputs(config)
     unknown = sorted(set(inputs) - {p["id"] for p in book["positions"]})
     if unknown and source == "owner":
         raise ValueError(
             f"Liquidity inputs name positions not in the portfolio: {', '.join(unknown)}."
+        )
+    inputs, sources = _with_simulation(book, inputs, source, config, simulated)
+    record = None
+    if config.simulation is not None:
+        record = {
+            **simulated["record"],
+            "snapshot": simulated["snapshot"],
+            "price_scale": simulated["book"]["price_scale"],
+            "positions": list(config.simulation.positions),
+            "spread": simulated["spread"],
+            "spread_std": simulated["spread_std"],
+            "spread_snapshots": simulated["spread_snapshots"],
+            "mid": simulated["mid"],
+            "simulated": True,
+        }
+        label = (
+            f"{label} Depth and spreads of {', '.join(config.simulation.positions)} come "
+            f"from simulated market {simulated['record']['simulation_id']} (simulated, not "
+            "market data); their ADV and volatility do not."
         )
     nav = book["nav"]
     cov = None if history is None else np.atleast_2d(np.cov(history, rowvar=False, ddof=1))
@@ -483,6 +646,7 @@ def analyse(
         history,
         inputs,
         config,
+        sources=sources,
         participation=config.participation,
         use_book=config.use_book,
         warnings=warnings,
@@ -497,6 +661,7 @@ def analyse(
             history,
             inputs,
             config,
+            sources=sources,
             participation=stress["participation"],
             spread_multiplier=stress["spread_multiplier"],
             adv_multiplier=stress["adv_multiplier"],
@@ -565,6 +730,7 @@ def analyse(
             "source": source,
             "label": label,
             "positions": {k: v.model_dump(exclude_none=True) for k, v in sorted(inputs.items())},
+            "simulation": record,
         },
         "parameters": {
             "participation": config.participation,
@@ -588,6 +754,8 @@ ASSUMPTIONS = [
     "impact, no decay and no interaction between positions.",
     "A book snapshot is walked at once against its visible depth, with no "
     "replenishment and no hidden or reserve liquidity.",
+    "A simulated book stands for the position's market: its depth in units, its prices "
+    "relative to its mid; one simulated session is not taken as a day's volume.",
 ]
 LIMITATIONS = [
     "Liquidity inputs are synthetic or owner-supplied, not market data.",
@@ -627,6 +795,22 @@ def methodology(config: LiquidityConfig) -> dict:
             "schedule, not the report's horizon_days."
         ),
         "expected_cost": "sum_i (1/2 |MV_i| mu_s,i + impact_i), or the book walk.",
+        "simulation": None
+        if config.simulation is None
+        else (
+            f"Positions {', '.join(config.simulation.positions)}: mu_s and sigma_s are the "
+            "mean and sample deviation (ddof = 1) of (ask - bid) / mid over every "
+            "continuous-trading snapshot of stored simulation "
+            f"{config.simulation.simulation_id} with both sides; the depth is "
+            + (
+                "the last such snapshot's"
+                if config.simulation.snapshot is None
+                else f"snapshot {config.simulation.snapshot}'s"
+            )
+            + ", walked from its mid and valued as a fraction of the notional at the "
+            "simulated mid, times |MV_i|. ADV and volatility are not taken from the "
+            "simulation."
+        ),
         "adjusted_loss": (
             "Liquidation-period VaR + sum_i (COL_i + impact_i), or the book walk in place "
             "of COL_i + impact_i."

@@ -23,8 +23,13 @@ Models, all estimated from the portfolio's return history (T periods, n assets):
   1995), capped at T. Keeps serial dependence up to b periods; with h = 1 it is the
   ordinary bootstrap.
 
-`correlation` (normal and t only) replaces every pairwise correlation by one value rho,
-keeping the sample volatilities; it needs rho >= -1 / (n - 1).
+**Correlation.** `correlation` null (the default) uses the sample correlation of the
+history, through its sample covariance; the bootstrap models resample whole historical
+rows, so they keep it too. A number rho (normal and t only) is a stressed override that
+replaces every pairwise correlation by rho, keeping the sample volatilities; it needs
+rho >= -1 / (n - 1). The configuration refuses an override for a bootstrap model, and a
+report refuses an impossible rho for its number of assets even when it does not
+simulate. No shrinkage estimator is offered.
 
 **Reproducibility.** One `numpy.random.Generator` (PCG64) seeded with
 `SeedSequence(seed)` draws the paths in a fixed order; the bootstrap intervals use a
@@ -41,11 +46,13 @@ from __future__ import annotations
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from quanta.domain.risk import tail
 
 MODELS = ("normal", "bootstrap", "block_bootstrap", "student_t")
+# The models that draw from a covariance matrix, so a correlation override can apply.
+CORRELATED_MODELS = ("normal", "student_t")
 MAX_SIMULATIONS = 20_000
 MAX_HORIZON = 252
 MAX_CELLS = 20_000_000
@@ -64,6 +71,48 @@ class MonteCarloConfig(BaseModel):
     ci_resamples: int = Field(200, ge=0, le=MAX_RESAMPLES)
     ci_level: float = Field(0.9, ge=0.5, le=0.99, allow_inf_nan=False)
 
+    @model_validator(mode="after")
+    def correlation_needs_a_parametric_model(self):
+        if self.correlation is not None and self.model not in CORRELATED_MODELS:
+            raise ValueError(
+                "A correlation override applies to the normal and Student t models only: "
+                "the bootstrap models resample whole historical rows, which keep the "
+                "sample correlation."
+            )
+        return self
+
+
+def correlation_assumption(config: MonteCarloConfig) -> dict:
+    """Which correlation the simulation uses, for the report's methodology."""
+    if config.correlation is None:
+        return {
+            "assumption": "sample",
+            "rho": None,
+            "description": (
+                "The sample correlation of the return history (in its sample covariance, "
+                "ddof = 1; the bootstrap models resample whole rows, which keep it). No "
+                "shrinkage estimator is offered."
+            ),
+        }
+    return {
+        "assumption": "override",
+        "rho": config.correlation,
+        "description": (
+            f"Stressed override: every pairwise correlation set to rho = "
+            f"{config.correlation:g}, the sample volatilities kept (normal and Student t "
+            "models only). No shrinkage estimator is offered."
+        ),
+    }
+
+
+def check_correlation(rho: float, assets: int) -> None:
+    """Refuse one correlation for every pair that no covariance matrix can have."""
+    if assets > 1 and rho < -1.0 / (assets - 1) - 1e-12:
+        raise ValueError(
+            f"A correlation of {rho} for every pair of {assets} assets is impossible: it "
+            f"needs rho >= {-1.0 / (assets - 1):.4f} (= -1 / (n - 1))."
+        )
+
 
 def default_block_length(periods: int) -> int:
     return max(1, min(periods, round(periods ** (1 / 3))))
@@ -73,11 +122,7 @@ def equicorrelated(covariance, rho: float) -> np.ndarray:
     """Sigma with every pairwise correlation set to rho, volatilities kept."""
     cov = np.asarray(covariance, dtype=float)
     n = cov.shape[0]
-    if n > 1 and rho < -1.0 / (n - 1) - 1e-12:
-        raise ValueError(
-            f"A correlation of {rho} for every pair of {n} assets is impossible: it needs "
-            f"rho >= {-1.0 / (n - 1):.4f} (= -1 / (n - 1))."
-        )
+    check_correlation(rho, n)
     deviations = np.sqrt(np.clip(np.diag(cov), 0.0, None))
     matrix = np.full((n, n), rho)
     np.fill_diagonal(matrix, 1.0)

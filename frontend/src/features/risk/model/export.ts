@@ -11,7 +11,18 @@ import {
   signedPct,
   varDisplay,
 } from "./format";
-import type { RiskReport, RiskRow, ScenarioResult } from "./types";
+import {
+  artifactText,
+  bookSourceText,
+  correlationText,
+  runText,
+} from "./links";
+import type {
+  LiquiditySection,
+  RiskReport,
+  RiskRow,
+  ScenarioResult,
+} from "./types";
 
 export const NATURE_LABEL = "Simulated / hypothetical — not actual performance";
 
@@ -87,7 +98,7 @@ export function reportHtml(report: RiskReport): string {
   );
   if (mc?.status === "computed")
     sections.push(
-      `<h2>Monte Carlo</h2><p>${escapeHtml(mc.model)} model, ${escapeHtml(mc.simulations)} paths, seed ${escapeHtml(mc.seed)}. Loss probability ${pct(mc.loss_probability)}; ruin probability ${pct(mc.ruin_probability)}; mean maximum drawdown ${pct(mc.drawdown?.mean)}.</p>`,
+      `<h2>Monte Carlo</h2><p>${escapeHtml(mc.model)} model, ${escapeHtml(mc.simulations)} paths, seed ${escapeHtml(mc.seed)}; ${escapeHtml(correlationText(mc))}. Loss probability ${pct(mc.loss_probability)}; ruin probability ${pct(mc.ruin_probability)}; mean maximum drawdown ${pct(mc.drawdown?.mean)}.</p>`,
     );
   if (scenario)
     sections.push(
@@ -96,10 +107,15 @@ export function reportHtml(report: RiskReport): string {
   for (const key of ["factors", "liquidity", "counterparty"] as const) {
     const section = results[key] as
       { status?: string; label?: string } | undefined;
-    if (section?.status === "computed")
+    if (section?.status === "computed") {
+      const book =
+        key === "liquidity"
+          ? bookSourceText(section as LiquiditySection)
+          : null;
       sections.push(
-        `<h2>${humanKey(key)}</h2><p class="note">${escapeHtml(section.label)}</p>`,
+        `<h2>${humanKey(key)}</h2><p class="note">${escapeHtml(section.label)}</p>${book ? `<p>${escapeHtml(book)}</p>` : ""}`,
       );
+    }
   }
   if (results.warnings?.length)
     sections.push(
@@ -123,6 +139,7 @@ code{font-size:11px}@media print{body{margin:0}.label{break-inside:avoid}}
 </style></head><body>
 <h1>Risk report · ${escapeHtml(name)}</h1>
 <p class="note">Report ${escapeHtml(report.id)} · ${escapeHtml(instant(report.created_at))} · configuration ${escapeHtml(report.config_sha256)} · seed ${escapeHtml(report.seed)}${provenance.scenario?.name ? ` · scenario ${escapeHtml(provenance.scenario.name)}` : ""}</p>
+<p class="note">Research run: ${escapeHtml(runText(report.run))} · artifact ${escapeHtml(artifactText(report.artifact))}</p>
 <div class="label"><strong>${escapeHtml(NATURE_LABEL)}</strong>${escapeHtml(report.disclaimer)}<br>${escapeHtml(report.label)}</div>
 ${sections.join("\n")}
 </body></html>

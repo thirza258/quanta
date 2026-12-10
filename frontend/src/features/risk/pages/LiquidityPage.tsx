@@ -10,6 +10,7 @@ import {
   num,
   pct,
 } from "@/features/risk/model/format";
+import { bookSourceText } from "@/features/risk/model/links";
 import type {
   Liquidation,
   LiquidityPosition,
@@ -83,6 +84,9 @@ function PositionsTable({
               <td>{amount(row.expected_cost, currency)}</td>
               <td style={{ fontFamily: "var(--font-sans)" }}>
                 {row.cost_model}
+                {row.input_source === "market_simulation" ? (
+                  <span className="rl-sub">simulated book</span>
+                ) : null}
               </td>
               <td style={{ fontFamily: "var(--font-sans)" }}>
                 <Flag row={row} />
@@ -201,6 +205,11 @@ export default function LiquidityPage() {
       <div className="dl-notice" role="note">
         <span>{l.label}</span>
       </div>
+      {bookSourceText(l) ? (
+        <div className="dl-notice" role="note">
+          <span>{bookSourceText(l)}</span>
+        </div>
+      ) : null}
       {l.coverage && !l.coverage.complete ? (
         <div className="dl-notice" role="status">
           <span>

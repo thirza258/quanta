@@ -215,6 +215,8 @@ export type MonteCarlo = {
   simulations?: number;
   horizon?: number;
   seed?: number;
+  /** Null: the sample correlation. A number: every pair overridden to it. */
+  correlation?: number | null;
   risk?: RiskRow[];
   interval?: { method: string; level: number; resamples: number };
   loss_probability?: number;
@@ -389,6 +391,35 @@ export type LiquidityPosition = {
   liquidatable: boolean;
   reason?: string;
   not_assessed: string[];
+  /** "synthetic_fixture", "owner" or "market_simulation". */
+  input_source?: string | null;
+  book?: {
+    valuation?: string;
+    cost_fraction: number | null;
+    complete: boolean;
+  } | null;
+};
+
+/** What a liquidity section read from a stored market simulation. */
+export type SimulatedBookRecord = {
+  simulation_id: string;
+  label?: string;
+  seed: number;
+  result_sha256?: string;
+  market_model_version?: number;
+  positions: string[];
+  snapshot: {
+    index: number;
+    time_ms: number;
+    phase: string;
+    selected: string;
+  };
+  price_scale?: number;
+  spread: number;
+  spread_std?: number;
+  spread_snapshots: number;
+  mid?: number;
+  simulated: boolean;
 };
 
 export type LvarRow = {
@@ -427,6 +458,11 @@ export type LiquiditySection = {
   status: string;
   reason?: string;
   label?: string;
+  inputs?: {
+    source: string;
+    label: string;
+    simulation?: SimulatedBookRecord | null;
+  };
   parameters?: Record<string, unknown>;
   positions?: LiquidityPosition[];
   totals?: LiquidityTotals;
@@ -571,10 +607,60 @@ export type ReportConfig = {
   counterparty?: Record<string, unknown>;
 };
 
+/** The research run a report is linked to (its lineage). */
+export type RunLink = {
+  id: string;
+  number: number;
+  experiment_id: string;
+  experiment_title: string | null;
+  status: string;
+};
+
+/** The M1 artifact a stored report is registered as. */
+export type ArtifactRef = {
+  id: string;
+  kind: string;
+  sha256: string;
+  size: number;
+  media_type: string;
+  storage_ref: string | null;
+};
+
+/** A completed research run a report can be linked to (`GET /risk/runs`). */
+export type LinkableRun = {
+  id: string;
+  number: number;
+  kind: string;
+  experiment_id: string;
+  experiment_number: number;
+  experiment_title: string;
+  finished_at: string | null;
+  created_at: string;
+};
+
+export type RunList = { runs: LinkableRun[]; note?: string };
+
+/** The fields of a stored market simulation the report composer shows. */
+export type SimulationOption = {
+  id: string;
+  created_at: string;
+  seed: number;
+  simulated: boolean;
+  label: string;
+  headline: {
+    trades: number;
+    events?: number;
+    volume?: number;
+    agents?: number;
+  };
+};
+
 export type ReportSummary = Labelled & {
   id: string;
   portfolio_id: string;
   scenario_id: string | null;
+  /** Absent on reports stored before runs could be linked. */
+  run?: RunLink | null;
   config_sha256: string;
   seed: number;
   created_at: string;
@@ -588,6 +674,8 @@ export type RiskReport = Omit<ReportSummary, "headline"> & {
   results: Results;
   methodology: Record<string, unknown>;
   provenance: Record<string, unknown>;
+  /** Null for a report stored before reports were registered as artifacts. */
+  artifact?: ArtifactRef | null;
 };
 
 export type ReportList = { reports: ReportSummary[] };
@@ -603,5 +691,7 @@ export type Comparison = {
 export type ReportCreate = {
   portfolio_id: string;
   scenario_id?: string;
+  /** A completed research run of the owner; metadata, not part of `config`. */
+  run_id?: string;
   config: ReportConfig;
 };

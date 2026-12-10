@@ -9,9 +9,11 @@ import type {
   ReportCreate,
   ReportList,
   RiskReport,
+  RunList,
   Scenario,
   ScenarioCreate,
   ScenarioList,
+  SimulationOption,
   Templates,
 } from "@/features/risk/model/types";
 
@@ -46,8 +48,15 @@ export const riskApi = {
     api<ReportList>(
       `${BASE}/reports${portfolioId ? `?portfolio_id=${id(portfolioId)}` : ""}`,
     ),
+  /** The reports linked to one research run: part of that run's lineage. */
+  reportsOfRun: (runId: string) =>
+    api<ReportList>(`${BASE}/reports?run_id=${id(runId)}`),
   report: (reportId: string) =>
     api<RiskReport>(`${BASE}/reports/${id(reportId)}`),
+  /** The owner's completed research runs, which a report can be linked to. */
+  runs: () => api<RunList>(`${BASE}/runs`),
+  /** The owner's stored market simulations (the market simulator's list). */
+  simulations: () => api<SimulationOption[]>("/simulator/markets"),
   createReport: (body: ReportCreate) =>
     api<RiskReport>(`${BASE}/reports`, {
       method: "POST",

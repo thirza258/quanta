@@ -1,9 +1,16 @@
 import { Button } from "@/design-system";
+import { useLoad } from "@/features/data/hooks/useLoad";
 import { riskApi } from "@/features/risk/api/client";
 import { useRiskLab } from "@/features/risk/context";
 import { METHOD_LABELS } from "@/features/risk/model/format";
 import {
+  runOptionLabel,
+  simulationOptionLabel,
+} from "@/features/risk/model/links";
+import {
+  CORRELATED_MODELS,
   defaultReportForm,
+  lowestCorrelation,
   MC_MODELS,
   METHODS,
   reportBody,
@@ -13,7 +20,8 @@ import { useState } from "react";
 
 /**
  * Compose and run a report. It runs synchronously on the server, within the
- * lab's limits, and is stored with its configuration digest and seed.
+ * lab's limits, and is stored with its configuration digest and seed, as an
+ * artifact that a completed research run's lineage can include.
  */
 export function ReportComposer({
   scenarioId: initialScenario,
@@ -36,10 +44,23 @@ export function ReportComposer({
   const [failure, setFailure] = useState("");
   const set = <K extends keyof ReportForm>(key: K, value: ReportForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
+  const runs = useLoad(() => riskApi.runs(), "risk-runs");
+  const simulated = form.liquidity && form.bookSource === "simulation";
+  const simulations = useLoad(
+    simulated ? () => riskApi.simulations() : null,
+    simulated ? "risk-simulations" : "",
+  );
   if (!portfolio) return null;
+  const assets = portfolio.positions.length;
+  const correlated = CORRELATED_MODELS.includes(form.model);
 
   async function run() {
-    const { body, errors: found } = reportBody(form, portfolio!.id, scenarioId);
+    const { body, errors: found } = reportBody(
+      form,
+      portfolio!.id,
+      scenarioId,
+      assets,
+    );
     setErrors(found);
     if (!body) return;
     setBusy(true);
@@ -77,6 +98,28 @@ export function ReportComposer({
           </select>
         </label>
         <label>
+          Research run <span className="rl-unit">(lineage)</span>
+          <select
+            value={form.runId}
+            onChange={(e) => set("runId", e.target.value)}
+          >
+            <option value="">None</option>
+            {(runs.data?.runs ?? []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {runOptionLabel(item)}
+                {item.id === portfolio.links.run_id
+                  ? " · this portfolio's run"
+                  : ""}
+              </option>
+            ))}
+          </select>
+          {runs.error ? (
+            <span className="rl-field-error">{runs.error}</span>
+          ) : runs.data && !runs.data.runs.length ? (
+            <span className="rl-unit">No completed research run yet.</span>
+          ) : null}
+        </label>
+        <label>
           Confidence levels
           <input
             value={form.confidence}
@@ -100,7 +143,16 @@ export function ReportComposer({
           Monte Carlo model
           <select
             value={form.model}
-            onChange={(e) => set("model", e.target.value)}
+            onChange={(e) =>
+              setForm((current) => ({
+                ...current,
+                model: e.target.value,
+                // The bootstrap models keep the sample correlation.
+                correlation: CORRELATED_MODELS.includes(e.target.value)
+                  ? current.correlation
+                  : "sample",
+              }))
+            }
           >
             {MC_MODELS.map(([value, label]) => (
               <option key={value} value={value}>
@@ -109,6 +161,42 @@ export function ReportComposer({
             ))}
           </select>
         </label>
+        <label>
+          Correlation
+          <select
+            value={form.correlation}
+            disabled={!correlated}
+            onChange={(e) =>
+              set("correlation", e.target.value as ReportForm["correlation"])
+            }
+          >
+            <option value="sample">Sample (from the history)</option>
+            <option value="override">Stressed override: every pair at ρ</option>
+          </select>
+          {!correlated ? (
+            <span className="rl-unit">
+              Resampled rows keep the sample correlation.
+            </span>
+          ) : null}
+        </label>
+        {form.correlation === "override" && correlated ? (
+          <label>
+            ρ for every pair{" "}
+            <span className="rl-unit">
+              (≥ {lowestCorrelation(assets).toFixed(2).replace("-", "−")})
+            </span>
+            <input
+              type="number"
+              min={Math.max(-1, lowestCorrelation(assets))}
+              max={1}
+              step={0.05}
+              value={form.rho}
+              onChange={(e) => set("rho", e.target.value)}
+              aria-invalid={!!errors.rho}
+            />
+            {error("rho")}
+          </label>
+        ) : null}
         <label>
           Paths
           <input
@@ -202,6 +290,112 @@ export function ReportComposer({
               Counterparty (synthetic fixture, simplified model)
             </label>
           </div>
+          {form.liquidity ? (
+            <div className="rl-book-source">
+              <span className="dl-muted">Liquidity depth and spreads</span>
+              <div className="rl-checks">
+                <label>
+                  <input
+                    type="radio"
+                    name="book-source"
+                    checked={form.bookSource === "fixture"}
+                    onChange={() => set("bookSource", "fixture")}
+                  />
+                  Synthetic fixture inputs
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="book-source"
+                    checked={form.bookSource === "simulation"}
+                    onChange={() =>
+                      setForm((current) => ({
+                        ...current,
+                        bookSource: "simulation",
+                        bookPositions: current.bookPositions.length
+                          ? current.bookPositions
+                          : portfolio.positions.slice(0, 1).map((p) => p.id),
+                      }))
+                    }
+                  />
+                  A stored market simulation&apos;s book
+                </label>
+              </div>
+              {simulated ? (
+                <div className="dl-form">
+                  <label>
+                    Simulation
+                    <select
+                      value={form.simulationId}
+                      onChange={(e) => set("simulationId", e.target.value)}
+                      aria-invalid={!!errors.simulationId}
+                    >
+                      <option value="">Choose…</option>
+                      {(simulations.data ?? []).map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {simulationOptionLabel(item)}
+                        </option>
+                      ))}
+                    </select>
+                    {simulations.error ? (
+                      <span className="rl-field-error">
+                        {simulations.error}
+                      </span>
+                    ) : simulations.data && !simulations.data.length ? (
+                      <span className="rl-unit">
+                        No stored simulation: run one in the Market Simulator.
+                      </span>
+                    ) : null}
+                    {error("simulationId")}
+                  </label>
+                  <label>
+                    Snapshot{" "}
+                    <span className="rl-unit">(index; blank = last)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="last continuous"
+                      value={form.snapshot}
+                      onChange={(e) => set("snapshot", e.target.value)}
+                      aria-invalid={!!errors.snapshot}
+                    />
+                    {error("snapshot")}
+                  </label>
+                  <div className="dl-wide">
+                    <span className="dl-muted">Positions it describes</span>
+                    <div className="rl-checks">
+                      {portfolio.positions.map((position) => (
+                        <label key={position.id}>
+                          <input
+                            type="checkbox"
+                            checked={form.bookPositions.includes(position.id)}
+                            onChange={(e) =>
+                              set(
+                                "bookPositions",
+                                e.target.checked
+                                  ? [...form.bookPositions, position.id]
+                                  : form.bookPositions.filter(
+                                      (id) => id !== position.id,
+                                    ),
+                              )
+                            }
+                          />
+                          {position.id}
+                        </label>
+                      ))}
+                    </div>
+                    {error("bookPositions")}
+                  </div>
+                  <p className="dl-muted dl-wide" style={{ margin: 0 }}>
+                    Spreads and depth come from the simulation&apos;s
+                    continuous-trading snapshots: simulated, not market data.
+                    ADV and volatility stay the fixture&apos;s, so each chosen
+                    position needs fixture inputs.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {!fixture && (form.liquidity || form.counterparty) ? (
             <p className="dl-muted" style={{ margin: "4px 0 0" }}>
               The synthetic liquidity inputs describe the fixture&apos;s

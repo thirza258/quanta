@@ -114,11 +114,15 @@ class RiskConfig(BaseModel):
 
 
 def dump(config: RiskConfig) -> dict:
-    """The stored configuration: defaults applied, absent M12 sections left out."""
+    """The stored configuration: defaults applied, absent M12 sections left out, and a
+    liquidity section without a simulation stored as it was before one could feed it,
+    so their digests do not change."""
     dumped = config.model_dump(mode="json")
     for name in SECTIONS:
         if dumped.get(name) is None:
             dumped.pop(name, None)
+    if "liquidity" in dumped and dumped["liquidity"].get("simulation") is None:
+        dumped["liquidity"].pop("simulation", None)
     return dumped
 
 
@@ -325,8 +329,19 @@ def _scenario(
     }
 
 
-def assemble(book: dict, scenario: dict | None, config: RiskConfig, inputs: dict) -> dict:
-    """Every section of a report. `inputs` carries the portfolio's `synthetic` and `label`."""
+def assemble(
+    book: dict,
+    scenario: dict | None,
+    config: RiskConfig,
+    inputs: dict,
+    simulated: dict | None = None,
+) -> dict:
+    """Every section of a report. `inputs` carries the portfolio's `synthetic` and `label`;
+    `simulated`, the snapshots read from the simulation the liquidity section names
+    (`liquidity.simulated_inputs` and its record), so this stays a pure function."""
+    if config.monte_carlo.correlation is not None:
+        # Refused for any report, so no stored configuration claims an impossible rho.
+        montecarlo.check_correlation(config.monte_carlo.correlation, len(book["positions"]))
     history = portfolio.matrix(book)
     returns = portfolio.portfolio_returns(book)
     if history is not None and "monte_carlo" in config.methods:
@@ -393,7 +408,7 @@ def assemble(book: dict, scenario: dict | None, config: RiskConfig, inputs: dict
                 config.limits.model_dump(),
             ),
         }
-    _sections(results, book, history, scenario, config, warnings)
+    _sections(results, book, history, scenario, config, warnings, simulated)
     results["warnings"] = warnings
     return clean(results)
 
@@ -410,7 +425,9 @@ def _var_rows(results: dict) -> dict:
     return rows
 
 
-def _sections(results, book, history, scenario, config: RiskConfig, warnings) -> None:
+def _sections(
+    results, book, history, scenario, config: RiskConfig, warnings, simulated=None
+) -> None:
     """The scenario and the M12 sections: factors, liquidity, counterparty."""
     not_requested = {"status": "not requested"}
     unavailable = {"status": "unavailable", "reason": NO_HISTORY}
@@ -433,6 +450,7 @@ def _sections(results, book, history, scenario, config: RiskConfig, warnings) ->
             config.horizon_days,
             scenario,
             warnings,
+            simulated,
         )
         applied = results["liquidity"]["stressed"] is not None
     results["scenario"] = (
@@ -480,9 +498,19 @@ def methodology(config: RiskConfig, scenario: dict | None) -> dict:
             ),
             "monte_carlo": (
                 f"{mc.simulations} paths of {config.horizon_days} period(s), model "
-                f"{mc.model}, seed {config.seed}; VaR and ES by the empirical rule with "
+                f"{mc.model}, seed {config.seed}; "
+                + (
+                    "the sample correlation; "
+                    if mc.correlation is None
+                    else f"every pairwise correlation overridden to rho = {mc.correlation:g}; "
+                )
+                + "VaR and ES by the empirical rule with "
                 f"{mc.ci_resamples} percentile-bootstrap resamples at {mc.ci_level:.0%}."
             ),
+        },
+        "monte_carlo": {
+            "model": mc.model,
+            "correlation": montecarlo.correlation_assumption(mc),
         },
         "performance": (
             "Total return, CAGR, Sharpe, Sortino, Calmar and maximum drawdown from "

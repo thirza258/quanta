@@ -270,6 +270,86 @@ describe("report configuration", () => {
     expect(body?.config.counterparty).toEqual({ fixture: true });
   });
 
+  it("links a research run without touching the configuration", () => {
+    const form = defaultReportForm();
+    form.runId = "run-1";
+    const linked = reportBody(form, "p1", "").body!;
+    const plain = reportBody(defaultReportForm(), "p1", "").body!;
+    expect(linked.run_id).toBe("run-1");
+    expect(linked.config).toEqual(plain.config);
+    expect("run_id" in plain).toBe(false);
+  });
+
+  it("sends a correlation override only for the models that take one", () => {
+    const form = defaultReportForm();
+    expect(form.correlation).toBe("sample");
+    form.correlation = "override";
+    form.rho = "0.3";
+    expect(reportBody(form, "p1", "").body?.config.monte_carlo).toEqual({
+      model: "normal",
+      simulations: 5000,
+      correlation: 0.3,
+    });
+    form.model = "student_t";
+    expect(reportBody(form, "p1", "").body?.config.monte_carlo).toMatchObject({
+      correlation: 0.3,
+    });
+    // The bootstrap models resample whole rows: they keep the sample correlation.
+    form.model = "bootstrap";
+    expect(reportBody(form, "p1", "").errors.rho).toMatch(
+      /normal or Student t/,
+    );
+    form.model = "normal";
+    form.rho = "1.5";
+    expect(reportBody(form, "p1", "").errors.rho).toMatch(/−1 to 1/);
+    // Three assets need rho >= -1/2.
+    form.rho = "-0.6";
+    expect(reportBody(form, "p1", "", 3).errors.rho).toMatch(/−0\.5/);
+    form.rho = "-0.5";
+    expect(
+      reportBody(form, "p1", "", 3).body?.config.monte_carlo,
+    ).toMatchObject({ correlation: -0.5 });
+    form.correlation = "sample";
+    form.rho = "nonsense";
+    expect(reportBody(form, "p1", "").body?.config.monte_carlo).toEqual({
+      model: "normal",
+      simulations: 5000,
+    });
+  });
+
+  it("takes the liquidity book from a stored simulation when asked", () => {
+    const form = defaultReportForm();
+    form.liquidity = true;
+    form.bookSource = "simulation";
+    form.simulationId = "sim-1";
+    form.bookPositions = ["SYN-EQ-GROWTH"];
+    expect(reportBody(form, "p1", "").body?.config.liquidity).toEqual({
+      fixture: true,
+      simulation: { simulation_id: "sim-1", positions: ["SYN-EQ-GROWTH"] },
+    });
+    form.snapshot = "12";
+    expect(reportBody(form, "p1", "").body?.config.liquidity).toEqual({
+      fixture: true,
+      simulation: {
+        simulation_id: "sim-1",
+        positions: ["SYN-EQ-GROWTH"],
+        snapshot: 12,
+      },
+    });
+    form.snapshot = "-1";
+    form.simulationId = "";
+    form.bookPositions = [];
+    expect(Object.keys(reportBody(form, "p1", "").errors).sort()).toEqual([
+      "bookPositions",
+      "simulationId",
+      "snapshot",
+    ]);
+    // Without the liquidity section, the book source is not sent.
+    form.liquidity = false;
+    const { body } = reportBody(form, "p1", "");
+    expect(body?.config.liquidity).toBeUndefined();
+  });
+
   it("refuses settings outside the API's limits", () => {
     const form = defaultReportForm();
     form.confidence = "0.5";
@@ -365,5 +445,68 @@ describe("printable report", () => {
     expect(html).toContain("b8bfdb5");
     expect(html).toContain("1.09%");
     expect(html).toContain("Heads &lt;up&gt;");
+    expect(html).toContain("Not linked to a research run");
+  });
+
+  it("names the linked run, the artifact, the correlation and a simulated book", () => {
+    const linked = {
+      ...report,
+      run: {
+        id: "run-1",
+        number: 2,
+        experiment_id: "e1",
+        experiment_title: "Momentum <v2>",
+        status: "completed",
+      },
+      artifact: {
+        id: "a1b2c3d4e5",
+        kind: "risk_report",
+        sha256: "f".repeat(64),
+        size: 10,
+        media_type: "application/json",
+        storage_ref: "riskreport:r1",
+      },
+      results: {
+        ...report.results,
+        monte_carlo: {
+          status: "computed",
+          model: "normal",
+          simulations: 500,
+          seed: 7,
+          correlation: 0.3,
+          loss_probability: 0.4,
+          ruin_probability: 0,
+          drawdown: { mean: 0.01, quantiles: {} },
+        },
+        liquidity: {
+          status: "computed",
+          label: "Owner inputs.",
+          inputs: {
+            source: "owner",
+            label: "Owner inputs.",
+            simulation: {
+              simulation_id: "sim-12345678",
+              seed: 5,
+              positions: ["SIM"],
+              snapshot: {
+                index: 69,
+                time_ms: 69000,
+                phase: "continuous",
+                selected: "last usable",
+              },
+              spread: 0.0006,
+              spread_snapshots: 60,
+              simulated: true,
+            },
+          },
+        },
+      },
+    } as unknown as RiskReport;
+    const html = reportHtml(linked);
+    expect(html).toContain("Run 2 of “Momentum &lt;v2&gt;”");
+    expect(html).toContain("a1b2c3d4");
+    expect(html).toContain("ρ = 0.30");
+    expect(html).toContain("simulation sim-1234");
+    expect(html).toContain("snapshot 69");
   });
 });

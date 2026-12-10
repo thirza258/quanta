@@ -8,6 +8,7 @@ import {
   tailMass,
 } from "@/features/risk/model/distribution";
 import { amount, level, pct, signedPct } from "@/features/risk/model/format";
+import { correlationText } from "@/features/risk/model/links";
 import { useState } from "react";
 
 /** Monte Carlo (PRD §7.3, §7.2 C): return and loss distributions, VaR and ES, breaches. */
@@ -44,6 +45,11 @@ export default function MonteCarloPage() {
           label="Model"
           value={mc.model}
           hint={`${mc.simulations} paths · seed ${mc.seed}`}
+        />
+        <Kpi
+          label="Correlation"
+          value={typeof mc.correlation === "number" ? "override" : "sample"}
+          hint={correlationText(mc)}
         />
         <Kpi label="Horizon" value={`${mc.horizon} period(s)`} />
         <Kpi

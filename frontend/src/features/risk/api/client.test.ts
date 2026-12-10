@@ -58,6 +58,31 @@ describe("riskApi", () => {
     expect(calls[1].url).toBe("/api/v1/risk/reports");
   });
 
+  it("lists the runs a report can link and the reports linked to one", async () => {
+    const calls = mockFetch(200, { runs: [], reports: [] });
+    await riskApi.runs();
+    await riskApi.reportsOfRun("r/1");
+    expect(calls[0].url).toBe("/api/v1/risk/runs");
+    expect(calls[1].url).toBe("/api/v1/risk/reports?run_id=r%2F1");
+  });
+
+  it("lists stored market simulations for the liquidity book", async () => {
+    const calls = mockFetch(200, []);
+    await riskApi.simulations();
+    expect(calls[0].url).toBe("/api/v1/simulator/markets");
+  });
+
+  it("sends the run link with the report request", async () => {
+    const calls = mockFetch(201, { id: "r1" });
+    await riskApi.createReport({
+      portfolio_id: "p1",
+      run_id: "run-1",
+      config: { confidence: [0.95], horizon_days: 1, methods: ["historical"] },
+    });
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body)).run_id).toBe("run-1");
+  });
+
   it("encodes ids in paths", async () => {
     const calls = mockFetch(200, {});
     await riskApi.report("r/1");

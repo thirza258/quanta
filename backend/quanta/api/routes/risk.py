@@ -154,10 +154,18 @@ def create_report(
 @router.get("/reports")
 def reports(
     portfolio_id: str | None = Query(None, max_length=80),
+    run_id: str | None = Query(None, max_length=80),
     account: str = Depends(owner),
     db: Session = Depends(get_session),
 ):
-    return service.list_reports(db, account, portfolio_id)
+    """Summaries, of one portfolio or linked to one research run (its lineage)."""
+    return service.list_reports(db, account, portfolio_id, run_id)
+
+
+@router.get("/runs")
+def runs(account: str = Depends(owner), db: Session = Depends(get_session)):
+    """The owner's completed research runs, which a report can be linked to."""
+    return service.linkable_runs(db, account)
 
 
 @router.get("/reports/compare")
