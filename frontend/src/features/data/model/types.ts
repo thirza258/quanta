@@ -61,9 +61,12 @@ export type VersionLineage = {
   checksum?: {
     source_sha256: string;
     bars_sha256: string;
+    base_sha256?: string;
     version_sha256: string;
   };
-  ingestion?: { job_id: string };
+  ingestion?: { job_id: string; kind?: IngestKind };
+  /** How an ingested version's default universe (ALL) is made. */
+  default_universe?: { universe: string; rule: string; stored: string };
   provenance?: string;
   steps: LineageStep[];
 };
@@ -98,6 +101,8 @@ export type DatasetDetail = Labelled & {
   schema_version: number;
   lineage: Record<string, unknown>;
   created_at: string;
+  /** Universes the store answers for: recorded ones, plus ALL when ingested. */
+  universes?: string[];
   versions: VersionDetail[];
   quality: {
     id: string;
@@ -117,6 +122,8 @@ export type Security = {
   tickers: { ticker: string; valid_from: string; valid_to: string | null }[];
   status: "listed" | "delisted";
   delisted_on: string | null;
+  /** What ended it: a delisting, merger or acquisition. */
+  exit_type?: string | null;
 };
 
 export type SecurityList = Labelled & {
@@ -149,7 +156,35 @@ export type CorporateAction = {
   new_ticker: string | null;
   proceeds: number | null;
   reason: string | null;
+  /** A rights issue's subscription price. */
+  price?: number | null;
+  /** Cash per target share in a merger or acquisition. */
+  cash?: number | null;
+  /** The spun-off security, or the acquirer. */
+  other_security_id?: string | null;
   ticker?: string | null;
+};
+
+/** The price adjustment factor of a rights issue or spin-off (MSCI Appendix I). */
+export type ActionFactor = {
+  type: string;
+  /** The ex-date session whose close the factor uses. */
+  session: string;
+  source: string;
+  paf: number;
+  value_per_share: number;
+  applied: boolean;
+  inputs: Record<string, number | string | null>;
+  reason?: string;
+};
+
+export type Consideration = {
+  cash: number;
+  ratio: number;
+  acquirer: string | null;
+  acquirer_close: number | null;
+  acquirer_session: string | null;
+  source: string;
 };
 
 export type Series = Labelled & {
@@ -164,11 +199,15 @@ export type Series = Labelled & {
   actions: CorporateAction[];
   delisting: {
     action_id: string;
+    type?: string;
     ex_date: string;
     reason: string | null;
     proceeds: number | null;
     delisting_return: number | null;
+    consideration?: Consideration;
   } | null;
+  /** By action id: each rights issue's and spin-off's factor, applied or not. */
+  factors?: Record<string, ActionFactor>;
   bars: Bar[];
 };
 
@@ -208,7 +247,41 @@ export type ObservationList = Labelled & {
   observations: Observation[];
 };
 
+/** A security's sector in a scheme over an effective date range, point in time. */
+export type SectorClass = {
+  id: string;
+  security_id: string;
+  scheme: string;
+  sector: string;
+  effective_from: string;
+  effective_to: string | null;
+  published_at: string;
+  ingested_at: string | null;
+  ticker: string | null;
+};
+
+export type SectorList = Labelled & {
+  dataset_id: string;
+  as_of: string;
+  schemes: string[];
+  scheme_label: string | null;
+  sectors: SectorClass[];
+};
+
 export type QualityStatus = "pass" | "warn" | "fail";
+
+/** An ingestion's record-level validation, kept with its quality result. */
+export type Validation = {
+  kind: IngestKind;
+  job_id: string;
+  rows_read: number;
+  accepted: number;
+  added: number;
+  already_stored: number;
+  dead_letters: number;
+  reasons: Record<string, number>;
+  status: "pass" | "warn";
+};
 
 export type QualityRule = {
   id: string;
@@ -231,6 +304,7 @@ export type QualityResult = Labelled & {
   config_sha256: string;
   rules: QualityRule[];
   rows: Record<string, number>;
+  validation?: Validation | null;
   created_at: string;
 };
 
@@ -310,6 +384,7 @@ export type IngestionJob = Labelled & {
   state: JobState;
   resumable: boolean;
   format: "csv" | "parquet" | "rest";
+  kind?: IngestKind;
   source: {
     name: string;
     filename: string | null;
@@ -378,9 +453,14 @@ export type Usage = {
   mode: "synchronous";
 };
 
+/** What an uploaded file holds. */
+export type IngestKind = "bars" | "actions" | "statements";
+
 /** Upload settings sent as query parameters (backend adapters.IngestSettings). */
 export type IngestOptions = {
   format: "csv" | "parquet";
+  /** Bars by default; actions and statements need `dataset_id`. */
+  kind?: IngestKind;
   name?: string;
   dataset_id?: string;
   filename?: string;
@@ -392,4 +472,25 @@ export type IngestOptions = {
   synthetic?: boolean;
   page_rows?: number;
   columns?: Record<string, string>;
+};
+
+/** The synthetic fixtures the data lab can load. */
+export type FixtureName = "synthetic-equities" | "synthetic-corporate-events";
+
+/** What a research run on a store reads (backend datasets.StoreSource). */
+export type StoreSource = {
+  dataset_id: string;
+  universe: string;
+  as_of: string;
+  view: View;
+  security_id: string;
+};
+
+/** The few fields of a research experiment and run the data lab shows. */
+export type ExperimentChoice = { id: string; number: number; title: string };
+export type StartedRun = {
+  id: string;
+  experiment_id: string;
+  number: number;
+  status: string;
 };

@@ -7,7 +7,8 @@ check; one of severity `warn` only warns. The configuration and its SHA-256 are 
 of the result, so a stored result says exactly what was checked.
 
 `tables` holds the store's rows as dicts, in stored order: `securities`,
-`symbol_history`, `bars`, `actions`, `observations` and `membership`.
+`symbol_history`, `bars`, `actions`, `observations`, `membership` and, when the store
+has any, `sectors`.
 """
 
 from __future__ import annotations
@@ -26,12 +27,16 @@ from quanta.domain.research.provenance import digest
 
 EXAMPLES = 5
 PRICES = ("open", "high", "low", "close")
+# The terms each action type cannot do without. A merger or acquisition needs cash or a
+# share ratio; adjustment_consistency checks that.
 REQUIRED = {
-    "split": "ratio",
-    "reverse_split": "ratio",
-    "stock_dividend": "ratio",
-    "cash_dividend": "amount",
-    "symbol_change": "new_ticker",
+    "split": ("ratio",),
+    "reverse_split": ("ratio",),
+    "stock_dividend": ("ratio",),
+    "cash_dividend": ("amount",),
+    "symbol_change": ("new_ticker",),
+    "rights_issue": ("ratio", "price"),
+    "spin_off": ("ratio", "other_security_id"),
 }
 
 
@@ -71,8 +76,7 @@ def missing_values(tables: dict, params: dict) -> tuple[list[dict], int]:
                     }
                 )
     for action in tables.get("actions", []):
-        field = REQUIRED.get(action["type"])
-        if field:
+        for field in REQUIRED.get(action["type"], ()):
             checked += 1
             if _missing(action.get(field)):
                 findings.append(
@@ -106,6 +110,7 @@ def duplicates(tables: dict, params: dict) -> tuple[list[dict], int]:
         "observations": ("security_id", "field", "period", "published_at", "ingested_at"),
         "membership": ("universe", "security_id", "effective_at", "published_at"),
         "symbol_history": ("security_id", "valid_from"),
+        "sectors": ("security_id", "scheme", "effective_from", "published_at", "ingested_at"),
     }
     findings = []
     for table, fields in keys.items():
@@ -152,7 +157,7 @@ def timestamp_order(tables: dict, params: dict) -> tuple[list[dict], int]:
             )
         if ingested is not None and published is not None and ingested < published:
             findings.append({**where, "detail": "ingested before it was published"})
-    for table in ("actions", "membership"):
+    for table in ("actions", "membership", "sectors"):
         for row in tables.get(table, []):
             published, ingested = _stamp(row.get("published_at")), _stamp(row.get("ingested_at"))
             where = {"table": table, "id": row["id"], "security_id": row["security_id"]}
@@ -229,6 +234,7 @@ def adjustment_consistency(tables: dict, params: dict) -> tuple[list[dict], int]
     tickers = {
         (h["security_id"], h["ticker"], h["valid_from"]) for h in tables.get("symbol_history", [])
     }
+    sessions = {sid: {b["time"] for b in rows} for sid, rows in bars.items()}
     tolerance, unexplained = params["tolerance"], params["max_unexplained_move"]
     for security_id, own in actions.items():
         series = bars.get(security_id, [])
@@ -254,13 +260,19 @@ def adjustment_consistency(tables: dict, params: dict) -> tuple[list[dict], int]
             if kind == "cash_dividend" and (_missing(amount) or amount <= 0):
                 findings.append({**where, "detail": "the dividend is not a positive amount"})
                 continue
+            problem = _terms_problem(action, sessions)
+            if problem:
+                findings.append({**where, "detail": problem})
+                continue
             if (
                 kind == "symbol_change"
                 and (security_id, action.get("new_ticker"), action["ex_date"]) not in tickers
             ):
                 findings.append({**where, "detail": "no ticker interval starts at the change"})
-            if kind == "delisting" and any(b["time"] >= action["ex_date"] for b in series):
-                findings.append({**where, "detail": "bars continue after the delisting"})
+            if kind in corporate_actions.EXITS and any(
+                b["time"] >= action["ex_date"] for b in series
+            ):
+                findings.append({**where, "detail": f"bars continue after the {kind}"})
             before = [b for b in series if b["time"] < action["ex_date"]]
             on = next((b for b in series if b["time"] >= action["ex_date"]), None)
             if not before or on is None:
@@ -282,7 +294,7 @@ def adjustment_consistency(tables: dict, params: dict) -> tuple[list[dict], int]
         explained = {
             a["ex_date"]
             for a in actions.get(security_id, [])
-            if a["type"] in corporate_actions.SHARE_TYPES
+            if a["type"] in (*corporate_actions.SHARE_TYPES, *corporate_actions.DISTRIBUTIONS)
         }
         for previous, bar in zip(series, series[1:]):
             move = math.log(bar["close"] / previous["close"])
@@ -297,6 +309,33 @@ def adjustment_consistency(tables: dict, params: dict) -> tuple[list[dict], int]
                     }
                 )
     return findings, 0
+
+
+def _terms_problem(action: dict, sessions: dict[str, set[str]]) -> str | None:
+    """What is wrong with a rights issue's, spin-off's, merger's or acquisition's terms."""
+    kind = action["type"]
+
+    def number(field):
+        value = action.get(field)
+        return None if _missing(value) else value
+
+    ratio, other = number("ratio"), action.get("other_security_id")
+    if kind == "rights_issue":
+        price = number("price")
+        if ratio is None or ratio <= 0 or price is None or price <= 0:
+            return "a rights issue needs a positive ratio and subscription price"
+    elif kind == "spin_off":
+        if ratio is None or ratio <= 0:
+            return "a spin-off needs a positive ratio of spun-off shares"
+        if action["ex_date"] not in sessions.get(other, set()):
+            return "the spun-off security has no bar on the ex-date"
+    elif kind in corporate_actions.DEALS:
+        cash = number("cash")
+        if (ratio or 0) < 0 or (cash or 0) < 0 or (ratio or 0) + (cash or 0) <= 0:
+            return f"a {kind} needs a non-negative cash amount or share ratio, not both zero"
+        if (ratio or 0) > 0 and other not in sessions:
+            return f"the acquirer of a {kind} for shares has no bars in this store"
+    return None
 
 
 @dataclass(frozen=True)
@@ -345,8 +384,10 @@ RULES: dict[str, Rule] = {
         "Adjustment-factor consistency",
         "Share ratios are positive and fit their type; on an ex-date the raw close moves by "
         "about 1/ratio (within tolerance, in log terms); dividends are below the previous "
-        "close; a symbol change has its ticker interval; no bars follow a delisting; and no "
-        "close-to-close move beyond max_unexplained_move (log) lacks a share action.",
+        "close; rights issues, spin-offs, mergers and acquisitions have usable terms and the "
+        "securities they name; a symbol change has its ticker interval; no bars follow a "
+        "delisting, merger or acquisition; and no close-to-close move beyond "
+        "max_unexplained_move (log) lacks a share action, rights issue or spin-off.",
         {"tolerance": 0.25, "max_unexplained_move": 0.5},
         adjustment_consistency,
     ),

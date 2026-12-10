@@ -10,9 +10,11 @@ import {
   jobTone,
   shortHash,
 } from "@/features/data/model/labels";
+import { INGEST_KINDS, needsDataset } from "@/features/data/model/events";
 import type {
   DeadLetter,
   IngestionJob,
+  IngestKind,
   IngestOptions,
 } from "@/features/data/model/types";
 import { Loading } from "@/shared/components/ui";
@@ -20,20 +22,11 @@ import { RotateCcw, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-const COLUMN_FIELDS = [
-  "time",
-  "symbol",
-  "open",
-  "high",
-  "low",
-  "close",
-  "volume",
-] as const;
-
 /** Upload a CSV or Parquet file through the adapter; jobs, resumes and dead letters. */
 export default function Ingestion() {
   const { catalog, reloadCatalog } = useDataLab();
   const file = useRef<HTMLInputElement>(null);
+  const [kind, setKind] = useState<IngestKind>("bars");
   const [target, setTarget] = useState<"new" | string>("new");
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
@@ -48,6 +41,11 @@ export default function Ingestion() {
   const userDatasets = (catalog?.datasets ?? []).filter(
     (d) => d.origin === "user_supplied" && d.kind === "security_store",
   );
+  // Actions and statements go into an uploaded dataset, never a new one.
+  const into =
+    needsDataset(kind) && target === "new"
+      ? (userDatasets[0]?.id ?? "")
+      : target;
 
   async function act(action: () => Promise<IngestionJob | null>) {
     setBusy(true);
@@ -72,16 +70,26 @@ export default function Ingestion() {
       setError("Choose a CSV or Parquet file first.");
       return;
     }
+    if (!into) {
+      setError(
+        "Upload bars first: actions and statements go into an uploaded dataset.",
+      );
+      return;
+    }
     const format = /\.parquet$/i.test(chosen.name) ? "parquet" : "csv";
+    const fields = INGEST_KINDS[kind].fields;
     const mapped = Object.fromEntries(
-      Object.entries(columns).filter(([, v]) => v.trim()),
+      Object.entries(columns).filter(
+        ([f, v]) => v.trim() && fields.includes(f),
+      ),
     );
     const options: IngestOptions = {
       format,
+      kind: kind === "bars" ? undefined : kind,
       filename: chosen.name,
-      ...(target === "new"
+      ...(into === "new"
         ? { name: name.trim() || chosen.name }
-        : { dataset_id: target }),
+        : { dataset_id: into }),
       symbol: symbol.trim() || undefined,
       timezone: timezone.trim() || undefined,
       delimiter: format === "csv" && delimiter !== "," ? delimiter : undefined,
@@ -122,7 +130,8 @@ export default function Ingestion() {
       key: "format",
       header: "Format",
       value: (j) => j.format,
-      cell: (j) => j.format.toUpperCase(),
+      cell: (j) =>
+        `${j.format.toUpperCase()}${j.kind && j.kind !== "bars" ? ` · ${j.kind}` : ""}`,
     },
     {
       key: "accepted",
@@ -171,12 +180,24 @@ export default function Ingestion() {
         <form className="dl-panel" onSubmit={submit} aria-label="Upload a file">
           <h2>Upload</h2>
           <p className="dl-muted" style={{ marginTop: 0 }}>
-            Daily bars with time, open, high, low, close and volume, plus a
-            symbol column or a single symbol below. Times need a zone (or set
-            one); rows that fail validation become dead letters with a reason.
-            Uploaded data is labelled user-supplied, never verified history.
+            {INGEST_KINDS[kind].help} Times need a zone (or set one); rows that
+            fail validation become dead letters with a reason. Uploaded data is
+            labelled user-supplied, never verified history.
           </p>
           <div className="dl-form">
+            <label>
+              The file holds
+              <select
+                value={kind}
+                onChange={(e) => setKind(e.target.value as IngestKind)}
+              >
+                {(Object.keys(INGEST_KINDS) as IngestKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {INGEST_KINDS[k].label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="dl-wide">
               File (CSV or Parquet)
               <input
@@ -188,11 +209,14 @@ export default function Ingestion() {
             </label>
             <label>
               Into
-              <select
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              >
-                <option value="new">A new dataset</option>
+              <select value={into} onChange={(e) => setTarget(e.target.value)}>
+                {needsDataset(kind) ? (
+                  userDatasets.length ? null : (
+                    <option value="">No uploaded dataset yet</option>
+                  )
+                ) : (
+                  <option value="new">A new dataset</option>
+                )}
                 {userDatasets.map((d) => (
                   <option key={d.id} value={d.id}>
                     New version of {d.name}
@@ -200,7 +224,7 @@ export default function Ingestion() {
                 ))}
               </select>
             </label>
-            {target === "new" ? (
+            {into === "new" ? (
               <label>
                 Name
                 <input
@@ -243,7 +267,7 @@ export default function Ingestion() {
                 Column mapping (when headers differ)
               </summary>
               <div className="dl-form" style={{ marginTop: "var(--space-2)" }}>
-                {COLUMN_FIELDS.map((field) => (
+                {INGEST_KINDS[kind].fields.map((field) => (
                   <label key={field}>
                     {field}
                     <input

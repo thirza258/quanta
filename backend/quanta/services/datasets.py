@@ -30,6 +30,18 @@ M5 adds (docs/DATA_LAB.md):
 - **The simulator's bars** (gap analysis risk 5): kept in the same content-addressed
   store as a `trading_bars` dataset version; runs stored with `TradingDataset` rows
   stay readable.
+
+Build-queue items 2 and 8 (docs/DATA_LAB.md) add:
+
+- **A default universe for ingested stores.** `ALL` holds every security of the
+  latest version from its first to its last observation, and out from a delisting,
+  merger or acquisition the store records. It is derived on read from the bars and
+  actions, never stored, so every ingested version (old ones included) has it.
+- **Action and statement files.** An ingested corporate-action or financial-statement
+  file adds rows to a user-supplied store as a new version that reuses the latest
+  bars. Each row records the version that added it (`version`); reads of an earlier
+  version ignore later rows.
+- **Sectors**, point in time, and the corporate-events fixture.
 """
 
 from __future__ import annotations
@@ -62,12 +74,22 @@ from quanta.db.models import (
     PitObservation,
     Portfolio,
     ResearchRun,
+    SectorClassification,
     Security,
     SymbolHistory,
     TradingDataset,
     UniverseMembership,
 )
-from quanta.domain.data import corporate_actions, fixtures, pit, quality, timeline
+from quanta.domain.data import (
+    corporate_actions,
+    fixtures,
+    ingest,
+    ingest_reference,
+    pit,
+    quality,
+    sectors,
+    timeline,
+)
 from quanta.domain.data import universe as identity
 from quanta.domain.research import provenance
 from quanta.services import artifacts, blob_store
@@ -112,8 +134,32 @@ REFERENCE = (
     ("actions", CorporateAction),
     ("observations", PitObservation),
     ("membership", UniverseMembership),
+    ("sectors", SectorClassification),
 )
 TABLES = ("securities", "symbol_history", "bars", "actions", "observations", "membership")
+# Tables a store may lack: left out of its content digest when empty, so the digest of a
+# store without them is what it always was.
+OPTIONAL = ("sectors",)
+# Rows that record the version that added them: an ingested file adds them later.
+VERSIONED = (CorporateAction, PitObservation, SectorClassification)
+# The universe every ingested store has (derived on read, never stored).
+DEFAULT_UNIVERSE = "ALL"
+DEFAULT_RULE = (
+    "Every security of the store's latest version, from its first to its last observation. "
+    "It joins at 00:00 UTC on its first session. It leaves from 00:00 UTC on the ex-date of "
+    "a delisting, merger or acquisition the store records, as published; or, when its bars "
+    "stop before the store's last session, from the first session it misses, known at that "
+    "session's close (21:00 UTC). A security that trades to the store's last session stays."
+)
+FIXTURES = {
+    fixtures.NAME: (fixtures.synthetic_equities, fixtures.LABEL, fixtures.SOURCE),
+    fixtures.EVENTS_NAME: (
+        fixtures.synthetic_corporate_events,
+        fixtures.EVENTS_LABEL,
+        fixtures.EVENTS_SOURCE,
+    ),
+}
+SCHEME_LABELS = {fixtures.SECTOR_SCHEME: fixtures.SECTOR_LABEL}
 LIST_LABEL = "Synthetic datasets are labelled one by one: not market data and not historical."
 
 
@@ -123,6 +169,7 @@ def _id():
 
 class FixtureCreate(BaseModel):
     seed: int = Field(fixtures.SEED, ge=0, le=2**32 - 1)
+    fixture: Literal["synthetic-equities", "synthetic-corporate-events"] = fixtures.NAME
 
 
 class SnapshotCreate(BaseModel):
@@ -259,6 +306,7 @@ def _quality_view(row: DataQualityResult, dataset: Dataset) -> dict:
             "config_sha256": row.config_sha256,
             "rules": row.results.get("rules", []),
             "rows": row.results.get("rows", {}),
+            "validation": row.results.get("validation"),
             "created_at": row.created_at,
         },
     )
@@ -291,6 +339,7 @@ def _detail(db: Session, dataset: Dataset) -> dict:
             "schema_version": dataset.schema_version,
             "lineage": dataset.lineage,
             "created_at": dataset.created_at,
+            "universes": _universe_names(db, dataset, versions),
             "versions": [
                 {
                     "number": link.number,
@@ -389,11 +438,15 @@ def _named(db: Session, owner: str, name: str) -> Dataset | None:
     return db.exec(select(Dataset).where(Dataset.owner == owner, Dataset.name == name)).first()
 
 
-def _rows(db: Session, model, dataset_id: str, **where) -> list[dict]:
+def _rows(db: Session, model, dataset_id: str, number: int | None = None, **where) -> list[dict]:
+    """A store's reference rows as dicts. `number` reads them as of that version: rows a
+    later version added are left out (None: every row, which is the latest version's)."""
     query = select(model).where(model.dataset_id == dataset_id)
     for column, value in where.items():
         query = query.where(getattr(model, column) == value)
-    rows = [r.model_dump(exclude={"dataset_id"}) for r in db.exec(query).all()]
+    if number is not None and model in VERSIONED:
+        query = query.where(or_(model.version.is_(None), model.version <= number))
+    rows = [r.model_dump(exclude={"dataset_id", "version"}) for r in db.exec(query).all()]
     if model is Security:
         rows = [{"security_id": r.pop("id"), **r} for r in rows]
     return rows
@@ -405,6 +458,54 @@ def _tables(db: Session, dataset: Dataset, version: DatasetVersion) -> dict:
     return tables
 
 
+def _number_of(db: Session, dataset: Dataset, version: DatasetVersion) -> int:
+    link = db.exec(
+        select(DatasetVersionLink).where(
+            DatasetVersionLink.dataset_id == dataset.id,
+            DatasetVersionLink.version_id == version.id,
+        )
+    ).first()
+    return link.number if link else version.version
+
+
+def _ingested(dataset: Dataset) -> bool:
+    return dataset.kind == STORE and bool((dataset.lineage or {}).get("ingested"))
+
+
+def _universe_names(db: Session, dataset: Dataset, versions: list | None = None) -> list[str]:
+    """The universes a store can answer for: recorded ones, plus ALL when ingested."""
+    if dataset.kind != STORE:
+        return []
+    versions = versions if versions is not None else _versions(db, dataset.id)
+    names = {u for _, v in versions for u in (v.meta or {}).get("universes") or []}
+    if _ingested(dataset):
+        names.add(DEFAULT_UNIVERSE)
+    return sorted(names)
+
+
+def _spans(sha256: str) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    """Each security's first and last session in a kept bars file, and its sessions."""
+    artifacts.read_dataset(sha256)
+    path = str(artifacts.dataset_path(sha256))
+    with duckdb.connect() as db:
+        rows = db.execute(
+            "SELECT security_id, min(time), max(time) FROM read_parquet(?) GROUP BY 1", [path]
+        ).fetchall()
+        days = db.execute("SELECT DISTINCT time FROM read_parquet(?) ORDER BY 1", [path]).fetchall()
+    spans = {sid: (first.isoformat(), last.isoformat()) for sid, first, last in rows}
+    return spans, [d[0].isoformat() for d in days]
+
+
+def _default_events(db: Session, dataset: Dataset) -> list[dict]:
+    """The ALL universe's membership events, derived from the latest version."""
+    version = _latest(db, dataset)
+    spans, days = _spans(version.meta["bars"]["sha256"])
+    exits = [
+        a for a in _rows(db, CorporateAction, dataset.id) if a["type"] in corporate_actions.EXITS
+    ]
+    return identity.default_membership(DEFAULT_UNIVERSE, spans, days, exits)
+
+
 # ---------------------------------------------------------------- registration
 
 
@@ -413,10 +514,6 @@ def _check(tables: dict) -> None:
     if missing:
         raise ValueError(f"A store needs the tables {', '.join(missing)}.")
     for action in tables["actions"]:
-        if action["type"] in corporate_actions.DEFERRED:
-            raise ValueError(
-                f"{action['type']} actions are not supported yet (docs/DATA_LAB.md, limits)."
-            )
         if action["type"] not in corporate_actions.TYPES:
             raise ValueError(f"Unknown corporate action type {action['type']!r}.")
 
@@ -429,8 +526,18 @@ def _reference_row(model, dataset_id: str, row: dict):
 
 
 def _store_quality(
-    db: Session, owner: str, dataset: Dataset, version: DatasetVersion, result: dict, trigger: str
+    db: Session,
+    owner: str,
+    dataset: Dataset,
+    version: DatasetVersion,
+    result: dict,
+    trigger: str,
+    validation: dict | None = None,
 ) -> DataQualityResult:
+    results = {"rules": result["rules"], "rows": result["rows"]}
+    if validation is not None:
+        # An ingestion's record-level validation: what was rejected, and why.
+        results["validation"] = validation
     row = DataQualityResult(
         id=str(uuid.uuid4()),
         owner=owner,
@@ -440,7 +547,7 @@ def _store_quality(
         status=result["status"],
         config=result["config"],
         config_sha256=result["config_sha256"],
-        results={"rules": result["rules"], "rows": result["rows"]},
+        results=results,
     )
     db.add(row)
     return row
@@ -467,7 +574,11 @@ def register_store(
     bars_bytes = _parquet(tables["bars"], BAR_TYPES)
     bars_sha = hashlib.sha256(bars_bytes).hexdigest()
     ensure_room(db, owner, len(bars_bytes), sha=bars_sha)
-    reference = {name: tables[name] for name, _ in REFERENCE}
+    reference = {
+        name: tables.get(name, [])
+        for name, _ in REFERENCE
+        if name not in OPTIONAL or tables.get(name)
+    }
     content = {"schema_version": SCHEMA_VERSION, "bars_sha256": bars_sha, "reference": reference}
     dataset = Dataset(
         id=str(uuid.uuid4()),
@@ -494,7 +605,7 @@ def register_store(
             "schema_version": SCHEMA_VERSION,
             "settings": settings,
             "bars": {"sha256": bars_sha, "rows": len(tables["bars"]), "size": len(bars_bytes)},
-            "rows": {name: len(tables[name]) for name in TABLES},
+            "rows": {name: len(tables.get(name, [])) for name in (*TABLES, *OPTIONAL)},
             "start": sessions[0] if sessions else None,
             "end": sessions[-1] if sessions else None,
             "universes": identity.universes(tables["membership"]),
@@ -520,7 +631,7 @@ def register_store(
                 {
                     "step": "store_raw",
                     "bars_sha256": bars_sha,
-                    "rows": {name: len(tables[name]) for name in TABLES},
+                    "rows": {name: len(tables.get(name, [])) for name in (*TABLES, *OPTIONAL)},
                 },
                 {"step": "quality", "result_id": result.id, "status": checked["status"]},
             ],
@@ -530,7 +641,7 @@ def register_store(
     db.add(version)
     db.add(link)
     for table, model in REFERENCE:
-        for row in tables[table]:
+        for row in tables.get(table, []):
             db.add(_reference_row(model, dataset.id, row))
     with blob_store.BLOBS.guard():
         blob_store.BLOBS.put(bars_bytes)
@@ -544,20 +655,26 @@ def register_store(
 
 
 def create_fixture(db: Session, owner: str, payload: FixtureCreate) -> tuple[dict, bool]:
-    """Load the synthetic fixture for `owner`, once per seed: (detail, created)."""
-    name = f"{fixtures.NAME} · seed {payload.seed}"
+    """Load a synthetic fixture for `owner`, once per fixture and seed: (detail, created).
+
+    `synthetic-equities` is the M4 fixture; `synthetic-corporate-events` holds the rights
+    issue, spin-off, mergers and acquisition. Both are labelled synthetic."""
+    name = f"{payload.fixture} · seed {payload.seed}"
     existing = _named(db, owner, name)
     if existing is not None:
         return _detail(db, existing), False
-    fixture = fixtures.synthetic_equities(payload.seed)
+    generate, label, source = FIXTURES[payload.fixture]
+    fixture = generate(payload.seed)
     try:
         detail = register_store(
             db,
             owner,
             fixture.tables,
             name=name,
-            settings={"fixture": fixtures.NAME, "seed": payload.seed},
-            source_ids=[f"quanta-fixture:{fixtures.NAME}:seed={payload.seed}"],
+            settings={"fixture": payload.fixture, "seed": payload.seed},
+            label=label,
+            source=source,
+            source_ids=[f"quanta-fixture:{payload.fixture}:seed={payload.seed}"],
         )
     except IntegrityError:
         # Loaded at the same moment by another request of the same owner.
@@ -587,9 +704,15 @@ def get_dataset(db: Session, owner: str, dataset_id: str) -> dict:
     return _detail(db, _owned(db, owner, dataset_id))
 
 
-def _delistings(db: Session, dataset_id: str, at: datetime) -> dict[str, str]:
-    actions = _rows(db, CorporateAction, dataset_id, type="delisting")
-    return {a["security_id"]: a["ex_date"] for a in corporate_actions.visible_actions(actions, at)}
+def _delistings(db: Session, dataset_id: str, at: datetime) -> dict[str, dict]:
+    """Securities a delisting, merger or acquisition ended by `at`: the first one known."""
+    actions = [
+        a for a in _rows(db, CorporateAction, dataset_id) if a["type"] in corporate_actions.EXITS
+    ]
+    found: dict[str, dict] = {}
+    for action in corporate_actions.visible_actions(actions, at):
+        found.setdefault(action["security_id"], action)
+    return found
 
 
 def securities(
@@ -614,7 +737,8 @@ def securities(
                 "ticker": identity.ticker_on(history, sid, at),
                 "tickers": identity.tickers(history, sid, at),
                 "status": "delisted" if sid in delisted else "listed",
-                "delisted_on": delisted.get(sid),
+                "delisted_on": delisted[sid]["ex_date"] if sid in delisted else None,
+                "exit_type": delisted[sid]["type"] if sid in delisted else None,
             }
         )
     return _labelled(
@@ -639,10 +763,16 @@ def series(
         raise HTTPException(404, "Security not found.")
     at = _instant(as_of)
     version = _version(db, dataset, number)
-    bars = _read(version.meta["bars"]["sha256"], BAR_TYPES, security_id)
-    actions = _rows(db, CorporateAction, dataset_id, security_id=security_id)
+    read = _number_of(db, dataset, version) if number is not None else None
+    sha = version.meta["bars"]["sha256"]
+    bars = _read(sha, BAR_TYPES, security_id)
+    actions = _rows(db, CorporateAction, dataset_id, read, security_id=security_id)
+    related = {
+        other: _read(sha, BAR_TYPES, other)
+        for other in corporate_actions.related_securities(actions)
+    }
     try:
-        adjusted = corporate_actions.adjust(bars, actions, view, at)
+        adjusted = corporate_actions.adjust(bars, actions, view, at, related)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     history = _rows(db, SymbolHistory, dataset_id, security_id=security_id)
@@ -659,6 +789,7 @@ def series(
             "applied_actions": adjusted["applied_actions"],
             "actions": corporate_actions.visible_actions(actions, at),
             "delisting": adjusted["delisting"],
+            "factors": adjusted["factors"],
             "bars": adjusted["bars"],
         },
     )
@@ -666,6 +797,8 @@ def series(
 
 def _members(db: Session, dataset: Dataset, name: str, at: datetime) -> list[str]:
     events = _rows(db, UniverseMembership, dataset.id, universe=name)
+    if not events and name == DEFAULT_UNIVERSE and _ingested(dataset):
+        events = _default_events(db, dataset)
     if not events:
         raise HTTPException(404, "Universe not found.")
     return identity.members(events, name, at)
@@ -750,6 +883,41 @@ def actions(
     )
 
 
+def sector_classes(
+    db: Session,
+    owner: str,
+    dataset_id: str,
+    as_of: str | None = None,
+    security_id: str | None = None,
+    scheme: str | None = None,
+) -> dict:
+    """Each security's sector in force at `as_of` and published by then (domain/data/sectors)."""
+    dataset = _owned(db, owner, dataset_id, STORE)
+    at = _instant(as_of)
+    where = {k: v for k, v in (("security_id", security_id), ("scheme", scheme)) if v}
+    rows = _rows(db, SectorClassification, dataset_id, **where)
+    try:
+        found = sectors.in_force(rows, at)
+    except pit.AmbiguousRevision as error:
+        raise HTTPException(409, str(error)) from None
+    history = _rows(db, SymbolHistory, dataset_id)
+    names = sectors.schemes(_rows(db, SectorClassification, dataset_id))
+    labels = [SCHEME_LABELS[name] for name in names if name in SCHEME_LABELS]
+    return _labelled(
+        dataset,
+        {
+            "dataset_id": dataset_id,
+            "as_of": timeline.iso(at),
+            "schemes": names,
+            "scheme_label": " ".join(labels) or None,
+            "sectors": [
+                {**row, "ticker": identity.ticker_on(history, row["security_id"], at)}
+                for row in found
+            ],
+        },
+    )
+
+
 # ---------------------------------------------------------------- quality
 
 
@@ -782,8 +950,11 @@ def quality_results(db: Session, owner: str, dataset_id: str) -> dict:
 # ---------------------------------------------------------------- snapshots
 
 
-def _snapshot_name(store: Dataset, name: str, at: datetime, view: str) -> str:
-    return f"{name} as of {timeline.iso(at)} · {view} · from {store.id}"
+def _snapshot_name(store: Dataset, name: str, at: datetime, view: str, number: int = 1) -> str:
+    """One snapshot per (store version, universe, instant, view). Version 1 keeps the name
+    snapshots always had, so existing ones are found again."""
+    suffix = f" · v{number}" if number > 1 else ""
+    return f"{name} as of {timeline.iso(at)} · {view} · from {store.id}{suffix}"
 
 
 def snapshot(
@@ -795,7 +966,11 @@ def snapshot(
     snapshot. Returns (detail, created)."""
     store = _owned(db, owner, dataset_id, STORE)
     at = _instant(payload.as_of)
-    title = _snapshot_name(store, name, at, payload.view)
+    versions = _versions(db, store.id)
+    if not versions:
+        raise HTTPException(409, "This dataset has no version.")
+    parent_link, parent = versions[-1]
+    title = _snapshot_name(store, name, at, payload.view, parent_link.number)
     existing = _named(db, owner, title)
     if existing is not None:
         return _detail(db, existing), False
@@ -803,7 +978,6 @@ def snapshot(
     if not ids:
         raise HTTPException(422, f"{name} has no members as of {timeline.iso(at)}.")
     _capacity(db, owner, SNAPSHOT)
-    parent = _latest(db, store)
     bars = defaultdict(list)
     for bar in _read(parent.meta["bars"]["sha256"], BAR_TYPES):
         bars[bar["security_id"]].append(bar)
@@ -811,15 +985,18 @@ def snapshot(
     for action in _rows(db, CorporateAction, store.id):
         actions[action["security_id"]].append(action)
     history = _rows(db, SymbolHistory, store.id)
-    rows, members, applied = [], [], {}
+    rows, members, applied, factors = [], [], {}, {}
     for sid in ids:
+        related = {o: bars[o] for o in corporate_actions.related_securities(actions[sid])}
         try:
-            adjusted = corporate_actions.adjust(bars[sid], actions[sid], payload.view, at)
+            adjusted = corporate_actions.adjust(bars[sid], actions[sid], payload.view, at, related)
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         ticker = identity.ticker_on(history, sid, at)
         rows += [{"security_id": sid, "ticker": ticker, **b} for b in adjusted["bars"]]
         applied[sid] = adjusted["applied_actions"]
+        if adjusted["factors"]:
+            factors[sid] = adjusted["factors"]
         members.append(
             {
                 "security_id": sid,
@@ -899,6 +1076,8 @@ def snapshot(
                     "view": payload.view,
                     "methodology": corporate_actions.METHODOLOGY[payload.view],
                     "applied_actions": applied,
+                    # The PAF of each rights issue and spin-off, with its inputs.
+                    "factors": factors,
                 },
                 {"step": "materialize", "format": "parquet", "sha256": sha, "rows": len(rows)},
             ],
@@ -961,7 +1140,11 @@ def describe_snapshot(version: DatasetVersion, pin: dict) -> dict:
     """The provenance description of a run on one member of a snapshot."""
     meta, sid = version.meta, pin["security_id"]
     member = next((m for m in meta["members"] if m["security_id"] == sid), {})
-    prefix = "Synthetic fixture (not historical) · " if meta.get("synthetic") else ""
+    prefix = (
+        "Synthetic fixture (not historical) · "
+        if meta.get("synthetic")
+        else "User-supplied, unverified · "
+    )
     return {
         "kind": SNAPSHOT,
         "key": version.key,
@@ -1095,7 +1278,9 @@ def register_ingested(
     bars_bytes = _parquet(rows, INGESTED_TYPES)
     bars_sha = hashlib.sha256(bars_bytes).hexdigest()
     content = {"schema_version": SCHEMA_VERSION, "bars_sha256": bars_sha, "reference": reference}
-    version_sha = provenance.digest(content)
+    base_sha = provenance.digest(content)
+    added = _added_rows(db, dataset.id) if dataset is not None else _no_rows()
+    version_sha = _version_digest(base_sha, added)
     existing = _versions(db, dataset.id) if dataset is not None else []
     for link, version in existing:
         if version.sha256 == version_sha:
@@ -1124,7 +1309,7 @@ def register_ingested(
     issued = max([dataset.lineage.get("last_version", 0), *(link.number for link, _ in existing)])
     number = issued + 1
     sessions = sorted({b["time"] for b in rows})
-    counts = {"bars": len(rows), **{k: len(v) for k, v in reference.items()}}
+    counts = {"bars": len(rows), **{k: len(v) for k, v in {**reference, **added}.items()}}
     version = DatasetVersion(
         id=str(uuid.uuid4()),
         key=f"store:{dataset.id}",
@@ -1142,13 +1327,14 @@ def register_ingested(
             "rows": counts,
             "start": sessions[0] if sessions else None,
             "end": sessions[-1] if sessions else None,
-            "universes": [],
+            "universes": [DEFAULT_UNIVERSE],
             "securities": [s["security_id"] for s in reference["securities"]],
             "source_file": {k: source.get(k) for k in ("sha256", "size", "filename", "url")},
             "ingestion": {"job_id": job_id, "format": fmt},
+            "base_sha256": base_sha,
         },
     )
-    checked = quality.evaluate({**reference, "bars": rows})
+    checked = quality.evaluate({**reference, **added, "bars": rows})
     version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
     result = _store_quality(db, owner, dataset, version, checked, "ingestion")
     previous = existing[-1][1] if existing else None
@@ -1171,9 +1357,11 @@ def register_ingested(
             "checksum": {
                 "source_sha256": source["sha256"],
                 "bars_sha256": bars_sha,
+                "base_sha256": base_sha,
                 "version_sha256": version_sha,
             },
             "ingestion": {"job_id": job_id},
+            "default_universe": _default_universe(),
             "steps": [
                 *steps,
                 {"step": "store_raw", "bars_sha256": bars_sha, "rows": counts},
@@ -1194,6 +1382,243 @@ def register_ingested(
             raise HTTPException(
                 409, "The dataset changed while this version was registered. Resume the job."
             ) from None
+    return {
+        "dataset_id": dataset.id,
+        "number": number,
+        "version_id": version.id,
+        "sha256": version_sha,
+        "unchanged": False,
+        "quality": checked["status"],
+    }
+
+
+def _default_universe() -> dict:
+    """How an ingested version's universe is made, for its lineage."""
+    return {
+        "universe": DEFAULT_UNIVERSE,
+        "rule": DEFAULT_RULE,
+        "stored": "Derived on read from the bars and the exits the store records.",
+    }
+
+
+# ---------------------------------------------------------------- action and statement files
+#
+# An ingested corporate-action or financial-statement file adds rows to a user-supplied
+# store as a new version. The version reuses the latest version's bars and securities.
+# Its digest combines that version's bars-and-securities digest (`base_sha256`, the M5
+# formula) with every ingested action and statement row up to it; a store with none keeps
+# the M5 digest byte for byte.
+
+FILES = {"actions": ("actions", CorporateAction), "statements": ("observations", PitObservation)}
+ADDED = (("actions", CorporateAction), ("observations", PitObservation))
+
+
+def _no_rows() -> dict[str, list[dict]]:
+    return {name: [] for name, _ in ADDED}
+
+
+def _added_rows(db: Session, dataset_id: str) -> dict[str, list[dict]]:
+    return {
+        name: sorted(_rows(db, model, dataset_id), key=lambda r: r["id"]) for name, model in ADDED
+    }
+
+
+def _version_digest(base_sha256: str, added: dict[str, list[dict]]) -> str:
+    if not any(added.values()):
+        return base_sha256
+    return provenance.digest(
+        {"schema_version": SCHEMA_VERSION, "base_sha256": base_sha256, **added}
+    )
+
+
+def _record_key(kind: str, row: dict) -> tuple:
+    if kind == "actions":
+        return (row["security_id"], row["type"], row["ex_date"])
+    return (row["security_id"], row["field"], row["period"], row["published_at"])
+
+
+def resolve_reference(
+    db: Session, owner: str, dataset_id: str, kind: str, records: list[dict]
+) -> tuple[list[dict], list[dict], int]:
+    """Accepted action or statement records as rows of a user-supplied store:
+    (new rows, dead letters, records already stored).
+
+    A record names a security by its id or by a ticker the store has; one the store does
+    not have is a dead letter (`unknown_security`), as is the other security of a
+    spin-off or deal. A record already stored is a repeat; one that shares its key
+    (an action's security, type and ex-date; a statement revision's security, field,
+    period and publication) with a stored row but differs is a dead letter
+    (`duplicate_conflict`): stored rows are never rewritten."""
+    ingestion_target(db, owner, None, dataset_id)
+    _, model = FILES[kind]
+    ids = {s["security_id"] for s in _rows(db, Security, dataset_id)}
+    tickers: dict[str, set[str]] = defaultdict(set)
+    for interval in _rows(db, SymbolHistory, dataset_id):
+        tickers[interval["ticker"]].add(interval["security_id"])
+
+    def find(name: str | None) -> str | None:
+        if name in ids:
+            return name
+        found = tickers.get(name or "", set())
+        return next(iter(found)) if len(found) == 1 else None
+
+    stored = _rows(db, model, dataset_id)
+    by_key = {_record_key(kind, r): r for r in stored}
+    by_id = {r["id"]: r for r in stored}
+    rows, letters, repeats = [], [], 0
+
+    def reject(record: dict, reason: str, message: str) -> None:
+        plain = {k: v for k, v in record.items() if k != "row"}
+        letters.append(ingest._letter(record["row"], plain, reason, message))
+
+    for record in records:
+        sid = find(record["security"])
+        if sid is None:
+            reject(record, "unknown_security", f"{record['security']!r} is not in this dataset.")
+            continue
+        other = None
+        if kind == "actions" and record.get("other_security_id"):
+            other = find(record["other_security_id"])
+            if other is None:
+                reject(
+                    record,
+                    "unknown_security",
+                    f"The other security {record['other_security_id']!r} is not in this dataset.",
+                )
+                continue
+        row = ingest_reference.row(kind, sid, record, other)
+        found = by_key.get(_record_key(kind, row)) or by_id.get(row["id"])
+        if found is not None:
+            if ingest_reference.same_row(kind, found, row):
+                repeats += 1
+            else:
+                reject(
+                    record,
+                    "duplicate_conflict",
+                    f"The dataset has {found['id']} with the same key and other values; "
+                    "stored rows are never rewritten.",
+                )
+            continue
+        rows.append(row)
+        by_key[_record_key(kind, row)] = by_id[row["id"]] = row
+    return rows, letters, repeats
+
+
+def register_reference(
+    db: Session,
+    owner: str,
+    *,
+    dataset_id: str,
+    kind: str,
+    rows: list[dict],
+    settings: dict,
+    source: dict,
+    steps: list[dict],
+    job_id: str,
+    validation: dict,
+) -> dict:
+    """Register ingested action or statement rows as a new version of a user-supplied
+    store, reusing its latest bars. No new row registers nothing: the latest version is
+    returned with `unchanged` true."""
+    dataset = ingestion_target(db, owner, None, dataset_id)
+    versions = _versions(db, dataset.id)
+    if not versions:
+        raise HTTPException(409, "This dataset has no version.")
+    _, latest = versions[-1]
+    table, model = FILES[kind]
+    added = _added_rows(db, dataset.id)
+    added[table] = sorted([*added[table], *rows], key=lambda r: r["id"])
+    base_sha = latest.meta.get("base_sha256") or latest.sha256
+    version_sha = _version_digest(base_sha, added)
+    for link, version in versions:
+        if version.sha256 == version_sha:
+            return {
+                "dataset_id": dataset.id,
+                "number": link.number,
+                "version_id": version.id,
+                "sha256": version.sha256,
+                "unchanged": True,
+            }
+    issued = max([dataset.lineage.get("last_version", 0), *(link.number for link, _ in versions)])
+    number = issued + 1
+    bars_sha = latest.meta["bars"]["sha256"]
+    tables = {
+        "securities": _rows(db, Security, dataset.id),
+        "symbol_history": _rows(db, SymbolHistory, dataset.id),
+        "bars": _read(bars_sha, BAR_TYPES),
+        "membership": [],
+        **added,
+    }
+    counts = {**(latest.meta.get("rows") or {}), **{k: len(v) for k, v in added.items()}}
+    version = DatasetVersion(
+        id=str(uuid.uuid4()),
+        key=f"store:{dataset.id}",
+        version=number,
+        sha256=version_sha,
+        kind=STORE,
+        meta={
+            **latest.meta,
+            "rows": counts,
+            "universes": [DEFAULT_UNIVERSE],
+            "source_file": {k: source.get(k) for k in ("sha256", "size", "filename", "url")},
+            "ingestion": {"job_id": job_id, "format": settings["format"], "kind": kind},
+            "base_sha256": base_sha,
+        },
+    )
+    checked = quality.evaluate(tables)
+    version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
+    result = _store_quality(db, owner, dataset, version, checked, "ingestion", validation)
+    code, _ = provenance.code_revision()
+    link = DatasetVersionLink(
+        dataset_id=dataset.id,
+        number=number,
+        version_id=version.id,
+        lineage={
+            "source": source["name"],
+            "source_ids": source["ids"],
+            "provenance": "user-supplied",
+            "schema_version": SCHEMA_VERSION,
+            "parents": [],
+            "previous": _version_ref(latest),
+            "code_revision": code,
+            "adjustment": "None: raw records only. Adjusted views are computed on read.",
+            "adapter": {"kind": settings["format"], "version": ADAPTER_VERSION},
+            "settings": settings,
+            "checksum": {
+                "source_sha256": source["sha256"],
+                "bars_sha256": bars_sha,
+                "base_sha256": base_sha,
+                "version_sha256": version_sha,
+            },
+            "ingestion": {"job_id": job_id, "kind": kind},
+            "default_universe": _default_universe(),
+            "steps": [
+                *steps,
+                {
+                    "step": "store_reference",
+                    "table": table,
+                    "added": len(rows),
+                    "version": number,
+                    "reuses_bars_of": _version_ref(latest),
+                    "rule": "Rows are added, never rewritten; reads of an earlier version "
+                    "leave them out.",
+                },
+                {"step": "quality", "result_id": result.id, "status": checked["status"]},
+            ],
+        },
+    )
+    dataset.lineage = {**dataset.lineage, "last_version": number}
+    db.add(version)
+    db.add(link)
+    for row in rows:
+        db.add(model(dataset_id=dataset.id, version=number, **row))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            409, "The dataset changed while this version was registered. Resume the job."
+        ) from None
     return {
         "dataset_id": dataset.id,
         "number": number,
@@ -1433,12 +1858,30 @@ def delete_dataset(db: Session, owner: str, dataset_id: str) -> dict:
 def delete_version(db: Session, owner: str, dataset_id: str, number: int) -> dict:
     """Delete one version of a dataset that has others, then its unshared blob.
 
-    The store's securities and ticker intervals stay: they are shared by its versions."""
+    The store's securities and ticker intervals stay: they are shared by its versions.
+    The actions and statements a version added go with it; such a version can only be
+    deleted once no later version includes them (409 otherwise)."""
     dataset = _owned(db, owner, dataset_id)
     version = _version(db, dataset, number)
     if len(_versions(db, dataset.id)) == 1:
         raise HTTPException(409, "This is the dataset's only version: delete the dataset instead.")
     _refuse_if_referenced(db, owner, dataset, {version.id}, f"Version {number}")
+    introduced = [
+        row
+        for model in VERSIONED
+        for row in db.exec(
+            select(model).where(model.dataset_id == dataset.id, model.version == number)
+        ).all()
+    ]
+    later = max(link.number for link, _ in _versions(db, dataset.id))
+    if introduced and number != later:
+        raise HTTPException(
+            409,
+            f"Version {number} added actions or statements that later versions include: "
+            "delete the later versions first.",
+        )
+    for row in introduced:
+        db.delete(row)
     for row in db.exec(
         select(DataQualityResult).where(DataQualityResult.version_id == version.id)
     ).all():

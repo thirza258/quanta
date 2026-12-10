@@ -82,6 +82,65 @@ def universes(events: Iterable[dict]) -> list[str]:
     return sorted({e["universe"] for e in events})
 
 
+def default_membership(
+    universe: str,
+    spans: dict[str, tuple[str, str]],
+    sessions: list[str],
+    exits: Iterable[dict],
+) -> list[dict]:
+    """Membership events of a store's default universe, derived from its bars.
+
+    `spans` gives each security's first and last session, `sessions` every session of
+    the store (sorted), `exits` its delistings, mergers and acquisitions. A security
+    joins at 00:00 UTC on its first session (published then, like its ticker). It
+    leaves from 00:00 UTC on an exit's ex-date, published when the exit was; and, when
+    its bars stop before the store's last session, from the first session it misses,
+    published at that session's close: only then do the data show it."""
+    events = []
+    end = sessions[-1] if sessions else None
+    for sid, (first, last) in sorted(spans.items()):
+        joined = timeline.iso(timeline.start_of_day(first))
+        events.append(_event(f"default-{sid}-join", universe, sid, True, joined, joined))
+        if last < end:
+            gone = next(day for day in sessions if day > last)
+            events.append(
+                _event(
+                    f"default-{sid}-stop",
+                    universe,
+                    sid,
+                    False,
+                    timeline.iso(timeline.start_of_day(gone)),
+                    timeline.iso(timeline.bar_published(gone)),
+                )
+            )
+    for action in exits:
+        if action["security_id"] in spans:
+            events.append(
+                _event(
+                    f"default-{action['security_id']}-{action['id']}",
+                    universe,
+                    action["security_id"],
+                    False,
+                    timeline.iso(timeline.start_of_day(action["ex_date"])),
+                    action["published_at"],
+                    action.get("ingested_at"),
+                )
+            )
+    return events
+
+
+def _event(event_id, universe, sid, member, effective, published, ingested=None) -> dict:
+    return {
+        "id": event_id,
+        "universe": universe,
+        "security_id": sid,
+        "member": member,
+        "effective_at": effective,
+        "published_at": published,
+        "ingested_at": ingested,
+    }
+
+
 def members(events: Iterable[dict], universe: str, at: datetime) -> list[str]:
     """The security ids in `universe` at `at`, sorted."""
     groups: dict[tuple, list[pit.Revision]] = defaultdict(list)

@@ -10,7 +10,7 @@ import {
   qualityTone,
   shortHash,
 } from "@/features/data/model/labels";
-import type { DatasetSummary } from "@/features/data/model/types";
+import type { DatasetSummary, FixtureName } from "@/features/data/model/types";
 import { StatusBadge } from "@/design-system";
 import { Loading } from "@/shared/components/ui";
 import { Plus, RotateCcw } from "lucide-react";
@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 export default function Catalog() {
   const { catalog, catalogError, reloadCatalog } = useDataLab();
   const [seed, setSeed] = useState("");
+  const [fixture, setFixture] = useState<FixtureName>("synthetic-equities");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -145,6 +146,18 @@ export default function Catalog() {
     <>
       <div className="dl-toolbar">
         <label>
+          Fixture
+          <select
+            value={fixture}
+            onChange={(e) => setFixture(e.target.value as FixtureName)}
+          >
+            <option value="synthetic-equities">Synthetic equities</option>
+            <option value="synthetic-corporate-events">
+              Synthetic corporate events
+            </option>
+          </select>
+        </label>
+        <label>
           Fixture seed
           <input
             type="number"
@@ -161,7 +174,11 @@ export default function Catalog() {
           disabled={busy}
           onClick={() =>
             void run(
-              () => dataApi.loadFixture(seed === "" ? undefined : Number(seed)),
+              () =>
+                dataApi.loadFixture(
+                  seed === "" ? undefined : Number(seed),
+                  fixture,
+                ),
               "Loaded the labelled synthetic fixture.",
             )
           }

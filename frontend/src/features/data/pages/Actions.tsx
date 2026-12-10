@@ -9,12 +9,16 @@ import {
 } from "@/features/data/components/DatasetPicker";
 import { useDataLab } from "@/features/data/context";
 import { useLoad } from "@/features/data/hooks/useLoad";
+import { actionTerms } from "@/features/data/model/events";
 import { asOfParam, formatInstant } from "@/features/data/model/labels";
 import type { CorporateAction } from "@/features/data/model/types";
 import { Loading } from "@/shared/components/ui";
 import { useState } from "react";
 
-/** Splits, dividends, ticker changes and delistings known at an instant. */
+/**
+ * Splits, dividends, rights issues, spin-offs, mergers and acquisitions, ticker
+ * changes and delistings known at an instant.
+ */
 export default function Actions() {
   const { catalog } = useDataLab();
   const dataset = useChosenDataset(["security_store"]);
@@ -65,17 +69,8 @@ export default function Actions() {
     {
       key: "detail",
       header: "Terms",
-      value: (a) => a.ratio ?? a.amount ?? a.proceeds ?? "",
-      cell: (a) =>
-        [
-          a.ratio != null ? `ratio ${a.ratio}` : "",
-          a.amount != null ? `amount ${a.amount}` : "",
-          a.new_ticker ? `new ticker ${a.new_ticker}` : "",
-          a.proceeds != null ? `proceeds ${a.proceeds}` : "",
-          a.reason ? a.reason : "",
-        ]
-          .filter(Boolean)
-          .join(" · ") || "—",
+      value: (a) => actionTerms(a),
+      cell: (a) => actionTerms(a),
     },
     {
       key: "published",
@@ -143,7 +138,7 @@ export default function Actions() {
             rowKey={(a) => a.id}
             exportName="corporate-actions"
             emptyTitle="No corporate action"
-            emptyBody="None was published and ingested by this instant. User-supplied bar files carry no actions."
+            emptyBody="None was published and ingested by this instant. Upload a corporate-action file on the Ingestion page to add actions to an uploaded dataset."
           />
         </>
       )}

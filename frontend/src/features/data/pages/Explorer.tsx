@@ -15,6 +15,11 @@ import {
   formatInstant,
   VIEW_LABELS,
 } from "@/features/data/model/labels";
+import {
+  actionTerms,
+  exitTitle,
+  factorLine,
+} from "@/features/data/model/events";
 import type { Bar, View } from "@/features/data/model/types";
 import { Loading } from "@/shared/components/ui";
 import { useState } from "react";
@@ -198,12 +203,14 @@ export default function Explorer() {
                   >
                     {s.actions.map((a) => (
                       <li key={a.id}>
-                        {a.ex_date} · {a.type.replace(/_/g, " ")}
-                        {a.ratio != null ? ` · ratio ${a.ratio}` : ""}
-                        {a.amount != null ? ` · ${a.amount}` : ""}
+                        {a.ex_date} · {a.type.replace(/_/g, " ")} ·{" "}
+                        {actionTerms(a)}
                         {s.applied_actions.includes(a.id)
                           ? ""
                           : " (not applied)"}
+                        {s.factors?.[a.id] ? (
+                          <div>{factorLine(s.factors[a.id])}</div>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -215,11 +222,13 @@ export default function Explorer() {
               </section>
               {s.delisting ? (
                 <section className="dl-panel">
-                  <h2>Delisting</h2>
+                  <h2>{exitTitle(s.delisting.type)}</h2>
                   <p className="dl-muted">
                     {s.delisting.ex_date} ·{" "}
-                    {s.delisting.reason ?? "no reason given"} · proceeds{" "}
-                    {s.delisting.proceeds ?? "—"} · delisting return{" "}
+                    {s.delisting.consideration
+                      ? `${s.delisting.consideration.cash} cash + ${s.delisting.consideration.ratio} × ${s.delisting.consideration.acquirer ?? "—"} at its close ${s.delisting.consideration.acquirer_close ?? "(not yet known)"}`
+                      : (s.delisting.reason ?? "no reason given")}{" "}
+                    · proceeds {s.delisting.proceeds ?? "—"} · delisting return{" "}
                     {s.delisting.delisting_return == null
                       ? "—"
                       : `${(s.delisting.delisting_return * 100).toFixed(2)}%`}

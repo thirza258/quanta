@@ -170,6 +170,20 @@ def actions(
     return service.actions(db, account, dataset_id, as_of, security_id, type)
 
 
+@router.get("/datasets/{dataset_id}/sectors")
+def sectors(
+    dataset_id: str,
+    as_of: str | None = AsOf,
+    security_id: str | None = Query(None, max_length=80),
+    scheme: str | None = Query(None, max_length=40),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Each security's sector in force at `as_of` and published by then, never a
+    classification published later (synthetic schemes only; not GICS or ICB)."""
+    return service.sector_classes(db, account, dataset_id, as_of, security_id, scheme)
+
+
 # ---------------------------------------------------------------- M5: versions and deletion
 
 
@@ -255,6 +269,7 @@ def _settings(model, **fields):
 async def ingest(
     request: Request,
     format: Literal["csv", "parquet"] = "csv",
+    kind: Literal["bars", "actions", "statements"] = "bars",
     name: str | None = Query(None, max_length=120),
     dataset_id: str | None = Query(None, max_length=80),
     filename: str | None = Query(None, max_length=120),
@@ -272,7 +287,10 @@ async def ingest(
 ):
     """Ingest the request body, a CSV or Parquet file, as a new dataset (`name`) or a new
     version of one (`dataset_id`). Runs in the request under the owner's caps and returns
-    the job: `completed`, `paused` (resume it) or `failed` (see `error`)."""
+    the job: `completed`, `paused` (resume it) or `failed` (see `error`).
+
+    `kind` says what the file holds: bars (the default), corporate actions or financial
+    statements. Actions and statements go into an ingested dataset (`dataset_id`)."""
     _limit(request, user)
     caps = ingestion.limits(account)
     declared = request.headers.get("content-length")
@@ -296,6 +314,7 @@ async def ingest(
         name=name,
         dataset_id=dataset_id,
         format=format,
+        kind=kind,
         symbol=symbol,
         timezone=timezone,
         currency=currency,

@@ -26,6 +26,13 @@ that changes after it is written. Its files are in `blob_store.SCRATCH`.
 States: `running`, then `completed`, `paused` (the time budget ran out) or `failed`
 (`resumable` says whether a resume can help). A `running` job whose request died is
 resumable once it has not been updated for `STALE_SECONDS`.
+
+**Actions and statements** (build-queue item 2). With `kind` `actions` or `statements`
+a job reads corporate actions or financial statements the same way, page by page
+(`domain/data/ingest_reference.py`), stamps each accepted record with the time its page
+was read (`ingested_at`), and registers them as a new version of an ingested store
+(`datasets.register_reference`). Its validation (records read, accepted, rejected by
+reason) goes into the version's quality result.
 """
 
 from __future__ import annotations
@@ -42,7 +49,7 @@ from fastapi import HTTPException
 from sqlmodel import Session
 
 from quanta.db.models import Artifact
-from quanta.domain.data import ingest
+from quanta.domain.data import ingest, ingest_reference
 from quanta.services import adapters, blob_store, datasets, market_sim
 from quanta.services.adapters import IngestSettings, RestIngest  # noqa: F401  (re-exported)
 
@@ -151,6 +158,7 @@ def view(row: Artifact) -> dict:
         "state": state["state"],
         "resumable": state["resumable"],
         "format": settings["format"],
+        "kind": settings.get("kind", "bars"),
         "source": {
             k: state["source"].get(k)
             for k in ("name", "filename", "url", "sha256", "size", "media_type")
@@ -279,7 +287,7 @@ def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict
                 columns = state["columns"]
                 known = adapter.columns()
                 if columns is None and known is not None:
-                    columns = ingest.resolve_columns(known, settings.columns, rules)
+                    columns = _columns(settings, known, rules)
                 checkpoint = state["checkpoint"]
                 while not checkpoint["done"]:
                     index = checkpoint["pages_done"]
@@ -288,9 +296,13 @@ def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict
                     adapter.retries = 0
                     page = adapter.page(checkpoint["cursor"], checkpoint["rows_read"] + 1)
                     if columns is None:
-                        found = adapters._keys(page.records)
-                        columns = ingest.resolve_columns(found, settings.columns, rules)
-                    accepted, dead, counts = ingest.normalize(page.records, columns, rules)
+                        columns = _columns(settings, adapters._keys(page.records), rules)
+                    if settings.kind == "bars":
+                        accepted, dead, counts = ingest.normalize(page.records, columns, rules)
+                    else:
+                        accepted, dead, counts = ingest_reference.normalize(
+                            settings.kind, page.records, columns, rules, _now()
+                        )
                     rows_read = checkpoint["rows_read"] + len(page.records)
                     if rows_read > caps["rows"]:
                         raise _Stop(f"The source has more than {caps['rows']} rows.", False)
@@ -350,6 +362,12 @@ def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict
         raise HTTPException(409, "This job is running.") from None
 
 
+def _columns(settings: IngestSettings, available, rules: ingest.Rules) -> dict[str, str]:
+    if settings.kind == "bars":
+        return ingest.resolve_columns(available, settings.columns, rules)
+    return ingest_reference.resolve_columns(settings.kind, available, settings.columns, rules)
+
+
 def _fail(db: Session, row: Artifact, state: dict, message: str, resumable: bool) -> dict:
     db.rollback()
     _save(db, row, {**state, "state": "failed", "resumable": resumable, "error": message})
@@ -362,6 +380,9 @@ def _finish(db: Session, row: Artifact, state: dict) -> dict:
     accepted = []
     for index in range(pages):
         accepted += _lines(blob_store.SCRATCH.read(job_id, f"page-{index:06d}.jsonl"))
+    settings = IngestSettings(**state["settings"])
+    if settings.kind != "bars":
+        return _finish_reference(db, row, state, settings, accepted)
     bars, conflicts, counts = ingest.assemble(accepted)
     stats = {
         **state["stats"],
@@ -372,7 +393,6 @@ def _finish(db: Session, row: Artifact, state: dict) -> dict:
     blob_store.SCRATCH.write(job_id, "dead-final.jsonl", _jsonl(conflicts))
     if not bars:
         raise _Stop("No record could be ingested; the dead letters say why.", False)
-    settings = IngestSettings(**state["settings"])
     steps = [
         {
             "step": "fetch",
@@ -415,6 +435,11 @@ def _finish(db: Session, row: Artifact, state: dict) -> dict:
         steps=steps,
         job_id=job_id,
     )
+    return _completed(db, row, state, stats, result)
+
+
+def _completed(db: Session, row: Artifact, state: dict, stats: dict, result: dict) -> dict:
+    job_id = row.id
     for name in blob_store.SCRATCH.names(job_id):
         if name == "source" or name.startswith("page-"):
             blob_store.SCRATCH.remove(job_id, name)
@@ -434,6 +459,102 @@ def _finish(db: Session, row: Artifact, state: dict) -> dict:
     }
     _save(db, row, state)
     return view(row)
+
+
+def _reasons(job_id: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for name in blob_store.SCRATCH.names(job_id):
+        if name.startswith("dead-"):
+            for letter in _lines(blob_store.SCRATCH.read(job_id, name)):
+                counts[letter["reason"]] = counts.get(letter["reason"], 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _finish_reference(
+    db: Session, row: Artifact, state: dict, settings: IngestSettings, accepted: list[dict]
+) -> dict:
+    """Register a corporate-action or statement file's records as a new store version."""
+    job_id, kind = row.id, settings.kind
+    records, conflicts, counts = ingest_reference.assemble(kind, accepted)
+    rows, letters, repeats = datasets.resolve_reference(
+        db, row.owner, settings.dataset_id, kind, records
+    )
+    dead = [*conflicts, *letters]
+    stats = {
+        **state["stats"],
+        **counts,
+        "accepted": len(rows) + repeats,
+        "dead_letters": state["stats"]["dead_letters"] + len(dead),
+    }
+    blob_store.SCRATCH.write(job_id, "dead-final.jsonl", _jsonl(dead))
+    if not rows and not repeats:
+        raise _Stop("No record could be ingested; the dead letters say why.", False)
+    reasons = _reasons(job_id)
+    validation = {
+        "kind": kind,
+        "job_id": job_id,
+        "rows_read": stats["rows_read"],
+        "accepted": stats["accepted"],
+        "added": len(rows),
+        "already_stored": repeats,
+        "dead_letters": stats["dead_letters"],
+        "reasons": reasons,
+        "status": "warn" if stats["dead_letters"] else "pass",
+    }
+    keys = {
+        "actions": ["security_id", "type", "ex_date"],
+        "statements": ["security_id", "field", "period", "published_at"],
+    }
+    steps = [
+        {
+            "step": "fetch",
+            "adapter": settings.format,
+            "source": state["source"]["name"],
+            "pages": state["checkpoint"]["pages_done"],
+            "rows_read": stats["rows_read"],
+            "retries": stats["retries"],
+            "attempts": state["attempts"],
+        },
+        {
+            "step": "validate_schema",
+            "kind": kind,
+            "columns": state["columns"],
+            "required": list(ingest_reference.REQUIRED[kind]),
+        },
+        {
+            "step": "normalize_timestamps",
+            "timezone": settings.timezone,
+            "convention": "Instants normalised to UTC. A bare publication date is the end of "
+            "that day (in the timezone setting, else UTC); a bare ex-date is the session date, "
+            "in effect from 00:00 UTC.",
+        },
+        {
+            "step": "stamp_ingestion_time",
+            "field": "ingested_at",
+            "rule": "Each accepted record carries the time Quanta read its page.",
+        },
+        {
+            "step": "deduplicate",
+            "key": keys[kind],
+            "dropped": counts["duplicates_dropped"],
+            "conflicts": counts["conflicts"],
+            "already_stored": repeats,
+        },
+        {"step": "dead_letters", "count": stats["dead_letters"], "job_id": job_id},
+    ]
+    result = datasets.register_reference(
+        db,
+        row.owner,
+        dataset_id=settings.dataset_id,
+        kind=kind,
+        rows=rows,
+        settings=settings.recorded(),
+        source=state["source"],
+        steps=steps,
+        job_id=job_id,
+        validation=validation,
+    )
+    return _completed(db, row, state, stats, result)
 
 
 # ---------------------------------------------------------------- reads and deletion
@@ -466,7 +587,7 @@ def dead_letters(db: Session, owner: str, job_id: str, offset: int = 0, limit: i
         "offset": offset,
         "limit": limit,
         "counts": counts,
-        "reasons": ingest.REASONS,
+        "reasons": ingest_reference.REASONS,
         "dead_letters": letters[offset : offset + limit],
     }
 

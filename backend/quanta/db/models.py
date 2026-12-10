@@ -457,8 +457,13 @@ class CorporateAction(SQLModel, table=True):
     """A raw corporate action as published; adjustments read it and never change it.
 
     `type` is split, reverse_split, stock_dividend (with `ratio`, new shares per old),
-    cash_dividend (`amount` per share), delisting (`reason`, `proceeds`) or
-    symbol_change (`new_ticker`). It takes effect on `ex_date`.
+    cash_dividend (`amount` per share), delisting (`reason`, `proceeds`),
+    symbol_change (`new_ticker`), rights_issue (`ratio` new shares per share at
+    subscription `price`), spin_off (`ratio` shares of `other_security_id` per share), or
+    merger and acquisition (recorded on the target: `cash` and `ratio` shares of the
+    acquirer `other_security_id` per target share). It takes effect on `ex_date`.
+    `version` is the number of the dataset version that added the row; None for a
+    store's first version (every fixture row).
     """
 
     __table_args__ = (Index("ix_corporateaction_dataset_security", "dataset_id", "security_id"),)
@@ -474,10 +479,17 @@ class CorporateAction(SQLModel, table=True):
     new_ticker: str | None = None
     proceeds: float | None = None
     reason: str | None = None
+    price: float | None = None
+    cash: float | None = None
+    other_security_id: str | None = None
+    version: int | None = None
 
 
 class PitObservation(SQLModel, table=True):
-    """One revision of a fact (security, field, period) with its four times."""
+    """One revision of a fact (security, field, period) with its four times.
+
+    `version` is the number of the dataset version that added it; None for a store's
+    first version."""
 
     __table_args__ = (
         Index("ix_pitobservation_dataset_security_field", "dataset_id", "security_id", "field"),
@@ -492,6 +504,30 @@ class PitObservation(SQLModel, table=True):
     published_at: str
     ingested_at: str | None = None
     effective_at: str | None = None
+    version: int | None = None
+
+
+class SectorClassification(SQLModel, table=True):
+    """A security's sector in a scheme from `effective_from` (inclusive) to
+    `effective_to` (exclusive, or open), as published at `published_at`.
+
+    A reclassification is a new row; the interval it ends is closed by a revision with
+    the same (security, scheme, effective_from) published later (domain/data/sectors.py).
+    """
+
+    __table_args__ = (
+        Index("ix_sectorclassification_dataset_security", "dataset_id", "security_id"),
+    )
+    dataset_id: str = Field(primary_key=True)
+    id: str = Field(primary_key=True)
+    security_id: str
+    scheme: str
+    sector: str
+    effective_from: str
+    effective_to: str | None = None
+    published_at: str
+    ingested_at: str | None = None
+    version: int | None = None
 
 
 class UniverseMembership(SQLModel, table=True):

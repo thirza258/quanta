@@ -51,10 +51,13 @@ No table has a foreign key, like `artifact` and `researchjob`. Every row below `
 | `datasetversionlink` | `dataset_id`, `number`, `version_id`, `lineage` (JSON), `created_at` | Primary key (dataset_id, number); unique on (dataset_id, version_id). Ties a dataset to a `datasetversion` row |
 | `security` | `dataset_id`, `id`, `name`, `asset_class`, `currency`, `listed_on` | `id` is the stable security id, independent of any ticker |
 | `symbolhistory` | `dataset_id`, `security_id`, `valid_from`, `ticker`, `valid_to`, `published_at` | A ticker valid from `valid_from` (inclusive) to `valid_to` (exclusive, or open) |
-| `corporateaction` | `dataset_id`, `id`, `security_id`, `type`, `ex_date`, `published_at`, `ingested_at`, `ratio`, `amount`, `new_ticker`, `proceeds`, `reason` | Raw records as published |
-| `pitobservation` | `dataset_id`, `id`, `security_id`, `field`, `period`, `value`, `event_time`, `published_at`, `ingested_at`, `effective_at` | One revision of one fact |
+| `corporateaction` | `dataset_id`, `id`, `security_id`, `type`, `ex_date`, `published_at`, `ingested_at`, `ratio`, `amount`, `new_ticker`, `proceeds`, `reason`, `price`, `cash`, `other_security_id`, `version` | Raw records as published. `version` is the store version that added the row: null for a store's first version, set for rows an ingested action file adds |
+| `pitobservation` | `dataset_id`, `id`, `security_id`, `field`, `period`, `value`, `event_time`, `published_at`, `ingested_at`, `effective_at`, `version` | One revision of one fact. `version` as for actions |
 | `universemembership` | `dataset_id`, `id`, `universe`, `security_id`, `member`, `effective_at`, `published_at`, `ingested_at` | A join (`member` true) or a departure |
-| `dataqualityresult` | `id`, `owner`, `dataset_id`, `version_id`, `trigger`, `status`, `config` (JSON), `config_sha256`, `results` (JSON), `created_at` | One stored run of the rules. `trigger` is `registration` or `request` |
+| `sectorclassification` | `dataset_id`, `id`, `security_id`, `scheme`, `sector`, `effective_from`, `effective_to`, `published_at`, `ingested_at`, `version` | A sector over an effective date range, published at a time (see [Sectors](#sectors-point-in-time)) |
+| `dataqualityresult` | `id`, `owner`, `dataset_id`, `version_id`, `trigger`, `status`, `config` (JSON), `config_sha256`, `results` (JSON), `created_at` | One stored run of the rules. `trigger` is `registration`, `request` or `ingestion`. An ingestion of actions or statements adds `results.validation` |
+
+Migration `0009_add_sectors_and_action_terms` (down revision `0008`) adds `sectorclassification`, the four `corporateaction` columns and `pitobservation.version`. Existing rows keep null in every new column, which reads as before.
 
 ### Dataset versions and lineage
 
@@ -62,7 +65,7 @@ Each dataset has, for now, one version, number 1. It is an ordinary `datasetvers
 
 | Dataset kind | `datasetversion.key` | `sha256` | `meta` |
 | --- | --- | --- | --- |
-| `security_store` | `store:<dataset id>` | Digest of `{schema_version, bars_sha256, reference rows}`: the whole store's content | `label`, `source`, `synthetic`, `schema_version`, `settings`, `bars` (`sha256`, `rows`, `size`), row counts, `start`, `end`, `universes` |
+| `security_store` | `store:<dataset id>` | Digest of `{schema_version, bars_sha256, reference rows}`: the whole store's content. Sector rows are included only when the store has any, so a store without them keeps its digest | `label`, `source`, `synthetic`, `schema_version`, `settings`, `bars` (`sha256`, `rows`, `size`), row counts, `start`, `end`, `universes` |
 | `universe_snapshot` | `snapshot:<dataset id>` | SHA-256 of the snapshot's Parquet bytes | `label`, `source`, `synthetic`, `universe`, `as_of`, `view`, `methodology`, `members` (id, ticker, bars, first and last session, applied actions), `bars`, `size`, `start`, `end`, `parent` |
 
 The dataset id in the key keeps two owners' identical fixtures from colliding on (key, sha256). The `quality` column of a store version holds the status and configuration digest of the check run at registration.
@@ -113,12 +116,15 @@ Raw records, never changed by any view:
 | `cash_dividend` | `amount` > 0 | Cash per share, on the share basis of the ex-date |
 | `delisting` | `reason`, `proceeds` | Ends the security's history. `proceeds` is the cash per share, 0 for a bankruptcy |
 | `symbol_change` | `new_ticker` | Changes no price. `symbolhistory` holds the intervals |
+| `rights_issue` | `ratio` N > 0, `price` S > 0 | N new shares offered per share held, at subscription price S per new share |
+| `spin_off` | `ratio` n > 0, `other_security_id` | n shares of the spun-off security per share held. The spun-off security has its own bars from the ex-date |
+| `merger`, `acquisition` | `cash` ≥ 0 and `ratio` ≥ 0, not both 0; `other_security_id` when `ratio` > 0 | Recorded on the target: `cash` per target share and `ratio` acquirer shares per target share (cash, stock or mixed consideration). Ends the target's history on the ex-date, like a delisting |
 
-**Deferred:** mergers, acquisitions, spin-offs and rights issues. Registering a store that holds one is refused with a message that says so. Their adjustment rules depend on terms (exchange ratios, cash legs, subscription prices) that the synthetic fixture does not model. They are left to a later milestone rather than given a rule nobody tests.
+Rights issues, spin-offs, mergers and acquisitions came with build-queue item 8. Their factors are in [Rights issues, spin-offs, mergers and acquisitions](#rights-issues-spin-offs-mergers-and-acquisitions).
 
 ## Adjusted views
 
-`GET …/securities/{security_id}/series?view=…&as_of=…` computes each view on read, from the raw bars and the actions visible at `as_of`. Each response names its `view`, its `methodology` (the text below), and `applied_actions`: the ids of the actions that changed at least one returned bar, by ex-date. It also lists the visible `actions` and any `delisting`.
+`GET …/securities/{security_id}/series?view=…&as_of=…` computes each view on read, from the raw bars and the actions visible at `as_of`. Each response names its `view`, its `methodology` (the text below), and `applied_actions`: the ids of the actions that changed at least one returned bar, by ex-date. It also lists the visible `actions`, any `delisting` (or merger or acquisition), and `factors`: by action id, the factor of each rights issue and spin-off, with its inputs, or the reason it is not applied.
 
 **Notation.** For a bar on session t: `P_t` is the raw close. `r` is a share action's ratio (new shares per old). `r_t` is the product of the ratios of share actions with ex-date t, or 1 when there is none. `D_t` is the sum of cash dividends per share with ex-date t.
 
@@ -130,6 +136,8 @@ At instant `at`, the views use only:
 - the actions that are public (`published_at <= at`) and in effect (`ex_date` 00:00 UTC `<= at`).
 
 An action whose ex-date is on or before the first returned bar changes nothing. A series "as of" a date before a split was announced, or announced but not yet effective, is the raw series (`test_a_view_as_of_a_date_before_the_split_was_known_is_raw`).
+
+A rights issue's or spin-off's factor needs the ex-date close, and a stock deal's exit value needs the acquirer's close on the completion date. Each applies only once that session has closed by `at` (21:00 UTC). Before that, the action is listed but not applied (`test_a_factor_needing_an_ex_date_close_waits_for_that_close`).
 
 ### `raw`
 
@@ -192,15 +200,59 @@ Its ex-day return is 10.70 / 10.50 = 1.01905. The dividend-adjusted series gives
 
 With a 2:1 split on a fifth session (close 5.30), the index starts at 10.00 / 2 = 5.00 and its last value is 5.4549… × 2 × 5.30 / 10.40 = 5.5598….
 
+### Rights issues, spin-offs, mergers and acquisitions
+
+**Source.** The factors are those of the MSCI Corporate Events Methodology, May 2020 (<https://www.msci.com/eqb/methodology/meth_docs/MSCI_CEMethodology_May2020.pdf>):
+
+- Appendix I, "PAF Formulas and Definitions" (formulas on pp. 83–85). The price adjustment factor is `PAF = [Cum Price Formula] / [Ex Price Formula]`:
+  - rights issue: "If Issue P is < P(t) then [(P(t) * (Shares Before + Shares Issued) − Shares Issued * Issue P) / Shares Before] / [P(t)] else PAF=1";
+  - spin-off, spun-off security traded on the ex-date: "[P(t) + Spun Off P(t) * Spun Off Shares Issued / Shares Before] / [P(t)]".
+- Appendix I, "Terms/abbreviations" (pp. 86–87): P(t) is the "Closing price on the ex-date", and Spun Off P(t) the "Closing price of the spun off security on the ex-date".
+- Section 2.1.2, "Deletion price" (p. 11): a target that has ceased trading is deleted "at a price that reflects the terms of the relevant deal", which for shares or cash and shares "is calculated based on the terms of the acquisition and the market price of the acquirer".
+
+With N = Shares Issued / Shares Before, S = Issue P, n = Spun Off Shares Issued / Shares Before and Q = Spun Off P(t), the formulas are, with P the raw ex-date close:
+
+| Event | PAF | Value per share V = P · (PAF − 1) |
+| --- | --- | --- |
+| Rights issue | (P · (1 + N) − N · S) / P when S < P; else 1 | N · (P − S) |
+| Spin-off | (P + n · Q) / P | n · Q |
+
+**Which view applies what.** The views below are this repository's own choice, built on the existing definitions above. They are not MSCI conventions:
+
+- `raw`: nothing.
+- `split_adjusted`: nothing. These events change no share basis of the security itself.
+- `dividend_adjusted`: every price before the ex-date is multiplied by 1 / PAF, which is how a cash dividend is applied (V in place of D).
+- `total_return`: V is counted as value paid in kind on the ex-date, like a dividend: `TR_t = TR_(t−1) · (P_t + V_t) / P_(t−1)`.
+
+**Mergers and acquisitions.** The target's bars end before the ex-date (the completion date), and no view adds a bar. Following MSCI §2.1.2, the response's exit (`delisting`, with `type` merger or acquisition) values the target at `cash + ratio × the acquirer's close on the completion date`. It gives `proceeds`, `consideration` (cash, ratio, acquirer, the acquirer's close and session) and `delisting_return` = proceeds / last close − 1, reported and not compounded. A stock leg's proceeds are null until that session has closed. The acquirer's own share count rises by `ratio` per target share, which the fixture's shares-outstanding observations record.
+
+**Worked examples** (`test_data_events.py`):
+
+| Event | Inputs | Result |
+| --- | --- | --- |
+| Rights issue | Closes 19.50, 20.00, 18.40 (ex); N = 0.25, S = 12 | V = 0.25 × (18.40 − 12) = 1.60; PAF = 20.00 / 18.40 = 1.0870. Dividend-adjusted closes 17.94, 18.40, 18.40. Total return 19.50, 20.00, 20.00: no jump through the event |
+| Rights issue, out of the money | S ≥ P | PAF = 1; the factor is reported as not applied, with the reason |
+| Spin-off | Parent 48, 50, 40 (ex); child's ex-date close 20; n = 0.5 | V = 10; PAF = 50 / 40 = 1.25. Dividend-adjusted 38.40, 40, 40. Total return 48, 50, 50 |
+| Cash acquisition | 33 cash | proceeds 33 |
+| Stock merger | 0.75 acquirer shares; acquirer close 44 | proceeds 0.75 × 44 = 33 |
+| Mixed merger | 10 cash + 0.5 acquirer shares; acquirer close 44 | proceeds 10 + 22 = 32 |
+
+**Invariants**, tested on the corporate-events fixture for every event:
+
+- **Total-return continuity.** Through each ex-date the total-return view recovers the return the fixture planted (to 1e-3 in log terms, the rounding of stored prices), so the event adds no jump of its own. On each ex-date the dividend-adjusted and total-return returns agree.
+- **Share-count consistency.** Shares outstanding move by each event's terms. A rights issue multiplies them by 1 + N. A spin-off leaves the parent's unchanged and gives the spun-off security n × the parent's. The acquirer gains `ratio` shares per target share, and none for cash. `corporate_actions.entitlement` states what one share held before an event becomes.
+- **Raw data is never overwritten.** Every view of every new action leaves the stored bars byte for byte (`test_raw_bars_are_byte_identical_after_every_view_of_the_new_actions`).
+- **Lineage.** A snapshot's `adjust` step records `factors`: each member's PAFs with their inputs and the MSCI source.
+
 ### Delistings
 
 A delisting adds no bar. The series ends at the last session. The response's `delisting` gives:
 
-- the action id, the ex-date and the reason;
+- the action id, `type`, the ex-date and the reason;
 - `proceeds`;
 - `delisting_return` = proceeds / last close − 1, which is −100% for the fixture's bankruptcy.
 
-It is reported, not compounded into the index.
+It is reported, not compounded into the index. Mergers and acquisitions are reported the same way (above).
 
 ### Cross-check
 
@@ -213,7 +265,21 @@ The fixture builds raw prices from planted total returns `r_t`. Each session, `P
   - an announced removal keeps the security a member until its effective date;
   - a late listing joins on the effective date of its addition, not at its announcement;
   - a delisted security is a member before its delisting date and not from that date.
-- **The security master keeps delisted securities.** `GET …/securities?as_of=…` lists every security listed by then. A delisted one has `status: "delisted"` and `delisted_on`. A security not yet listed is omitted.
+- **The security master keeps delisted securities.** `GET …/securities?as_of=…` lists every security listed by then. A delisted, merged or acquired one has `status: "delisted"`, `delisted_on` and `exit_type`. A security not yet listed is omitted.
+
+### The default universe of an ingested store
+
+Build-queue item 2. Every ingested store has a universe, `ALL`, so snapshots, research store runs and risk portfolios work on uploaded data:
+
+- **Members.** Every security of the store's latest version.
+- **Joining.** A security joins at 00:00 UTC on its first session, published then.
+- **Leaving.** It leaves from 00:00 UTC on the ex-date of a delisting, merger or acquisition the store records, published when that action was. When its bars stop before the store's last session, it leaves from the first session it misses. That is known only at that session's close (21:00 UTC), so a query before then still lists it.
+- **Not a delisting.** Bars that stop do not make a security "delisted" in the master; only a recorded action does.
+- **Still trading.** A security that trades to the store's last session stays a member.
+
+The universe is derived on read from the bars (one DuckDB `GROUP BY` over the version's Parquet file) and the actions. It is never stored, so versions ingested before item 2 have it too. `GET /datasets/{id}` lists it in `universes`; each new ingested version records `universes: ["ALL"]` in its meta and the rule in its lineage (`default_universe`).
+
+A snapshot is named per store version from version 2 on (`… · from <store> · v2`), so a new version makes a new snapshot; version 1 keeps the name snapshots always had.
 
 ## Quality rules
 
@@ -226,7 +292,7 @@ The fixture builds raw prices from planted total returns `r_t`. Each session, `P
 | `timestamp_order` | A security's bars do not strictly increase in stored order. An observation is published before its event or more than `max_lag_days` after it. Anything is ingested before it was published, or has an unreadable time | `max_lag_days` (400) |
 | `price_sanity` | A price is at or below `min_price`; high is below low; high and low do not bracket open and close | `min_price` (0) |
 | `volume_sanity` | A volume is negative, zero (unless allowed), or above `spike_multiple` times the security's median | `spike_multiple` (25), `allow_zero` (false) |
-| `adjustment_consistency` | Several checks: <ul><li>a share ratio is not positive or does not fit its type;</li><li>on a share action's ex-date the raw close does not move by about `1 / r`: \|ln(P_x · r / P_prev)\| > `tolerance`;</li><li>a dividend is not below the previous close;</li><li>a symbol change has no ticker interval starting on its date;</li><li>bars continue after a delisting;</li><li>a close-to-close move beyond `max_unexplained_move` (in log terms) has no share action.</li></ul> | `tolerance` (0.25), `max_unexplained_move` (0.5) |
+| `adjustment_consistency` | Several checks: <ul><li>a share ratio is not positive or does not fit its type;</li><li>on a share action's ex-date the raw close does not move by about `1 / r`: \|ln(P_x · r / P_prev)\| > `tolerance`;</li><li>a dividend is not below the previous close;</li><li>a rights issue lacks a positive ratio and price; a spin-off lacks a positive ratio or its spun-off security has no bar on the ex-date; a merger or acquisition has negative terms, no terms, or a share leg whose acquirer has no bars;</li><li>a symbol change has no ticker interval starting on its date;</li><li>bars continue after a delisting, merger or acquisition;</li><li>a close-to-close move beyond `max_unexplained_move` (in log terms) has no share action, rights issue or spin-off.</li></ul> | `tolerance` (0.25), `max_unexplained_move` (0.5) |
 
 **Configuration.** The request body is:
 
@@ -246,7 +312,11 @@ The fixture builds raw prices from planted total returns `r_t`. Each session, `P
   - `pass` otherwise.
 - The stored row keeps the configuration and its SHA-256, so a result says exactly what was checked. Results are listed with `GET …/quality`, newest first.
 
-The clean fixture passes every rule. A corrupted copy fails each one (`test_a_corrupted_copy_fails_each_rule`). A store is stored as given, faults included: raw data is kept, never repaired. A view that meets a missing or non-positive price returns 422 and points to the rules.
+`missing_values` also checks each new type's required terms (a rights issue's ratio and price, a spin-off's ratio and spun-off security). `duplicates` and `timestamp_order` cover sector rows: two rows sharing (security, scheme, effective from, published, ingested), and a row ingested before it was published.
+
+**Validation of an ingested file.** An ingestion of actions or statements adds `validation` to the quality result of the version it makes: the records read, added and already stored, the dead letters by reason, and `status` (`warn` when any record was rejected, else `pass`). The Quality page shows it.
+
+Both clean fixtures pass every rule. A corrupted copy fails each one (`test_a_corrupted_copy_fails_each_rule`). A store is stored as given, faults included: raw data is kept, never repaired. A view that meets a missing or non-positive price returns 422 and points to the rules.
 
 ## Research runs on an as-of universe
 
@@ -272,6 +342,8 @@ The clean fixture passes every rule. A corrupted copy fails each one (`test_a_co
 - the random-timing seed is derived from the copy, so it differs from the seed of the same specification on its own synthetic data. It is the same for every rerun and reproduction of the store run;
 - the research note's limitations say the data is one member of an as-of universe built from a labelled synthetic fixture, not historical.
 
+**Ingested data.** A store run on an ingested store's `ALL` universe works the same way. Its `provenance.dataset` has `synthetic: false` and a label that starts "User-supplied, unverified ·", never "historical". A risk portfolio made from such a snapshot (`POST /api/v1/risk/portfolios/from-snapshot`) keeps the user-supplied label (`test_a_store_run_and_a_risk_portfolio_read_ingested_data`).
+
 **The run.**
 
 - The worker reads the snapshot's verified bytes, takes the member's bars, and runs the usual pipeline. The strategy contract is unchanged: one asset, a long or cash signal.
@@ -294,14 +366,15 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 
 | Method | Path | Success | Purpose |
 | --- | --- | --- | --- |
-| POST | `/datasets/fixtures` | 201, or 200 when already loaded | Load the synthetic fixture. Optional body `{seed}` (default 7). Idempotent per owner and seed. 409 at 50 stores |
+| POST | `/datasets/fixtures` | 201, or 200 when already loaded | Load a synthetic fixture. Optional body `{seed, fixture}`: seed 7 and `synthetic-equities` by default, or `synthetic-corporate-events`. Idempotent per owner, fixture and seed. 409 at 50 stores |
 | GET | `/datasets` | 200 | The owner's datasets, each labelled, with its latest version |
-| GET | `/datasets/{id}` | 200 | Detail: versions with meta and lineage, and recent quality results |
+| GET | `/datasets/{id}` | 200 | Detail: versions with meta and lineage, `universes` (with `ALL` for an ingested store), and recent quality results |
 | GET | `/datasets/{id}/securities?as_of=&ticker=` | 200 | The security master as of an instant, with tickers, status and delisting date; `ticker` resolves a ticker on that day |
 | GET | `/datasets/{id}/securities/{security_id}/series?view=&as_of=` | 200 | A view (`raw` by default) with methodology, applied action ids, visible actions, delisting and bars |
 | GET | `/datasets/{id}/universes/{universe}?as_of=` | 200 | The members at an instant, with tickers. 404 for an unknown universe |
 | POST | `/datasets/{id}/universes/{universe}/snapshots` | 201, or 200 when identical | Body `{as_of, view}` (`total_return` by default). 422 when the universe is empty then; 409 at 200 snapshots |
 | GET | `/datasets/{id}/observations?as_of=&security_id=&field=` | 200 | The latest revision of each fact visible at the instant |
+| GET | `/datasets/{id}/sectors?as_of=&security_id=&scheme=` | 200 | Item 8. Each security's sector in force and published at the instant, with its ticker then, the `schemes` and their `scheme_label` |
 | POST | `/datasets/{id}/quality` | 201 | Run the rules (optional configuration) and store the result |
 | GET | `/datasets/{id}/quality` | 200 | The stored results, newest first |
 | GET | `/datasets/{id}/securities/{security_id}/series?version=` | 200 | M5: `version` reads an earlier version's bars (default the latest) |
@@ -310,7 +383,7 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 | DELETE | `/datasets/{id}` | 204 | M5. Delete a dataset no run, portfolio or derived dataset uses; 409 names what uses it |
 | DELETE | `/datasets/{id}/versions/{number}` | 204 | M5. Delete one unused version; 409 when it is the only one (delete the dataset) or in use |
 | GET | `/usage` | 200 | M5. Retained and staged bytes against the cap, counts against limits, the ingestion caps |
-| POST | `/ingest?format=&name=` or `&dataset_id=` | 201 | M5. The request body is the file (CSV or Parquet). Settings in the query: `filename`, `symbol`, `timezone`, `currency`, `asset_class`, `delimiter`, `synthetic`, `page_rows`, `columns` (JSON). Returns the job. 413 over the upload cap, 409 over the quota or for a taken name |
+| POST | `/ingest?format=&name=` or `&dataset_id=` | 201 | M5. The request body is the file (CSV or Parquet). Settings in the query: `kind` (`bars` by default, `actions` or `statements`, which need `dataset_id`), `filename`, `symbol`, `timezone`, `currency`, `asset_class`, `delimiter`, `synthetic`, `page_rows`, `columns` (JSON). Returns the job. 413 over the upload cap, 409 over the quota, for a taken name or for actions into a fixture |
 | POST | `/ingest/rest` | 201 | M5. JSON body: the same settings and `url`, plus `records_key`, `next_key`, `page_param`. Signed-in owners and allowlisted https hosts only |
 | GET | `/jobs` | 200 | M5. The owner's ingestion jobs, newest first |
 | GET | `/jobs/{job_id}` | 200 | M5. One job: state, statistics, checkpoint, result |
@@ -343,6 +416,39 @@ Uploads, REST ingestion, resumes and deletes share the `data` budget of 20 a min
 | `syn-sec-0008` SYN.H | Quarterly cash dividends |
 
 Prices are stored to four decimals. The test fixture `Fixture.facts` names every planted event, with its dates and action ids.
+
+**Sectors.** Each security has a sector in the synthetic scheme `SYN-SECTORS`, from its listing. Two reclassifications are planted. SYN.C moves to "Communication" at session 500, announced at 490. SYN.F moves to "Financials" at session 380, published late at session 390. The scheme's label says it is not GICS, ICB or any vendor's classification, and its sector names are generic words.
+
+### The corporate-events fixture
+
+`fixtures.synthetic_corporate_events(seed=7)`, loaded with `{"fixture": "synthetic-corporate-events"}`, has seven made-up companies over 504 weekday sessions from 2020-01-02 and one universe, `SYN-EVENTS`. It is labelled synthetic, like the first. It is a separate fixture so that the equities fixture, and the exercises that count its members, are unchanged.
+
+| Security | Planted event |
+| --- | --- |
+| `syn-evt-0001` SYN.R | Rights issue at session 200, announced at 180: one new share per four held (N = 0.25) at 70% of the close at notice |
+| `syn-evt-0002` SYN.P | Spins off `syn-evt-0003` at session 260, announced at 240: half a share per share held |
+| `syn-evt-0003` SYN.S | Lists on the spin-off's ex-date |
+| `syn-evt-0004` SYN.Q | The acquirer: issues shares in two mergers |
+| `syn-evt-0005` SYN.T | Acquired for cash at session 300, announced at 270 |
+| `syn-evt-0006` SYN.U | Merged into SYN.Q for shares at session 330, announced at 300 |
+| `syn-evt-0007` SYN.V | Merged into SYN.Q for cash and shares at session 420, announced at 390 |
+
+Raw prices come from planted total returns, so the invariants above are checked against known values. On a rights issue's ex-date `P = (C · e^r + N · S) / (1 + N)`. On a spin-off's ex-date `P = C · e^r − n · Q`, with Q the spun-off security's first close. Shares outstanding are point-in-time observations.
+
+## Sectors, point in time
+
+A row of `sectorclassification` says a security is in `sector` of `scheme` from `effective_from` (inclusive) to `effective_to` (exclusive, or open), as published at `published_at`. Rows are never rewritten:
+
+- **A reclassification** is a new row.
+- **Closing the old interval.** A revision of the old interval closes it: a row with the same (security, scheme, effective from) and a later publication.
+
+`domain/data/sectors.in_force(rows, at)` returns each (security, scheme)'s classification in force at `at` and published by then:
+
+1. Each interval's latest visible revision is found by `pit.as_of`. A revision is visible when published by `at` and in effect (`effective_from` 00:00 UTC ≤ `at`).
+2. Of those, the intervals that contain the day of `at` remain.
+3. When two remain, the later `effective_from` wins.
+
+A late-published reclassification is therefore invisible until its publication. A query between its effective date and its publication sees the old sector (`test_a_late_published_reclassification_is_not_seen_before_its_publication`). A property test checks that no query reveals anything published after it. Sector data is synthetic fixture data only.
 
 ## Ingestion (M5)
 
@@ -398,9 +504,39 @@ A completed ingestion registers an immutable M4 `security_store` version: one Pa
 
 Ingested data is labelled **user-supplied**: `origin` is `user_supplied`, `synthetic` is false and the label says "provenance not verified by Quanta". Nothing user-supplied is called historical or verified. An upload may set `synthetic=true`, which labels it synthetic.
 
-Each version's lineage records `source_ids` (`upload:sha256:<sha>` or `rest:<url>`), `provenance: "user-supplied"`, the previous version, the adapter and its version, the settings, the schema version, the checksums (`source_sha256`, `bars_sha256`, `version_sha256`), the job id and the steps `fetch`, `validate_schema`, `normalize_timestamps`, `deduplicate`, `order`, `dead_letters`, `store_raw` and `quality`. The quality rules run on every ingestion (`trigger: "ingestion"`).
+Each version's lineage records `source_ids` (`upload:sha256:<sha>` or `rest:<url>`), `provenance: "user-supplied"`, the previous version, the adapter and its version, the settings, the schema version, the checksums (`source_sha256`, `bars_sha256`, `base_sha256`, `version_sha256`), the job id, `default_universe` (the rule above), and the steps `fetch`, `validate_schema`, `normalize_timestamps`, `deduplicate`, `order`, `dead_letters`, `store_raw` and `quality`. The quality rules run on every ingestion (`trigger: "ingestion"`).
 
-Ingested data has no corporate actions, observations or universe membership, so it can be explored, diffed and quality-checked, but no research store run can read it yet.
+**Digests.** A version's `base_sha256` is the M5 digest of its bars and securities. When the store holds no ingested action or statement, the version's digest is that digest, byte for byte as before item 2: re-uploading the same file is still `unchanged`. Otherwise the digest covers the base and every ingested action and statement row up to that version.
+
+### Corporate-action and statement files
+
+Build-queue item 2. `kind=actions` or `kind=statements` reads a CSV or Parquet file of corporate actions or financial statements into an ingested store (`dataset_id`). The pure module is `domain/data/ingest_reference.py`, and it reuses the bar rules for numbers, symbols, time zones and dead letters.
+
+| Kind | Required columns | Optional |
+| --- | --- | --- |
+| `actions` | `type`, `ex_date`, `published_at`, and `symbol` or `security_id` | `ratio`, `amount`, `price`, `cash`, `proceeds`, `other_security_id`, `reason`, `id` |
+| `statements` | `field`, `period`, `value`, `event_time`, `published_at`, and `symbol` or `security_id` | `effective_at`, `id` |
+
+- **Point in time.** Every time is normalised to UTC. A naive time is a dead letter unless `timezone` is set. Each bare date has the conservative reading:
+  - `published_at`: the end of that day (in `timezone`, else UTC), so a record is never visible before it could have been known;
+  - `event_time`: the end of that day;
+  - `ex_date`: the session, in effect from 00:00 UTC;
+  - `effective_at`: the start of that day.
+
+  The views, the master, the universes and the observations then read the rows with the usual rules.
+- **Ingestion time.** Quanta stamps every accepted record's `ingested_at` with the instant it read the record's page.
+- **Dead letters.**
+  - `unknown_type`.
+  - `unsupported_type`: symbol changes, because an ingested store's tickers come from its bars.
+  - `missing_field` and `bad_terms`, for the terms each type needs.
+  - `unknown_security`: the symbol, or the spun-off or acquiring security, is not in the store.
+  - `bad_name`, and the bar reasons.
+  - `duplicate_conflict`. Within a file, two records that share a key but differ conflict: an action's key is (security, type, ex-date), a statement revision's is (security, field, period, published). A record that differs from a stored row with its key also conflicts, because stored rows are never rewritten.
+
+  A record already stored is counted, not added. A file whose records are all already stored is `unchanged`. A file with no usable record fails.
+- **A new version.** Accepted rows are added to the store's tables with `version` set to the new version's number. The version reuses the latest version's bars blob and securities. Reads of an earlier version (`series?version=1`) leave later rows out. The lineage adds `stamp_ingestion_time` and `store_reference` (the table, the rows added and the version whose bars it reuses).
+- **Validation.** The validation summary goes into the version's quality result (above).
+- **Deletion.** Deleting a version deletes the rows it added. A version whose rows a later version includes is refused (409) until the later versions are deleted.
 
 ### REST sources
 
@@ -421,7 +557,7 @@ A server-side fetch is a request-forgery risk, so REST ingestion is off by defau
 
 ## Deletion, quota and blob collection (M5)
 
-- **Delete.** `DELETE /datasets/{id}` removes a dataset, its versions, reference rows and quality results. `DELETE /datasets/{id}/versions/{n}` removes one version when the dataset has another. Both refuse (409, naming the users) while a research run (pinned version, read version or store), a risk portfolio or a derived dataset (a snapshot's parents) uses it. A job's record is deleted separately and never deletes data.
+- **Delete.** `DELETE /datasets/{id}` removes a dataset, its versions, reference rows and quality results. `DELETE /datasets/{id}/versions/{n}` removes one version when the dataset has another, with the action and statement rows it added (only when no later version includes them). Both refuse (409, naming the users) while a research run (pinned version, read version or store), a risk portfolio or a derived dataset (a snapshot's parents) uses it. A job's record is deleted separately and never deletes data.
 - **Blob collection.** Blobs are content-addressed and can be shared between versions and owners. After a deletion only the deleted versions' blobs are candidates, and a candidate is removed only when no remaining version names its hash. Registration and collection hold the same lock (a thread lock plus `flock` on `api_storage/datasets/.guard`), so a blob being registered is never collected.
 - **Quota.** Each owner's retained bytes (each unique blob once, staged ingestion files and, since M13, each unique stored market-simulation result once) are capped: `QUANTA_DATA_QUOTA_BYTES` (default 1 GiB) for signed-in owners and `QUANTA_DATA_GUEST_QUOTA_BYTES` (default 64 MiB) for guests. A fixture load, snapshot or ingestion that would exceed it returns 409 with a message naming the quota; deleting datasets, versions, jobs or simulations frees room. `GET /usage` reports the bytes (`datasets`, `staging`, `simulations`, `used`, `cap`, `free`), the counts (with `simulations` and `max_simulations`) and the limits. Every lab's caps are listed in [LABS_OPERATIONS.md](LABS_OPERATIONS.md#caps-and-quotas).
 - **Storage interface.** `services/blob_store.py` defines `BlobStore` (put, get, exists, size, delete, local path, guard) and `ScratchStore`, with local implementations over the `api_storage` volume. Object storage can be added behind them later.
@@ -436,27 +572,34 @@ The Financial Data Lab (`/data-lab`, in the Quantitative research navigation gro
 
 | Page | Path | What it shows |
 | --- | --- | --- |
-| Catalog | `/data-lab` | Datasets with origin badge, kind, versions, size, sessions, quality; load the fixture; delete; storage usage |
-| Explorer | `/data-lab/explorer` | A security's series chart (recharts) and bars, views raw, split-adjusted, dividend-adjusted and total return (raw drawn behind for comparison), an as-of picker (UTC) and a version picker; methodology, actions and delisting |
-| Ingestion | `/data-lab/ingestion` | Upload CSV or Parquet with column mapping, symbol, time zone and delimiter; jobs with state and statistics; resume; dead letters with reasons, paged |
+| Catalog | `/data-lab` | Datasets with origin badge, kind, versions, size, sessions, quality; load either fixture; delete; storage usage |
+| Explorer | `/data-lab/explorer` | A security's series chart (recharts) and bars, views raw, split-adjusted, dividend-adjusted and total return (raw drawn behind for comparison), an as-of picker (UTC) and a version picker; methodology, actions with their terms and factors, and the delisting, merger or acquisition with its consideration |
+| Ingestion | `/data-lab/ingestion` | Upload CSV or Parquet bars, corporate actions or statements, with column mapping, symbol, time zone and delimiter; jobs with state and statistics; resume; dead letters with reasons, paged |
 | Versions and diff | `/data-lab/versions` | Versions with source, checksum and quality; delete a version; diff any two with filters, paging and before/after cells |
 | Lineage | `/data-lab/lineage` | Sources and parent datasets, derived datasets, and each version's steps with the recorded fields |
-| Quality | `/data-lab/quality` | Rule results per run, with counts and examples; run the rules again |
-| Corporate actions | `/data-lab/actions` | Actions known at an instant, filtered by type and security |
-| Point in time | `/data-lab/point-in-time` | Securities and tickers, universe members and the latest fundamentals revision known at an instant |
+| Quality | `/data-lab/quality` | Rule results per run, with counts and examples, and an ingestion's validation; run the rules again |
+| Corporate actions | `/data-lab/actions` | Actions known at an instant, with their terms, filtered by type and security |
+| Point in time | `/data-lab/point-in-time` | Securities and tickers, universe members (with `ALL` for an ingested store), the sectors in force and published, and the latest fundamentals revision known at an instant. A panel starts a research run on a member of the universe as of the instant, under a chosen view, in one of the owner's experiments |
 
-Synthetic data carries a "Synthetic — not historical" badge everywhere it appears, and a page notice when any dataset is synthetic; user-supplied data carries "User-supplied — unverified". The badge always has words and a symbol, never colour alone. The client is `features/data/api/client.ts`; uploads send the raw file with a 120 s timeout. The page logic (diff rows, pager, badge, lineage, as-of) is tested in `features/data/**/*.test.ts`.
+Synthetic data carries a "Synthetic — not historical" badge everywhere it appears, and a page notice when any dataset is synthetic; user-supplied data carries "User-supplied — unverified". The badge always has words and a symbol, never colour alone. The client is `features/data/api/client.ts`; uploads send the raw file with a 120 s timeout. The page logic (diff rows, pager, badge, lineage, as-of, action terms, factors, validation, universes and the store-run request) is tested in `features/data/**/*.test.ts`.
 
 ## Limits
 
-- **Bars only from ingestion.** Adapters ingest daily bars. Corporate actions, fundamentals and universe membership come only from the synthetic fixture, so a research store run cannot read ingested data yet. There is no vendor adapter and no real data.
+- **What ingestion reads.** Adapters ingest daily bars, corporate actions (not symbol changes) and financial statements. Universe membership is not ingested: an ingested store has only its derived `ALL` universe. Sectors come only from the synthetic fixture. There is no vendor adapter and no real data.
 - **Streaming basics only.** Ingestion is paged and resumable, not a stream: there is no subscription, no event-time watermark and no Streaming Monitor. The Pipeline Designer (PRD §8.3) is not built either.
 - **Synchronous ingestion.** A request works for at most 60 s (10 s for a guest) and then pauses; a client resumes it. There is no background worker for ingestion.
-- **Deferred actions.** Mergers, acquisitions, spin-offs and rights issues are not modelled. Cross-source reconciliation, drift, calendar and session validation are not implemented.
+- **Corporate actions not modelled.**
+  - A spun-off security that does not trade on the ex-date (MSCI's "detached" case).
+  - Rights traded separately (MSCI's `Right P(t)` variants).
+  - Tender offers, and elections between cash and stock.
+  - A target that keeps trading after its deal's ex-date: the quality rules flag it.
+  - The acquirer's own PAF when it issues shares.
+
+  Cross-source reconciliation, drift, calendar and session validation are not implemented.
 - **Daily bars, one session close.** The 21:00 UTC close is a convention for the fixture, not an exchange calendar.
 - **Counts and bytes.** An owner can keep 50 stores and, separately, 200 snapshots, and a byte quota (above). An owner at a limit deletes unused datasets or versions to make room. A failed registration can still leave an orphan blob, which counts toward no one's quota and is collected only if a version naming it is later deleted.
 - **Experiment summaries name the specification's dataset.** An experiment's list and detail views label it from its specification (for example "Geometric Brownian motion · seed 42"), even when its runs read a store. Each run's provenance and the research note name the snapshot.
 - **Single-asset runs.** A research run reads one member of a universe, because the strategy contract is single-asset (gap analysis risk 7). Portfolio runs over a whole universe are later work.
 - **Engine fingerprint.** The data-lab modules are not in `provenance.ENGINE_SOURCES`, so adding them did not mark old runs' reruns as "Research engine" changed. A later change to an adjustment formula does not reach existing snapshots either: a snapshot is materialized once per (store, universe, instant, view) and reused, so a rerun reads the snapshot its original read. Only a new request uses the new formula. The snapshot's lineage records the methodology it was built with.
-- **Research UI.** The Data Lab pages read and manage datasets; the research UI does not offer a store run yet.
+- **Research UI.** A store run starts from the Data Lab's Point-in-Time page, which posts to the research API. The research pages themselves do not offer it yet.
 - **Idempotency keys.** A repeated `Idempotency-Key` on a run start returns the first run even if the second request named a different store source, as for any other body.

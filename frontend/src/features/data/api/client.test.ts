@@ -48,6 +48,9 @@ describe("query", () => {
     expect(ingestQuery({ format: "parquet", columns: {} })).toBe(
       "?format=parquet",
     );
+    expect(
+      ingestQuery({ format: "csv", kind: "actions", dataset_id: "d" }),
+    ).toBe("?format=csv&kind=actions&dataset_id=d");
   });
 });
 
@@ -86,6 +89,35 @@ describe("dataApi", () => {
       status: 409,
       message: "Version 1 is used by research run abc.",
     });
+  });
+
+  it("loads a named fixture and reads sectors as of an instant", async () => {
+    const calls = mockFetch(201, {});
+    await dataApi.loadFixture(undefined, "synthetic-corporate-events");
+    await dataApi.loadFixture(7);
+    await dataApi.sectors("d", "2021-06-30", undefined, "SYN-SECTORS");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      fixture: "synthetic-corporate-events",
+    });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({ seed: 7 });
+    expect(calls[2].url).toBe(
+      "/api/v1/data/datasets/d/sectors?as_of=2021-06-30&scheme=SYN-SECTORS",
+    );
+  });
+
+  it("starts a research run on a store's universe member", async () => {
+    const calls = mockFetch(202, { id: "run" });
+    const source = {
+      dataset_id: "d",
+      universe: "ALL",
+      as_of: "2024-06-28",
+      view: "total_return" as const,
+      security_id: "USR.A",
+    };
+    await dataApi.storeRun("exp 1", source);
+    expect(calls[0].url).toBe("/api/v1/research/experiments/exp%201/runs");
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ store: source });
   });
 
   it("pages dead letters and resumes jobs", async () => {

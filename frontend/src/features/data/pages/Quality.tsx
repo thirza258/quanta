@@ -14,6 +14,7 @@ import {
   qualityTone,
   shortHash,
 } from "@/features/data/model/labels";
+import { validationLines } from "@/features/data/model/events";
 import { Loading } from "@/shared/components/ui";
 import { Play } from "lucide-react";
 import { useState } from "react";
@@ -118,6 +119,22 @@ export default function Quality() {
               />
             ))}
           </div>
+          {result.validation ? (
+            <section className="dl-panel" aria-label="Ingestion validation">
+              <h2>
+                Ingestion validation ({result.validation.kind}):{" "}
+                {result.validation.status}
+              </h2>
+              <ul
+                className="dl-muted"
+                style={{ margin: 0, paddingLeft: "1rem" }}
+              >
+                {validationLines(result.validation).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <div className="dl-scroll" style={{ maxHeight: "none" }}>
             <table className="dl-diff">
               <caption className="sr-only">Quality rules</caption>

@@ -34,7 +34,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from quanta.domain.analytics import DatasetParams
-from quanta.domain.data import ingest
+from quanta.domain.data import ingest, ingest_reference
 
 # Replaced in tests: an httpx transport, or None for the network.
 TRANSPORT: httpx.BaseTransport | None = None
@@ -53,6 +53,10 @@ class IngestSettings(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=120)
     dataset_id: str | None = Field(None, min_length=1, max_length=80)
     format: Literal["csv", "parquet", "rest"] = "csv"
+    # What the records are: bars (the M5 default), corporate actions or financial
+    # statements (domain/data/ingest_reference.py). Actions and statements go into an
+    # existing ingested store, as a new version.
+    kind: Literal["bars", "actions", "statements"] = "bars"
     symbol: str | None = Field(None, pattern=ingest.SYMBOL.pattern)
     timezone: str | None = Field(None, max_length=64)
     columns: dict[str, str] = Field(default_factory=dict)
@@ -72,18 +76,25 @@ class IngestSettings(BaseModel):
 
     @field_validator("columns")
     @classmethod
-    def known_fields(cls, value: dict[str, str]):
-        unknown = sorted(set(value) - set(ingest.FIELDS))
-        if unknown:
-            raise ValueError(
-                f"Unknown fields {', '.join(unknown)}; map any of {', '.join(ingest.FIELDS)}."
-            )
+    def short_names(cls, value: dict[str, str]):
         if any(not 0 < len(v) <= 80 for v in value.values()):
             raise ValueError("A mapped column name has 1 to 80 characters.")
         return value
 
     @model_validator(mode="after")
     def target(self):
+        fields = ingest_reference.fields(self.kind)
+        unknown = sorted(set(self.columns) - set(fields))
+        if unknown:
+            raise ValueError(
+                f"Unknown fields {', '.join(unknown)} for {self.kind}; map any of "
+                f"{', '.join(fields)}."
+            )
+        if self.kind != "bars" and not self.dataset_id:
+            article = "An" if self.kind == "actions" else "A"
+            raise ValueError(
+                f"{article} {self.kind} file goes into an ingested dataset: give its dataset_id."
+            )
         if not self.name and not self.dataset_id:
             raise ValueError("Give a name for a new dataset, or dataset_id for a new version.")
         return self
@@ -92,8 +103,10 @@ class IngestSettings(BaseModel):
         return ingest.Rules(timezone=self.timezone, symbol=self.symbol)
 
     def recorded(self) -> dict:
-        """The settings a version's lineage records: what shaped its rows."""
-        return self.model_dump(mode="json", exclude={"name", "dataset_id"})
+        """The settings a version's lineage records: what shaped its rows. `kind` is left
+        out for bars, so a bars version records what it always did."""
+        exclude = {"name", "dataset_id"} | ({"kind"} if self.kind == "bars" else set())
+        return self.model_dump(mode="json", exclude=exclude)
 
 
 class RestIngest(IngestSettings):

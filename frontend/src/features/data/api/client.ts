@@ -9,19 +9,26 @@ import type {
   DeadLetters,
   Diff,
   ChangeKind,
+  ExperimentChoice,
+  FixtureName,
   IngestOptions,
   IngestionJob,
   ObservationList,
   QualityList,
   QualityResult,
+  SectorList,
   SecurityList,
   Series,
+  StartedRun,
+  StoreSource,
   UniverseMembers,
   Usage,
   View,
 } from "@/features/data/model/types";
 
 const BASE = "/data";
+/** The research API a store-backed run starts through (the data lab only posts to it). */
+const RESEARCH = "/research";
 /** Long enough for a capped synchronous ingestion (the server stops at its budget). */
 export const UPLOAD_TIMEOUT_MS = 120_000;
 
@@ -102,11 +109,11 @@ export const dataApi = {
   list: () => api<DatasetList>(`${BASE}/datasets`),
   get: (datasetId: string) =>
     api<DatasetDetail>(`${BASE}/datasets/${id(datasetId)}`),
-  loadFixture: (seed?: number) =>
-    post<DatasetDetail>(
-      `${BASE}/datasets/fixtures`,
-      seed === undefined ? {} : { seed },
-    ),
+  loadFixture: (seed?: number, fixture?: FixtureName) =>
+    post<DatasetDetail>(`${BASE}/datasets/fixtures`, {
+      ...(seed === undefined ? {} : { seed }),
+      ...(fixture ? { fixture } : {}),
+    }),
   securities: (datasetId: string, asOf?: string, ticker?: string) =>
     api<SecurityList>(
       `${BASE}/datasets/${id(datasetId)}/securities${query({ as_of: asOf, ticker })}`,
@@ -157,6 +164,27 @@ export const dataApi = {
         field,
       })}`,
     ),
+  sectors: (
+    datasetId: string,
+    asOf?: string,
+    securityId?: string,
+    scheme?: string,
+  ) =>
+    api<SectorList>(
+      `${BASE}/datasets/${id(datasetId)}/sectors${query({
+        as_of: asOf,
+        security_id: securityId,
+        scheme,
+      })}`,
+    ),
+  /** The owner's research experiments, to pick one for a store-backed run. */
+  experiments: () =>
+    api<{ experiments: ExperimentChoice[] }>(`${RESEARCH}/experiments`),
+  /** Start a research run on one member of a store's universe as of an instant. */
+  storeRun: (experimentId: string, store: StoreSource) =>
+    post<StartedRun>(`${RESEARCH}/experiments/${id(experimentId)}/runs`, {
+      store,
+    }),
   quality: (datasetId: string) =>
     api<QualityList>(`${BASE}/datasets/${id(datasetId)}/quality`),
   runQuality: (datasetId: string) =>
