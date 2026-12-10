@@ -987,7 +987,7 @@ def test_revision_0004_adds_the_data_tables_to_earlier_and_legacy_databases(tmp_
     for each in (earlier, legacy):
         assert set(DATA_TABLES) <= set(inspect(each).get_table_names())
         with each.connect() as connection:
-            assert migrations.current(connection) == migrations.head() == "0004"
+            assert migrations.current(connection) == migrations.head()
             assert migrations.drift(connection) == []
         each.dispose()
     assert not set(DATA_TABLES) & set(migrations.BASELINE_TABLES)

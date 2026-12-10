@@ -8,6 +8,8 @@ The registry at `/research` is separate from **Saved experiments** at `/experime
 
 The data lab ([DATA_LAB.md](DATA_LAB.md), milestone M4) adds a point-in-time security store with corporate actions, adjusted views, as-of universes and quality rules, on a labelled synthetic fixture. A run can read one member of an as-of universe from it ([M4 data lab](#m4-data-lab)).
 
+The risk lab ([RISK_LAB.md](RISK_LAB.md), milestone M11) adds owner-scoped portfolios, VaR and ES by historical, parametric and seeded Monte Carlo methods, and hypothetical stress scenarios. Its results are simulated or hypothetical, and a portfolio can link a completed research run or be built from a data lab universe snapshot.
+
 ## The research loop
 
 1. **Register.** Give a title and a hypothesis of 12 to 2,000 characters. The hypothesis is stamped with the time it was registered. It can be rewritten, and is re-stamped, until the first run completes; after that it is locked, so a claim cannot be refitted to its result. What was learned goes in the conclusion instead.

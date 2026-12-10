@@ -1,0 +1,586 @@
+"""The risk lab's store: owned portfolios, scenarios and reports (docs/RISK_LAB.md).
+
+- **Portfolios** come from the owner's positions, from the labelled synthetic fixture,
+  or from an M4 universe snapshot (its members' returns). One may link a completed
+  research run of the same owner. They are written once and never updated.
+- **Scenarios** are hypothetical. A historical scenario is refused: it needs validated
+  historical data, which this installation does not have.
+- **Reports** run synchronously in the request, under hard limits (simulations,
+  horizon, drawn returns, resamples; `domain/risk/montecarlo.py`). The M3 job queue is
+  bound to research runs (one job per run, one active job per owner), so a risk job
+  there would block the owner's research runs; it is left for a later milestone.
+
+Every read checks `owner`: another owner's portfolio, scenario or report is a 404, and
+so is a run or dataset of another owner named in a request.
+"""
+
+from __future__ import annotations
+
+import platform
+import uuid
+
+import numpy as np
+import scipy
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from quanta.db.models import DatasetVersion, Portfolio, ResearchRun, RiskReport, Scenario, Security
+from quanta.domain.research import provenance
+from quanta.domain.risk import fixtures, portfolio, report, scenarios
+from quanta.services import artifacts, datasets
+
+MAX_PORTFOLIOS = 100
+MAX_SCENARIOS = 200
+MAX_REPORTS = 500
+USER_LABEL = (
+    "Entered by its owner: positions, prices and any return history as given, not "
+    "verified by Quanta and not presented as historical market data."
+)
+USER_SOURCE = "Positions entered by the portfolio's owner"
+PORTFOLIO_NOTE = (
+    "Portfolio inputs. Risk computed from them is simulated or hypothetical, never actual "
+    "performance."
+)
+SCENARIO_NOTE = "Hypothetical scenario: not a forecast and not historical."
+
+
+class SnapshotPortfolioCreate(BaseModel):
+    """A portfolio of an M4 universe snapshot's members, by weight of NAV.
+
+    Without `weights`, every member with enough history is held at an equal weight."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_id: str = Field(min_length=1, max_length=80)
+    name: str | None = Field(None, min_length=1, max_length=120)
+    nav: float = Field(1_000_000.0, gt=0, le=1e13, allow_inf_nan=False)
+    weights: dict[str, float] | None = Field(None, min_length=1, max_length=portfolio.MAX_POSITIONS)
+
+
+class ReportCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    portfolio_id: str = Field(min_length=1, max_length=80)
+    scenario_id: str | None = Field(None, min_length=1, max_length=80)
+    config: report.RiskConfig = Field(default_factory=report.RiskConfig)
+
+
+# ---------------------------------------------------------------- ownership
+
+
+def _owned(db: Session, model, owner: str, row_id: str, noun: str):
+    row = db.get(model, row_id)
+    if row is None or row.owner != owner:
+        raise HTTPException(404, f"{noun} not found.")
+    return row
+
+
+def _capacity(db: Session, model, owner: str, limit: int, noun: str) -> None:
+    count = db.exec(select(func.count()).select_from(model).where(model.owner == owner)).one()
+    if count >= limit:
+        raise HTTPException(409, f"An owner can keep {limit} {noun}.")
+
+
+def _invalid(error: Exception) -> HTTPException:
+    return HTTPException(422, str(error))
+
+
+# ---------------------------------------------------------------- portfolios
+
+
+def _book(row: Portfolio) -> dict:
+    return {
+        "base_currency": row.base_currency,
+        "nav": row.nav,
+        "cash": row.cash,
+        "positions": row.positions,
+        "history": row.history,
+    }
+
+
+def _labelled(row, body: dict) -> dict:
+    return {**body, "synthetic": row.synthetic, "label": row.label}
+
+
+def _links(row: Portfolio) -> dict:
+    return {
+        "run_id": row.run_id,
+        "dataset_id": row.dataset_id,
+        "dataset_version_id": row.dataset_version_id,
+    }
+
+
+def _history_summary(history: dict | None) -> dict | None:
+    if not history:
+        return None
+    series = next(iter(history["returns"].values()))
+    dates = history.get("dates")
+    return {
+        "periods": len(series),
+        "start": dates[0] if dates else None,
+        "end": dates[-1] if dates else None,
+        "positions": len(history["returns"]),
+    }
+
+
+def _portfolio_summary(row: Portfolio) -> dict:
+    return _labelled(
+        row,
+        {
+            "id": row.id,
+            "name": row.name,
+            "base_currency": row.base_currency,
+            "nav": row.nav,
+            "positions": len(row.positions),
+            "history": _history_summary(row.history),
+            "source": row.source,
+            "links": _links(row),
+            "sha256": row.sha256,
+            "created_at": row.created_at,
+            "note": PORTFOLIO_NOTE,
+        },
+    )
+
+
+def _portfolio_detail(row: Portfolio) -> dict:
+    book = _book(row)
+    return {
+        **_portfolio_summary(row),
+        "cash": row.cash,
+        "positions": [{k: v for k, v in p.items() if k != "given"} for p in row.positions],
+        "exposures": portfolio.exposures(book),
+        "concentration": portfolio.concentration(book),
+    }
+
+
+def _store(
+    db: Session,
+    owner: str,
+    name: str,
+    book: dict,
+    *,
+    synthetic: bool,
+    label: str,
+    source: str,
+    run_id: str | None = None,
+    dataset_id: str | None = None,
+    dataset_version_id: str | None = None,
+) -> Portfolio:
+    _capacity(db, Portfolio, owner, MAX_PORTFOLIOS, "portfolios")
+    row = Portfolio(
+        id=str(uuid.uuid4()),
+        owner=owner,
+        name=name,
+        base_currency=book["base_currency"],
+        nav=book["nav"],
+        cash=book["cash"],
+        positions=book["positions"],
+        history=book["history"],
+        synthetic=synthetic,
+        label=label,
+        source=source,
+        run_id=run_id,
+        dataset_id=dataset_id,
+        dataset_version_id=dataset_version_id,
+        sha256=provenance.digest(book),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def _linked_run(db: Session, owner: str, run_id: str) -> ResearchRun:
+    run = db.get(ResearchRun, run_id)
+    if run is None or run.owner != owner:
+        raise HTTPException(404, "Research run not found.")
+    if run.status != "completed":
+        raise HTTPException(409, f"Research run {run.number} is {run.status}, not completed.")
+    return run
+
+
+def create_portfolio(db: Session, owner: str, payload: portfolio.PortfolioCreate) -> dict:
+    source = USER_SOURCE
+    if payload.run_id is not None:
+        run = _linked_run(db, owner, payload.run_id)
+        source = (
+            f"{USER_SOURCE}; linked to research run {run.number} of experiment "
+            f"{run.experiment_id}. The run stores no positions, so none were taken from it."
+        )
+    try:
+        book = portfolio.normalize(payload)
+    except ValueError as error:
+        raise _invalid(error) from None
+    row = _store(
+        db,
+        owner,
+        payload.name,
+        book,
+        synthetic=False,
+        label=USER_LABEL,
+        source=source,
+        run_id=payload.run_id,
+    )
+    return _portfolio_detail(row)
+
+
+def load_fixture(db: Session, owner: str) -> tuple[dict, bool]:
+    """The synthetic fixture portfolio (created), or the one already loaded (not created)."""
+    request = fixtures.portfolio()
+    existing = db.exec(
+        select(Portfolio).where(
+            Portfolio.owner == owner, Portfolio.name == request.name, Portfolio.synthetic
+        )
+    ).first()
+    if existing is not None:
+        return _portfolio_detail(existing), False
+    row = _store(
+        db,
+        owner,
+        request.name,
+        portfolio.normalize(request),
+        synthetic=True,
+        label=fixtures.LABEL,
+        source=fixtures.SOURCE,
+    )
+    return _portfolio_detail(row), True
+
+
+def from_snapshot(db: Session, owner: str, payload: SnapshotPortfolioCreate) -> dict:
+    """Members of an owned universe snapshot, with returns from its verified bars."""
+    detail = datasets.get_dataset(db, owner, payload.dataset_id)
+    if detail["kind"] != datasets.SNAPSHOT:
+        raise HTTPException(409, "This needs a universe snapshot, not a security store.")
+    version = db.get(DatasetVersion, detail["versions"][-1]["version_id"])
+    try:
+        data = artifacts.read_dataset(version.sha256)
+    except (artifacts.ContentNotRetained, artifacts.ContentMismatch) as error:
+        raise HTTPException(409, str(error)) from None
+    meta = version.meta
+    members = {m["security_id"]: m for m in meta["members"]}
+    if payload.weights is not None:
+        unknown = sorted(set(payload.weights) - set(members))
+        if unknown:
+            raise HTTPException(422, f"Not members of this snapshot: {', '.join(unknown)}.")
+        chosen = dict(payload.weights)
+    else:
+        eligible = [sid for sid, m in members.items() if m["bars"] > portfolio.MIN_HISTORY]
+        chosen = {sid: 1.0 / len(eligible) for sid in eligible}
+    if not chosen:
+        raise HTTPException(422, "No member of this snapshot has enough history.")
+    bars = {sid: datasets.snapshot_bars(data, sid) for sid in chosen}
+    common = sorted(set.intersection(*({b["time"] for b in rows} for rows in bars.values())))
+    common = common[-(portfolio.MAX_HISTORY + 1) :]
+    if len(common) <= portfolio.MIN_HISTORY:
+        raise HTTPException(
+            422,
+            f"These members share {len(common)} sessions; a portfolio history needs "
+            f"{portfolio.MIN_HISTORY + 1}.",
+        )
+    keep = set(common)
+    closes = {
+        sid: np.array([b["close"] for b in rows if b["time"] in keep], dtype=float)
+        for sid, rows in bars.items()
+    }
+    store_id = meta["parent"]["dataset_id"]
+    currencies = {
+        s.id: s.currency
+        for s in db.exec(select(Security).where(Security.dataset_id == store_id)).all()
+    }
+    base = currencies.get(next(iter(chosen)), "USD")
+    view = meta["view"]
+    try:
+        request = portfolio.PortfolioCreate.model_validate(
+            {
+                "name": payload.name or f"{meta['universe']} as of {meta['as_of'][:10]} · {view}",
+                "base_currency": base,
+                "nav": payload.nav,
+                "positions": [
+                    {
+                        "id": sid,
+                        "name": members[sid]["ticker"] or sid,
+                        "asset_class": "equity",
+                        "currency": currencies.get(sid, base),
+                        "weight": weight,
+                        "price": float(closes[sid][-1]),
+                        "security_id": sid,
+                    }
+                    for sid, weight in chosen.items()
+                ],
+                "history": {
+                    "dates": common[1:],
+                    "returns": {
+                        sid: (values[1:] / values[:-1] - 1.0).tolist()
+                        for sid, values in closes.items()
+                    },
+                },
+            }
+        )
+        book = portfolio.normalize(request)
+    except ValueError as error:
+        raise _invalid(error) from None
+    priced = "total-return" if view == "total_return" else f"{view.replace('_', ' ')} (price only)"
+    source = (
+        f"Members of universe snapshot {detail['name']} (dataset version {version.id}); "
+        f"returns are close-to-close {priced} returns on the {len(common)} sessions they share."
+    )
+    row = _store(
+        db,
+        owner,
+        request.name,
+        book,
+        synthetic=bool(meta.get("synthetic")),
+        label=meta.get("label") or detail["label"],
+        source=source,
+        dataset_id=detail["id"],
+        dataset_version_id=version.id,
+    )
+    return _portfolio_detail(row)
+
+
+def list_portfolios(db: Session, owner: str) -> dict:
+    rows = db.exec(
+        select(Portfolio).where(Portfolio.owner == owner).order_by(Portfolio.created_at.desc())
+    ).all()
+    return {"portfolios": [_portfolio_summary(r) for r in rows], "note": PORTFOLIO_NOTE}
+
+
+def get_portfolio(db: Session, owner: str, portfolio_id: str) -> dict:
+    return _portfolio_detail(_owned(db, Portfolio, owner, portfolio_id, "Portfolio"))
+
+
+# ---------------------------------------------------------------- scenarios
+
+
+def _scenario_body(row: Scenario) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "kind": row.kind,
+        "shocks": row.shocks,
+        "constraints": row.constraints,
+        "dependencies": row.dependencies,
+        "source": row.source,
+        "methodology": row.methodology,
+        "limitations": row.limitations,
+        "units": {name: scenarios.UNITS[name] for name in row.shocks},
+        "not_modelled": scenarios.not_modelled(row.shocks, row.constraints),
+    }
+
+
+def _scenario_view(row: Scenario) -> dict:
+    return {
+        **_scenario_body(row),
+        "sha256": row.sha256,
+        "created_at": row.created_at,
+        "nature": "hypothetical",
+        "note": SCENARIO_NOTE,
+    }
+
+
+def create_scenario(db: Session, owner: str, payload: scenarios.ScenarioCreate) -> dict:
+    try:
+        described = scenarios.describe(payload)
+    except ValueError as error:
+        raise _invalid(error) from None
+    _capacity(db, Scenario, owner, MAX_SCENARIOS, "scenarios")
+    stored = {
+        key: described[key]
+        for key in (
+            "name",
+            "kind",
+            "shocks",
+            "constraints",
+            "dependencies",
+            "source",
+            "methodology",
+            "limitations",
+        )
+    }
+    row = Scenario(id=str(uuid.uuid4()), owner=owner, sha256=provenance.digest(stored), **stored)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _scenario_view(row)
+
+
+def list_scenarios(db: Session, owner: str) -> dict:
+    rows = db.exec(
+        select(Scenario).where(Scenario.owner == owner).order_by(Scenario.created_at.desc())
+    ).all()
+    return {"scenarios": [_scenario_view(r) for r in rows], "note": SCENARIO_NOTE}
+
+
+def get_scenario(db: Session, owner: str, scenario_id: str) -> dict:
+    return _scenario_view(_owned(db, Scenario, owner, scenario_id, "Scenario"))
+
+
+def templates() -> dict:
+    return {
+        "templates": scenarios.templates(),
+        "note": scenarios.TEMPLATE_SOURCE,
+        "historical": scenarios.HISTORICAL_REFUSAL,
+    }
+
+
+# ---------------------------------------------------------------- reports
+
+
+def _report_view(row: RiskReport, full: bool = True) -> dict:
+    body = {
+        "id": row.id,
+        "portfolio_id": row.portfolio_id,
+        "scenario_id": row.scenario_id,
+        "config_sha256": row.config_sha256,
+        "seed": row.seed,
+        "created_at": row.created_at,
+        "nature": report.NATURE,
+        "disclaimer": report.DISCLAIMER,
+        "synthetic": row.results.get("synthetic"),
+        "label": row.results.get("label"),
+    }
+    if full:
+        body.update(
+            config=row.config,
+            results=row.results,
+            methodology=row.methodology,
+            provenance=row.provenance,
+        )
+    else:
+        body["headline"] = headline(row.results)
+    return body
+
+
+def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
+    held = _owned(db, Portfolio, owner, payload.portfolio_id, "Portfolio")
+    scenario_row = None
+    if payload.scenario_id is not None:
+        scenario_row = _owned(db, Scenario, owner, payload.scenario_id, "Scenario")
+    _capacity(db, RiskReport, owner, MAX_REPORTS, "risk reports")
+    config = payload.config
+    scenario = _scenario_body(scenario_row) if scenario_row is not None else None
+    try:
+        results = report.assemble(
+            _book(held), scenario, config, {"synthetic": held.synthetic, "label": held.label}
+        )
+    except ValueError as error:
+        raise _invalid(error) from None
+    dumped = config.model_dump(mode="json")
+    config_sha256 = provenance.digest(dumped)
+    code, code_source = provenance.code_revision()
+    row = RiskReport(
+        id=str(uuid.uuid4()),
+        owner=owner,
+        portfolio_id=held.id,
+        scenario_id=scenario_row.id if scenario_row is not None else None,
+        config=dumped,
+        config_sha256=config_sha256,
+        seed=config.seed,
+        results=results,
+        methodology=report.methodology(config, scenario),
+        provenance={
+            "portfolio": {
+                "id": held.id,
+                "name": held.name,
+                "sha256": held.sha256,
+                "synthetic": held.synthetic,
+                "label": held.label,
+                "source": held.source,
+                **_links(held),
+            },
+            "scenario": None
+            if scenario_row is None
+            else {
+                "id": scenario_row.id,
+                "name": scenario_row.name,
+                "kind": scenario_row.kind,
+                "sha256": scenario_row.sha256,
+            },
+            "config_sha256": config_sha256,
+            "seed": config.seed,
+            "engine": report.ENGINE,
+            "code_revision": code,
+            "code_revision_source": code_source,
+            "libraries": {
+                "python": platform.python_version(),
+                "numpy": np.__version__,
+                "scipy": scipy.__version__,
+            },
+            "execution": "synchronous, in the API process, under the risk lab's limits",
+        },
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _report_view(row)
+
+
+def list_reports(db: Session, owner: str, portfolio_id: str | None = None) -> dict:
+    query = select(RiskReport).where(RiskReport.owner == owner)
+    if portfolio_id is not None:
+        query = query.where(RiskReport.portfolio_id == portfolio_id)
+    rows = db.exec(query.order_by(RiskReport.created_at.desc())).all()
+    return {
+        "reports": [_report_view(r, full=False) for r in rows],
+        "nature": report.NATURE,
+        "disclaimer": report.DISCLAIMER,
+    }
+
+
+def get_report(db: Session, owner: str, report_id: str) -> dict:
+    return _report_view(_owned(db, RiskReport, owner, report_id, "Risk report"))
+
+
+def headline(results: dict) -> dict:
+    """The figures a comparison lines up, keyed `section.measure.confidence`."""
+    out = {}
+    for method, entry in (results.get("var") or {}).get("methods", {}).items():
+        for row in entry.get("risk", []) if entry.get("status") == "computed" else []:
+            for measure in ("var", "es", "var_amount", "es_amount"):
+                out[f"{method}.{measure}.{row['confidence']}"] = row[measure]
+    mc = results.get("monte_carlo") or {}
+    if mc.get("status") == "computed":
+        for row in mc["risk"]:
+            for measure in ("var", "es", "var_amount", "es_amount"):
+                out[f"monte_carlo.{measure}.{row['confidence']}"] = row[measure]
+        out["monte_carlo.loss_probability"] = mc["loss_probability"]
+        out["monte_carlo.drawdown.mean"] = mc["drawdown"]["mean"]
+    perf = results.get("performance") or {}
+    if perf.get("status") == "computed":
+        for measure in ("volatility", "max_drawdown", "sharpe", "sortino", "expected_return"):
+            out[f"performance.{measure}"] = perf["portfolio"][measure]
+    exposures = (results.get("portfolio") or {}).get("exposures") or {}
+    for measure in ("nav", "gross", "net", "leverage"):
+        if measure in exposures:
+            out[f"exposure.{measure}"] = exposures[measure]
+    scenario = results.get("scenario")
+    if scenario:
+        out["scenario.pnl"] = scenario["pnl"]
+        out["scenario.return_on_nav"] = scenario["return_on_nav"]
+    return out
+
+
+def compare(db: Session, owner: str, ids: list[str]) -> dict:
+    """Reports side by side: which inputs they share, and every headline figure."""
+    if not 2 <= len(ids) <= 5 or len(set(ids)) != len(ids):
+        raise HTTPException(422, "Compare two to five distinct reports.")
+    rows = [_owned(db, RiskReport, owner, i, "Risk report") for i in ids]
+    lines = [headline(r.results) for r in rows]
+    keys = list(dict.fromkeys(k for line in lines for k in line))
+
+    def same(values):
+        return len(set(values)) == 1
+
+    return {
+        "reports": [_report_view(r, full=False) for r in rows],
+        "same": {
+            "portfolio": same(r.provenance["portfolio"]["sha256"] for r in rows),
+            "scenario": same((r.provenance.get("scenario") or {}).get("sha256") for r in rows),
+            "config": same(r.config_sha256 for r in rows),
+        },
+        "rows": [{"key": k, "values": [line.get(k) for line in lines]} for k in keys],
+        "nature": report.NATURE,
+        "disclaimer": report.DISCLAIMER,
+    }

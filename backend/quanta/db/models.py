@@ -365,6 +365,86 @@ class DataQualityResult(SQLModel, table=True):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+# ---------------------------------------------------------------- risk lab (M11)
+#
+# Self-contained like the data lab tables: no foreign key and no column on an existing
+# table. The service checks `owner` before reading any row, and checks the owner of a
+# linked research run or dataset when the link is made. Portfolios and scenarios are
+# written once and never updated, so a report's inputs stay what its digests say.
+
+
+class Portfolio(SQLModel, table=True):
+    """A portfolio: valued positions, cash, NAV and an optional return history.
+
+    `positions` holds each position's id, asset class, currency, quantity, price,
+    fx_rate, market value, weight and sensitivities (domain/risk/portfolio.py).
+    `history` holds per-period base-currency returns per position, or is null. `run_id`
+    links a research run, and `dataset_id` / `dataset_version_id` an M4 dataset version,
+    when the portfolio was made from one. `synthetic` and `label` say what the data is;
+    `sha256` is the digest of the valued content a report reads.
+    """
+
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    name: str
+    base_currency: str
+    nav: float
+    cash: float
+    positions: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    history: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    synthetic: bool
+    label: str
+    source: str
+    run_id: str | None = None
+    dataset_id: str | None = None
+    dataset_version_id: str | None = None
+    sha256: str
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class Scenario(SQLModel, table=True):
+    """A stress scenario: shocks with explicit units, recorded constraints and dependencies.
+
+    `kind` is `hypothetical`; a `historical` scenario is refused until validated
+    historical data exists. `constraints` (liquidation) are recorded for M12.
+    """
+
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    name: str
+    kind: str
+    shocks: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    constraints: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    dependencies: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    source: str
+    methodology: str
+    limitations: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    sha256: str
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class RiskReport(SQLModel, table=True):
+    """One risk computation: which portfolio and scenario, under which configuration.
+
+    `config` is the full configuration with defaults applied, the seed included;
+    `config_sha256` its canonical digest. `provenance` pins the inputs by digest and
+    records the code revision and library versions. Results are simulated or
+    hypothetical, never actual performance.
+    """
+
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    portfolio_id: str = Field(index=True)
+    scenario_id: str | None = None
+    config: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    config_sha256: str
+    seed: int
+    results: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    methodology: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    provenance: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class AnalyticsEvent(SQLModel, table=True):
     """CS-8 Analytics event persistence."""
 
