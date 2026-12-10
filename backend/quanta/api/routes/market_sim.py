@@ -1,0 +1,103 @@
+"""Market simulator API (M10): owner-scoped simulations of agents around the order book.
+
+Under the existing simulator prefix, so the no-store rule for `/api/v1/simulator`
+already covers it. Simulations run synchronously within hard limits; every
+response is labelled simulated (docs/MARKET_SIMULATOR.md, "API").
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlmodel import Session
+
+from quanta.api.dependencies import key, owner
+from quanta.core import auth
+from quanta.core.limits import limiter
+from quanta.db.models import User
+from quanta.db.session import get_session
+from quanta.domain.marketsim.config import SimulationConfig
+from quanta.services import market_sim as service
+
+router = APIRouter(prefix="/api/v1/simulator/markets", tags=["Market simulator"])
+
+
+def _limit(request: Request, user: User | None):
+    # Each call runs a whole simulation in the request.
+    limiter.check(key(request, "marketsim", user), maximum=20, seconds=60)
+
+
+@router.get("/defaults")
+def defaults():
+    """The default configuration, the agent kinds, the hard limits and the refusal codes."""
+    return service.defaults()
+
+
+@router.post("", status_code=201)
+def create(
+    payload: SimulationConfig,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Run a simulation and keep it. Over a hard limit: 422 with the limit's code."""
+    _limit(request, user)
+    return service.create(db, account, payload)
+
+
+@router.get("")
+def simulations(account: str = Depends(owner), db: Session = Depends(get_session)):
+    return service.list_simulations(db, account)
+
+
+@router.get("/{simulation_id}")
+def simulation(
+    simulation_id: str, account: str = Depends(owner), db: Session = Depends(get_session)
+):
+    """Configuration, versions, session phases, auctions and every participant's account."""
+    return service.get(db, account, simulation_id)
+
+
+@router.get("/{simulation_id}/tape")
+def tape(
+    simulation_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(service.PAGE, ge=1, le=service.MAX_PAGE),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """The trades, in order, a page at a time."""
+    return service.tape(db, account, simulation_id, offset, limit)
+
+
+@router.get("/{simulation_id}/snapshots")
+def snapshots(
+    simulation_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(service.PAGE, ge=1, le=service.MAX_PAGE),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """L2 snapshots (with the indicative price during a call), a page at a time."""
+    return service.snapshots(db, account, simulation_id, offset, limit)
+
+
+@router.get("/{simulation_id}/analytics")
+def analytics(
+    simulation_id: str, account: str = Depends(owner), db: Session = Depends(get_session)
+):
+    """Execution cost, impact and participation, measured on the simulated book."""
+    return service.report(db, account, simulation_id)
+
+
+@router.post("/{simulation_id}/replay")
+def replay(
+    simulation_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Run the stored configuration and seed again and say whether the result is identical."""
+    _limit(request, user)
+    return service.replay(db, account, simulation_id)

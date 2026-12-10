@@ -37,9 +37,9 @@ make replay CORPUS=/tmp/engine.corpus   # byte-identical responses, under ASan +
 | `src/analytics.cpp` | SMA, EMA, Wilder RSI and MACD series; the account and the equal-weighted index marked on every bar. |
 | `src/numeric.cpp`, `libm.cpp` | numpy's summation orders, CPython's `round(x, 2)`, and run-time C library calls. |
 | `src/parallel.hpp` | Deterministic `parallel_for` over independent tasks. |
-| `src/orderbook.cpp` | The limit order book: price-time or pro-rata matching, market, limit, IOC, FOK, post-only, stop, stop-limit, iceberg and hidden orders, per-participant cash and inventory, and a replayable binary event log. A book is a handle its caller owns; one handle must not be used on two threads at once. |
+| `src/orderbook.cpp` | The limit order book: price-time or pro-rata matching, market, limit, IOC, FOK, post-only, stop, stop-limit, iceberg and hidden orders, per-participant cash and inventory, a cap of 10 000 fills per event, and a replayable binary event log. A book is a handle its caller owns; one handle must not be used on two threads at once. |
 | `tests/test_main.cpp` | Hand-calculated fixtures, invalid-input refusals, serial/parallel equality for 1-32 workers. |
-| `tests/test_orderbook.cpp` | The order book: every order type and lifecycle path, each rejection reason, the L1/L2/L3 views, hand-worked pro-rata allocations, the event log and the C interface's buffer rules. |
+| `tests/test_orderbook.cpp` | The order book: every order type and lifecycle path, each rejection reason, the L1/L2/L3 views, hand-worked pro-rata allocations, the fill cap, the event log and the C interface's buffer rules. |
 | `tests/replay.cpp` | Replays a recorded corpus of engine calls. |
 | `bench/bench.cpp` | Paired benchmark. |
 

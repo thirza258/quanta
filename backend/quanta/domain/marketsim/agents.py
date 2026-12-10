@@ -1,0 +1,460 @@
+"""The simulated participants: market makers, execution agents, signal traders and
+retail flow (docs/MARKET_SIMULATOR.md, "Participants").
+
+An agent never sees the book. At each wake-up the harness gives it a `View`: the
+public market data as it stood `data_delay_ms` earlier, and its own orders, fills,
+cash and position as known at that time. It answers with actions, which reach the
+exchange `reaction_delay_ms` later. Each agent draws from its own random stream.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass
+
+from quanta.domain.marketsim import config as cfg
+from quanta.domain.marketsim import models
+
+BUY, SELL = 1, 2
+MARKET, LIMIT, IOC = 1, 2, 3
+
+PRE_OPEN, AUCTION, CONTINUOUS = "pre_open", "auction", "continuous"
+CLOSING_AUCTION, HALTED, CLOSED = "closing_auction", "halted", "closed"
+CALL_PHASES = (PRE_OPEN, AUCTION, CLOSING_AUCTION)
+
+
+@dataclass(frozen=True)
+class Submit:
+    side: int
+    type: int
+    quantity: int
+    price: int = 0
+
+
+@dataclass(frozen=True)
+class Cancel:
+    handle: int
+
+
+@dataclass(frozen=True)
+class OwnOrder:
+    handle: int
+    side: int
+    type: int
+    price: int
+    open: int  # quantity not known to be filled
+    sent_at: int
+
+
+@dataclass(frozen=True)
+class View:
+    time: int  # the decision time
+    as_of: int  # time - data_delay: nothing later is in this view
+    seen: int  # time of the newest market record used, at or before as_of
+    phase: str
+    reference: int  # the static reference price
+    last: int  # last trade price, 0 if none
+    volume: int  # market volume so far
+    bid: int  # 0 if none, or if the agent sees trades only
+    bid_qty: int
+    ask: int
+    ask_qty: int
+    indicative: int  # indicative auction price in a call phase, 0 if none
+    depth: tuple  # ((side, price, quantity), ...) from the newest L2 snapshot (l2 only)
+    position: int
+    cash: int  # price units: sales minus purchases
+    bought: int
+    sold: int
+    orders: tuple[OwnOrder, ...]
+
+    @property
+    def mid(self) -> float | None:
+        return (self.bid + self.ask) / 2 if self.bid and self.ask else None
+
+    def price_hint(self) -> float:
+        """The best estimate of the price: mid, then indicative, then last, then reference."""
+        return self.mid or self.indicative or self.last or self.reference
+
+
+@dataclass(frozen=True)
+class Env:
+    tick: int
+    lot: int
+    price_scale: int
+    continuous_start: int  # ms
+    continuous_end: int  # ms
+    end: int  # ms
+
+
+def exponential(rng: random.Random, mean: float) -> int:
+    """An exponential wait in whole milliseconds, at least 1, from one uniform draw."""
+    return max(1, round(-mean * math.log(1.0 - rng.random())))
+
+
+def floor_tick(price: float, tick: int) -> int:
+    return max(tick, math.floor(price / tick) * tick)
+
+
+def ceil_tick(price: float, tick: int) -> int:
+    return max(tick, math.ceil(price / tick) * tick)
+
+
+class Agent:
+    def __init__(self, index: int, spec, env: Env, rng: random.Random):
+        self.index = index
+        self.spec = spec
+        self.env = env
+        self.rng = rng
+        self.capital = round(spec.capital * env.price_scale)
+
+    @property
+    def participant(self) -> int:
+        return self.index + 1
+
+    def first_wake(self) -> int | None:
+        return self._after(0)
+
+    def next_wake(self, now: int) -> int | None:
+        return self._after(now)
+
+    def _after(self, now: int) -> int | None:
+        step = (
+            exponential(self.rng, self.spec.interval_ms)
+            if self.spec.arrival == "poisson"
+            else self.spec.interval_ms
+        )
+        wake = now + step
+        return wake if wake < self.env.end else None
+
+    def decide(self, view: View) -> list:
+        raise NotImplementedError
+
+    # -- shared rules
+
+    def buying_power(self, view: View) -> int:
+        """Capital plus cash, less what open buy orders could cost."""
+        hint = view.ask or view.price_hint()
+        committed = sum(o.open * (o.price or hint) for o in view.orders if o.side == BUY)
+        return self.capital + view.cash - committed
+
+    def can_buy(self, view: View, quantity: int, price: float) -> bool:
+        pending = sum(o.open for o in view.orders if o.side == BUY)
+        return (
+            view.position + pending + quantity <= self.spec.max_inventory
+            and self.buying_power(view) >= quantity * price
+        )
+
+    def can_sell(self, view: View, quantity: int) -> bool:
+        pending = sum(o.open for o in view.orders if o.side == SELL)
+        return view.position - pending - quantity >= -self.spec.max_inventory
+
+    def touch(self, view: View, side: int) -> int:
+        """The near side's best price, or the price hint rounded away from the far side."""
+        if side == BUY:
+            return view.bid or floor_tick(view.price_hint(), self.env.tick)
+        return view.ask or ceil_tick(view.price_hint(), self.env.tick)
+
+
+# ---------------------------------------------------------------- market makers
+
+
+class Maker(Agent):
+    """Two-sided quotes, kept while they are still wanted and replaced otherwise."""
+
+    def quotes(self, view: View) -> tuple[int, int]:
+        raise NotImplementedError
+
+    def decide(self, view: View) -> list:
+        if view.phase in (HALTED, CLOSED):
+            return []
+        bid, ask = self.quotes(view)
+        size = self.spec.size
+        wanted = {}
+        if view.position + size <= self.spec.max_inventory and self.buying_power(view) >= 0:
+            wanted[BUY] = bid
+        if view.position - size >= -self.spec.max_inventory:
+            wanted[SELL] = ask
+        actions, kept = [], set()
+        for order in view.orders:
+            if wanted.get(order.side) == order.price and order.side not in kept:
+                kept.add(order.side)
+            else:
+                actions.append(Cancel(order.handle))
+        for side, price in wanted.items():
+            if side not in kept:
+                actions.append(Submit(side, LIMIT, size, price))
+        return actions
+
+
+class SymmetricQuoter(Maker):
+    """Quotes a fixed number of ticks either side of the observed mid."""
+
+    def quotes(self, view: View) -> tuple[int, int]:
+        tick, mid = self.env.tick, view.price_hint()
+        half = self.spec.half_spread_ticks * tick
+        return floor_tick(mid - half, tick), ceil_tick(mid + half, tick)
+
+
+class AvellanedaStoikov(Maker):
+    """Avellaneda and Stoikov (2008): quotes around r = s - q gamma sigma^2 (T - t).
+
+    s is the observed mid, q the position known to the agent, T the end of
+    continuous trading and t the decision time, in seconds.
+    """
+
+    def quotes(self, view: View) -> tuple[int, int]:
+        spec = self.spec
+        remaining = max(0, self.env.continuous_end - view.time) / 1000
+        quote = models.avellaneda_stoikov(
+            view.price_hint(),
+            view.position,
+            spec.gamma,
+            spec.sigma,
+            spec.k,
+            remaining,
+            self.env.tick,
+        )
+        return quote.bid, quote.ask
+
+
+# ---------------------------------------------------------------- execution agents
+
+
+class Parent(Agent):
+    """Works a parent order. The schedule says how much should be done by each wake."""
+
+    def __init__(self, index, spec, env, rng):
+        super().__init__(index, spec, env, rng)
+        self.side = BUY if spec.side == "buy" else SELL
+        self.start = spec.start_s * 1000
+        self.end = min(spec.end_s * 1000, env.end - 1)
+
+    def done(self, view: View) -> int:
+        return view.bought if self.side == BUY else view.sold
+
+    def work(self, view: View, target: int, final: bool) -> list:
+        """Orders that bring filled-plus-open quantity to `target`, by the execution policy."""
+        if view.phase != CONTINUOUS:
+            return []
+        lot, total = self.env.lot, self.spec.quantity
+        target = min(target, total)
+        done = self.done(view)
+        if self.spec.execution == "aggressive" or final:
+            actions = [Cancel(o.handle) for o in view.orders] if final else []
+            pending = 0 if final else sum(o.open for o in view.orders)
+            need = (target - done - pending) // lot * lot
+            if need > 0 and self._affordable(view, need):
+                actions.append(Submit(self.side, MARKET, need))
+            return actions
+        actions = [Cancel(o.handle) for o in view.orders]
+        need = (target - done) // lot * lot
+        if need > 0 and self._affordable(view, need):
+            actions.append(Submit(self.side, LIMIT, need, self.touch(view, self.side)))
+        return actions
+
+    def _affordable(self, view: View, quantity: int) -> bool:
+        if self.side == SELL:
+            return True
+        price = view.ask or view.price_hint()
+        return self.capital + view.cash >= quantity * price
+
+
+class Scheduled(Parent):
+    """TWAP, VWAP and implementation shortfall: a fixed list of child quantities."""
+
+    def __init__(self, index, spec, env, rng, children: list[int]):
+        super().__init__(index, spec, env, rng)
+        self.children = children
+        n = len(children)
+        self.times = [self.start + j * (self.end - self.start) // n for j in range(n)]
+        self.targets = []
+        running = 0
+        for child in children:
+            running += child
+            self.targets.append(running)
+
+    def first_wake(self):
+        return self.times[0] if self.times[0] < self.env.end else None
+
+    def next_wake(self, now):
+        for t in self.times + [self.end]:
+            if t > now:
+                return t
+        return None
+
+    def decide(self, view: View) -> list:
+        if view.time >= self.end:
+            return self.work(view, self.spec.quantity, final=True)
+        slice_index = max(j for j, t in enumerate(self.times) if t <= view.time)
+        return self.work(view, self.targets[slice_index], final=False)
+
+
+def twap(index, spec, env, rng):
+    return Scheduled(
+        index, spec, env, rng, models.twap_schedule(spec.quantity, spec.slices, env.lot)
+    )
+
+
+def vwap(index, spec, env, rng):
+    return Scheduled(
+        index, spec, env, rng, models.vwap_schedule(spec.quantity, spec.profile, env.lot)
+    )
+
+
+def shortfall(index, spec, env, rng):
+    children = models.almgren_chriss_schedule(
+        spec.quantity,
+        cfg.shortfall_horizon_s(spec, env.end),
+        spec.slices,
+        spec.sigma,
+        spec.eta,
+        spec.gamma,
+        spec.risk_aversion,
+        env.lot,
+    )
+    return Scheduled(index, spec, env, rng, children)
+
+
+class Participation(Parent):
+    """POV: keeps own volume at `rate` of total volume since it started."""
+
+    def __init__(self, index, spec, env, rng):
+        super().__init__(index, spec, env, rng)
+        self.baseline: int | None = None
+
+    def first_wake(self):
+        return self.start if self.start < self.env.end else None
+
+    def next_wake(self, now):
+        wake = now + self.spec.interval_ms
+        if now < self.end <= wake:
+            return self.end
+        return wake if wake <= self.end else None
+
+    def decide(self, view: View) -> list:
+        if self.baseline is None:
+            self.baseline = view.volume - view.bought - view.sold
+        others = view.volume - self.baseline - view.bought - view.sold
+        target = models.pov_target(self.spec.rate, max(0, others), self.env.lot)
+        # The end of the window ends the order: what is left is not chased.
+        if view.time >= self.end:
+            return [Cancel(o.handle) for o in view.orders]
+        return self.work(view, target, final=False)
+
+
+# ---------------------------------------------------------------- signal traders
+
+
+class Signal(Agent):
+    """Trades `size` on a signal from the mids it has observed itself."""
+
+    def __init__(self, index, spec, env, rng):
+        super().__init__(index, spec, env, rng)
+        self.history: list[tuple[int, float]] = []
+
+    def signal(self, mid: float) -> int:
+        raise NotImplementedError
+
+    def decide(self, view: View) -> list:
+        if view.phase != CONTINUOUS or view.mid is None:
+            return []
+        if not self.history or self.history[-1][0] < view.seen:
+            self.history.append((view.seen, view.mid))
+        horizon = view.seen - self.spec.lookback_ms
+        while len(self.history) > 1 and self.history[1][0] <= horizon:
+            self.history.pop(0)
+        if self.history[0][0] > horizon:
+            return []  # not enough history yet
+        direction = self.signal(view.mid)
+        size = self.spec.size
+        actions = (
+            [Cancel(o.handle) for o in view.orders] if self.spec.execution == "passive" else []
+        )
+        if direction > 0 and self.can_buy(view, size, view.ask or view.mid):
+            order_type = MARKET if self.spec.execution == "aggressive" else LIMIT
+            price = 0 if order_type == MARKET else self.touch(view, BUY)
+            actions.append(Submit(BUY, order_type, size, price))
+        elif direction < 0 and self.can_sell(view, size):
+            order_type = MARKET if self.spec.execution == "aggressive" else LIMIT
+            price = 0 if order_type == MARKET else self.touch(view, SELL)
+            actions.append(Submit(SELL, order_type, size, price))
+        return actions
+
+
+class Momentum(Signal):
+    """Buys after a rise of threshold_bps over the lookback, sells after a fall."""
+
+    def signal(self, mid: float) -> int:
+        then = self.history[0][1]
+        move = (mid - then) / then * 1e4
+        return (
+            1 if move >= self.spec.threshold_bps else -1 if move <= -self.spec.threshold_bps else 0
+        )
+
+
+class MeanReversion(Signal):
+    """Sells threshold_bps above the lookback's average mid, buys as far below it."""
+
+    def signal(self, mid: float) -> int:
+        average = sum(m for _, m in self.history) / len(self.history)
+        gap = (mid - average) / average * 1e4
+        return -1 if gap >= self.spec.threshold_bps else 1 if gap <= -self.spec.threshold_bps else 0
+
+
+# ---------------------------------------------------------------- retail flow
+
+
+class Retail(Agent):
+    """Poisson arrivals: market orders with probability market_share, else limit orders
+    up to max_offset_ticks from the price (a quarter of the range is marketable).
+    Limit orders older than order_ttl_ms are cancelled."""
+
+    def decide(self, view: View) -> list:
+        if view.phase in (HALTED, CLOSED):
+            return []
+        spec, tick, rng = self.spec, self.env.tick, self.rng
+        actions = [
+            Cancel(o.handle) for o in view.orders if o.sent_at <= view.time - spec.order_ttl_ms
+        ]
+        # Every arrival draws the same numbers, whatever it then sends, so one
+        # decision never shifts the next one's stream.
+        buy = rng.random() < spec.buy_share
+        market = rng.random() < spec.market_share
+        quantity = self.env.lot * rng.randint(1, spec.max_lots)
+        offset = rng.randint(-(spec.max_offset_ticks // 4), spec.max_offset_ticks) * tick
+        if len(view.orders) - len(actions) >= spec.max_open_orders:
+            return actions
+        hint = view.price_hint()
+        if market and view.phase == CONTINUOUS:
+            if buy and self.can_buy(view, quantity, view.ask or hint):
+                actions.append(Submit(BUY, MARKET, quantity))
+            elif not buy and self.can_sell(view, quantity):
+                actions.append(Submit(SELL, MARKET, quantity))
+            return actions
+        if buy:
+            price = floor_tick(hint, tick) - offset
+            if price >= tick and self.can_buy(view, quantity, price):
+                actions.append(Submit(BUY, LIMIT, quantity, price))
+        else:
+            price = ceil_tick(hint, tick) + offset
+            if price >= tick and self.can_sell(view, quantity):
+                actions.append(Submit(SELL, LIMIT, quantity, price))
+        return actions
+
+
+BUILDERS = {
+    "symmetric_maker": SymmetricQuoter,
+    "avellaneda_stoikov": AvellanedaStoikov,
+    "twap": twap,
+    "vwap": vwap,
+    "implementation_shortfall": shortfall,
+    "pov": Participation,
+    "momentum": Momentum,
+    "mean_reversion": MeanReversion,
+    "retail": Retail,
+}
+
+
+def build(index: int, spec: cfg.AgentBase, env: Env, rng: random.Random) -> Agent:
+    return BUILDERS[spec.kind](index, spec, env, rng)

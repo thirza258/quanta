@@ -1,0 +1,276 @@
+"""Market simulations (M10): owned, stored and replayable (docs/MARKET_SIMULATOR.md, "API").
+
+- **Synchronous, within hard limits.** A simulation runs in the request, refused up
+  front when it is over a limit (agents, session length, snapshots, expected events)
+  and stopped by its event budget. The M3 job queue is bound to research runs (one
+  job per run, one active job per owner), so a simulation queued there would block
+  its owner's research runs; as for the risk lab (M11), that is left for later.
+- **No new table.** Each simulation is one M1 `Artifact` row: kind and producer kind
+  `market_simulation`, the simulation id as both `id` and `producer_id`. Its
+  configuration, seed, versions, digests and headline numbers are the row's
+  `provenance`. The full result (tape, snapshots, auctions, accounts) is canonical
+  JSON kept at `STORAGE/simulations/<sha256[:2]>/<sha256>`, checked against the
+  row's SHA-256 on every read.
+
+Every read checks `owner`: another owner's simulation is a 404.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+import uuid
+from pathlib import Path
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from quanta.core.config import STORAGE
+from quanta.db.models import Artifact
+from quanta.domain.marketsim import analytics, config
+from quanta.domain.marketsim.config import SimulationConfig, SimulationLimit
+from quanta.domain.marketsim.simulation import canonical, simulate
+
+KIND = "market_simulation"
+STORE = STORAGE / "simulations"
+MAX_SIMULATIONS = 50
+PAGE = 1_000
+MAX_PAGE = 5_000
+
+
+def _path(sha256: str) -> Path:
+    return STORE / sha256[:2] / sha256
+
+
+def _keep(data: bytes) -> str:
+    sha256 = hashlib.sha256(data).hexdigest()
+    target = _path(sha256)
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == sha256:
+        return sha256
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".partial-")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+    return sha256
+
+
+def _limit_error(error: SimulationLimit) -> HTTPException:
+    return HTTPException(
+        422, {"code": int(error.code), "reason": error.code.name, "message": error.detail}
+    )
+
+
+def _row(db: Session, owner: str, simulation_id: str) -> Artifact:
+    row = db.get(Artifact, simulation_id)
+    if row is None or row.owner != owner or row.kind != KIND:
+        raise HTTPException(404, "Simulation not found.")
+    return row
+
+
+def _result(row: Artifact) -> dict:
+    try:
+        data = _path(row.sha256).read_bytes()
+    except FileNotFoundError:
+        raise HTTPException(410, "This simulation's stored result is missing.") from None
+    if hashlib.sha256(data).hexdigest() != row.sha256:
+        raise HTTPException(500, "This simulation's stored result does not match its digest.")
+    return json.loads(data)
+
+
+def _summary(row: Artifact) -> dict:
+    p = row.provenance
+    return {
+        "id": row.id,
+        "created_at": row.created_at,
+        "simulated": True,
+        "label": analytics.LABEL,
+        "seed": p["seed"],
+        "market_model_version": p["market_model_version"],
+        "book_rules_version": p["book_rules_version"],
+        "engine_abi": p["engine_abi"],
+        "config_sha256": p["config_sha256"],
+        "result_sha256": p["result_sha256"],
+        "stored_sha256": row.sha256,
+        "size": row.size,
+        "stopped": p["stopped"],
+        "headline": p["headline"],
+    }
+
+
+def defaults() -> dict:
+    return {
+        "simulated": True,
+        "label": analytics.LABEL,
+        "market_model_version": config.MARKET_MODEL_VERSION,
+        "config": SimulationConfig().model_dump(mode="json"),
+        "agent_kinds": sorted(
+            [
+                "symmetric_maker",
+                "avellaneda_stoikov",
+                "twap",
+                "vwap",
+                "pov",
+                "implementation_shortfall",
+                "momentum",
+                "mean_reversion",
+                "retail",
+            ]
+        ),
+        "limits": {
+            "agents": config.MAX_AGENTS,
+            "events": config.MAX_EVENTS,
+            "session_s": config.MAX_SESSION_S,
+            "snapshots": config.MAX_SNAPSHOTS,
+            "fills_per_event": 10_000,
+            "simulations_per_owner": MAX_SIMULATIONS,
+        },
+        "codes": {code.name: int(code) for code in config.Code},
+        "run": "synchronous",
+    }
+
+
+def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
+    count = db.exec(
+        select(func.count())
+        .select_from(Artifact)
+        .where(Artifact.owner == owner, Artifact.kind == KIND)
+    ).one()
+    if count >= MAX_SIMULATIONS:
+        raise HTTPException(409, f"An owner can keep {MAX_SIMULATIONS} simulations.")
+    try:
+        result, _ = simulate(payload)
+    except SimulationLimit as error:
+        raise _limit_error(error) from None
+    document = payload.model_dump(mode="json")
+    report = analytics.report(result, document)
+    data = canonical(result | {"config": document})
+    sha256 = _keep(data)
+    simulation_id = str(uuid.uuid4())
+    summary = report["market"]
+    row = Artifact(
+        id=simulation_id,
+        owner=owner,
+        kind=KIND,
+        sha256=sha256,
+        size=len(data),
+        media_type="application/json",
+        storage_ref=f"simulations/{sha256[:2]}/{sha256}",  # relative to STORAGE
+        producer_kind=KIND,
+        producer_id=simulation_id,
+        provenance={
+            "seed": payload.seed,
+            "config": document,
+            "config_sha256": hashlib.sha256(canonical(document)).hexdigest(),
+            "market_model_version": result["market_model_version"],
+            "book_rules_version": result["book_rules_version"],
+            "engine_abi": result["engine_abi"],
+            "result_sha256": result["result_sha256"],
+            "book_log_sha256": result["book_log_sha256"],
+            "stopped": result["stopped"],
+            "headline": {
+                "events": result["events"],
+                "trades": summary["trades"],
+                "volume": summary["volume"],
+                "vwap": summary["vwap"],
+                "auctions": len(result["auctions"]),
+                "agents": len(payload.agents),
+            },
+        },
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _summary(row)
+
+
+def list_simulations(db: Session, owner: str) -> list[dict]:
+    rows = db.exec(
+        select(Artifact)
+        .where(Artifact.owner == owner, Artifact.kind == KIND)
+        .order_by(Artifact.created_at.desc(), Artifact.id)
+    ).all()
+    return [_summary(row) for row in rows]
+
+
+def get(db: Session, owner: str, simulation_id: str) -> dict:
+    row = _row(db, owner, simulation_id)
+    result = _result(row)
+    return _summary(row) | {
+        "config": row.provenance["config"],
+        "events": result["events"],
+        "book_events": result["book_events"],
+        "phases": result["phases"],
+        "auctions": result["auctions"],
+        "arrivals": result["arrivals"],
+        "accounts": result["accounts"],
+        "orders": result["orders"],
+    }
+
+
+def _page(result: dict, part: str, offset: int, limit: int) -> dict:
+    block = result[part]
+    rows = block["rows"][offset : offset + limit]
+    return {
+        "simulated": True,
+        "label": analytics.LABEL,
+        "total": len(block["rows"]),
+        "offset": offset,
+        "limit": limit,
+        "rows": [dict(zip(block["columns"], row, strict=True)) for row in rows],
+    }
+
+
+def tape(db: Session, owner: str, simulation_id: str, offset: int, limit: int) -> dict:
+    return _page(_result(_row(db, owner, simulation_id)), "tape", offset, limit)
+
+
+def snapshots(db: Session, owner: str, simulation_id: str, offset: int, limit: int) -> dict:
+    return _page(_result(_row(db, owner, simulation_id)), "snapshots", offset, limit)
+
+
+def report(db: Session, owner: str, simulation_id: str) -> dict:
+    row = _row(db, owner, simulation_id)
+    return analytics.report(_result(row), row.provenance["config"]) | {"id": row.id}
+
+
+def replay(db: Session, owner: str, simulation_id: str) -> dict:
+    """Run the stored configuration and seed again and compare the result digests."""
+    row = _row(db, owner, simulation_id)
+    stored = row.provenance["market_model_version"]
+    if stored != config.MARKET_MODEL_VERSION:
+        raise HTTPException(
+            409,
+            f"This simulation ran under market model {stored}; this server runs "
+            f"{config.MARKET_MODEL_VERSION}, so it cannot be replayed here.",
+        )
+    try:
+        stored_config = SimulationConfig.model_validate(row.provenance["config"])
+    except ValidationError:
+        raise HTTPException(
+            409, "This simulation's configuration is no longer valid on this server."
+        ) from None
+    try:
+        result, _ = simulate(stored_config)
+    except SimulationLimit as error:
+        raise _limit_error(error) from None
+    original = row.provenance["result_sha256"]
+    return {
+        "id": row.id,
+        "simulated": True,
+        "identical": result["result_sha256"] == original,
+        "result_sha256": original,
+        "replayed_sha256": result["result_sha256"],
+        "book_log_sha256": result["book_log_sha256"],
+        "market_model_version": result["market_model_version"],
+    }

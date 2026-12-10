@@ -1,6 +1,6 @@
 # Limit order book and matching engine
 
-Milestone M9 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSIS.md#phase-4-institutional-market-simulator)) adds a limit order book and matching engine to the C++ engine. It is separate from the paper-trading engine: that engine, its ABI functions and every stored run are unchanged. The book has no API route or screen yet; M10 adds participants, auctions and a market-model version per simulation, and M13 the interface.
+Milestone M9 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSIS.md#phase-4-institutional-market-simulator)) adds a limit order book and matching engine to the C++ engine. It is separate from the paper-trading engine: that engine, its ABI functions and every stored run are unchanged. M10 drives the book with seeded agents, sessions and call auctions, and records a market-model version per simulation ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md)); M10 also added the fill cap below (rules version 2). M13 adds the interface.
 
 | Part | Where |
 | --- | --- |
@@ -24,7 +24,7 @@ This document is the specification both implementations follow. If one of them d
   The configuration is fixed when the book is created.
 - **No floating point.** All arithmetic is int64. A participant's cash is a sum of price × quantity products. The engine checks it for overflow. An overflow is not reachable with realistic inputs: it needs more than nine fills at the maximum price and size. If it does happen, the event fails and the book refuses every later event. A failed event may have been partly applied, so the book's views cannot be trusted afterwards; build a new book from the log.
 - **Sizes.** The book keeps every event in its log, every live order, and the reports of the most recent event only. Memory grows with the length of the log.
-- **Work per event** grows with the fills the event produces. An iceberg with a small display, met by a large aggressor, produces one fill and one replenishment per slice: a display of 1 lot on 10^9 lots can mean 10^9 fills in one event. The engine does not cap this. A caller that accepts orders from users (the API in M10 and M13) should bound the ratio of quantity to display, or the number of fills per event.
+- **Work per event** grows with the fills the event produces. An iceberg with a small display, met by a large aggressor, produces one fill and one replenishment per slice: a display of 1 lot on 10^9 lots could mean 10^9 fills in one event. Since rules version 2 the engine caps it: one event makes at most `QS_BOOK_MAX_FILLS` (10 000) fills. See [The fill cap](#the-fill-cap).
 - **One thread per book.** A book handle is owned by its caller and must not be used from two threads at once. Different books are independent. The engine holds no global state.
 
 ## Events and identifiers
@@ -40,7 +40,7 @@ A book changes only through events, applied one at a time:
 - Every event receives the next **event sequence number**, starting at 1, whether it is accepted or rejected.
 - A submitted order's **order id is the sequence number of its submit event**. That holds even when the submit is rejected, so ids are unique and are never reused.
 - Every report receives the next **report sequence number**. Report sequence numbers start at 1 and have no gaps across the book.
-- Participants are integers of 0 or more. A participant's orders may trade with each other: M9 has no self-trade prevention.
+- Participants are integers of 0 or more. A participant's orders may trade with each other: the book has no self-trade prevention. M10 deferred it; [MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#limits) gives the reasons and the proposed rule.
 
 ## Priority
 
@@ -103,6 +103,23 @@ Worked example: three bids at one price offer 50, 30 and 20 lots, in that queue 
 - The fills are therefore 17, 10 and 6, which sum to 33.
 
 The engine has no minimum allocation and no top-order priority.
+
+### The fill cap
+
+One event makes at most `QS_BOOK_MAX_FILLS` = 10 000 fills (`MAX_FILLS` in Python), counting every fill of the event: the incoming order's, and those of the stops it releases. The count starts again at the next event.
+
+- **Price-time.** Before each fill, if the event has already made 10 000, the fill is not made and the aggressor stops.
+- **Pro-rata.** A round is never split. Before a round, if its fills (the orders whose allocation is above 0) would take the event past 10 000, the round is not started and the aggressor stops.
+- **The stopped aggressor** has its open remainder cancelled with `FILL_LIMIT` (36), whatever its type: a limit order does not rest, since the book it stopped against may still cross it. An amended order stopped this way is cancelled the same way.
+- **Released stops.** A stop released after the cap is reached gets `TRIGGERED`, then, if it would trade, `CANCELLED` with `FILL_LIMIT` before any fill. A stop-limit that is not marketable rests as usual.
+- **FOK** stays all-or-nothing. After the quantity check, a FOK is checked against a bound on the fills it could make:
+  - walk the opposite side from the best price, over whole price levels, until their open quantity covers the order;
+  - count one fill per order and, for an iceberg, `1 + ceil((open − visible) / display)` slices;
+  - the bound is the smaller of that count and the order's quantity in lots, since every fill is at least one lot.
+
+  If the bound exceeds the fills the event has left, the FOK is cancelled whole with `FILL_LIMIT` and no fills. The bound can be conservative: a FOK it kills might have filled within the cap.
+
+The cap never fails the book.
 
 ## Order types
 
@@ -180,7 +197,8 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
   - or `ACCEPTED`, then one of three outcomes:
     - a stop that waits: nothing more for this order;
     - a FOK that cannot fill: `CANCELLED`;
-    - otherwise: the fills, with any `REPLENISHED` reports where they happen, then a `CANCELLED` for a market or IOC remainder.
+    - a FOK over the fill bound: `CANCELLED` with `FILL_LIMIT`;
+    - otherwise: the fills, with any `REPLENISHED` reports where they happen, then a `CANCELLED` for a market or IOC remainder, or for any remainder the fill cap stopped.
   - Then each released stop: `TRIGGERED`, its fills, and its own `CANCELLED` if it has a remainder.
 - **Amend:**
   - `REJECTED`;
@@ -210,6 +228,7 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
 | 33 | `UNFILLED_IOC` | IOC remainder |
 | 34 | `UNFILLED_MARKET` | Remainder of a market order or triggered stop when the opposite side ran out |
 | 35 | `FOK_UNFILLABLE` | FOK could not fill completely |
+| 36 | `FILL_LIMIT` | The event reached the fill cap: the aggressor's remainder, a released stop that would trade, or a FOK over the fill bound |
 
 **Validation order.** Validation stops at the first failure, checked in this order:
 
@@ -270,7 +289,7 @@ Format, little-endian, 48-byte header:
 | --- | --- | --- |
 | 0 | 8 | Magic `QSBOOKLG` |
 | 8 | 4 | Log format, `1` |
-| 12 | 4 | Matching rules version, `1` |
+| 12 | 4 | Matching rules version, `2` |
 | 16 | 8 | `tick_size` (int64) |
 | 24 | 8 | `lot_size` (int64) |
 | 32 | 8 | `matching` (int64) |
@@ -288,7 +307,7 @@ Each event is nine int64 values: `kind`, `side`, `type`, `order_id`, `participan
 - a length that does not match the count;
 - a submit whose stored id is not its sequence number.
 
-**Rules version.** The rules version (`QS_BOOK_RULES_VERSION`) changes whenever a change to these rules would make an existing log produce different reports. A log written under one rules version is never replayed under another. That is the per-simulation market-model version the gap analysis asks for (risk 8), applied to the book itself.
+**Rules version.** The rules version (`QS_BOOK_RULES_VERSION`) changes whenever a change to these rules would make an existing log produce different reports. A log written under one rules version is never replayed under another. That is the per-simulation market-model version the gap analysis asks for (risk 8), applied to the book itself. Rules version 2 (M10) added [the fill cap](#the-fill-cap); M9's rules-1 logs are refused. The market simulator records its own, separate market-model version ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#design)).
 
 The Python reference writes byte-identical logs. The tests check that, and they replay logs through both implementations.
 
@@ -301,10 +320,13 @@ The Python reference writes byte-identical logs. The tests check that, and they 
   - save and load;
   - corrupt logs;
   - the overflow failure;
+  - the fill cap: a price-time sweep, released stops, a crossing amend, pro-rata rounds that would pass it, and the FOK bound;
   - the C interface's buffer rules.
 - **Differential tests.**
   - Seeded random streams of thousands of events cover every order type, amend, cancel and invalid input, under both algorithms and several tick and lot sizes.
   - The C++ engine and the Python reference must produce identical reports, L1, L2, L3, waiting stops and accounts after every event, and identical log bytes.
+  - A scripted stream reaches the fill cap by every path, under both algorithms and two lot sizes, with the same comparisons and the invariants below.
+  - Every book event of a market simulation (`test_market_sim.py`) is replayed through both implementations.
 - **Property tests** check the PRD §14 invariants on the engine's own output, after every event:
   - no fill exceeds either order's open quantity;
   - a closed order never trades or changes again;

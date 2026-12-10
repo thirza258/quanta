@@ -21,11 +21,14 @@ import numpy as np
 
 from quanta.engine import EngineError, check, library
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 LOG_FORMAT = 1
 LOG_MAGIC = b"QSBOOKLG"
 MAX_PRICE = 1_000_000_000
 MAX_QUANTITY = 1_000_000_000
+# Fills one event may make; the aggressor that would make one more is cancelled
+# with Reason.FILL_LIMIT (rules version 2).
+MAX_FILLS = 10_000
 PRIORITY_LOST = 1
 
 
@@ -88,6 +91,7 @@ class Reason(IntEnum):
     UNFILLED_IOC = 33
     UNFILLED_MARKET = 34
     FOK_UNFILLABLE = 35
+    FILL_LIMIT = 36
 
 
 # The records mirror the C structs field for field (all int64), in order.

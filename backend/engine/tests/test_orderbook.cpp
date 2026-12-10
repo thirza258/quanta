@@ -729,7 +729,7 @@ void event_log() {
     CHECK_EQ(log.size(), std::size_t{48 + 72 * 11});
     CHECK_EQ(log.substr(0, 8), std::string("QSBOOKLG"));
     CHECK_EQ(static_cast<unsigned char>(log[8]), 1u);   // format
-    CHECK_EQ(static_cast<unsigned char>(log[12]), 1u);  // rules
+    CHECK_EQ(static_cast<unsigned char>(log[12]), 2u);  // rules (2: the fill cap)
     CHECK_EQ(static_cast<unsigned char>(log[32]), static_cast<unsigned char>(matching));
     CHECK_EQ(static_cast<unsigned char>(log[40]), 11u);  // event count
 
@@ -759,7 +759,8 @@ void event_log() {
   };
   CHECK_THROWS(Book::load(corrupt(0, 'X')));                    // magic
   CHECK_THROWS(Book::load(corrupt(8, 2)));                      // format
-  CHECK_THROWS(Book::load(corrupt(12, 2)));                     // rules version
+  CHECK_THROWS(Book::load(corrupt(12, 1)));                     // rules version 1 (M9)
+  CHECK_THROWS(Book::load(corrupt(12, 3)));                     // a later rules version
   CHECK_THROWS(Book::load(corrupt(16, 0)));                     // tick size 0
   CHECK_THROWS(Book::load(corrupt(40, 12)));                    // count
   CHECK_THROWS(Book::load(corrupt(48 + 24, 5)));                // first submit's id
@@ -780,6 +781,130 @@ void overflow_fails_the_book() {
   CHECK_THROWS(book.apply(submit(1, BUY, QS_ORDER_MARKET, big)));
   CHECK(book.failed());
   CHECK_THROWS(book.apply(cancel(1)));
+}
+
+// The fill cap (docs/ORDER_BOOK.md, "Limits"): one event makes at most
+// QS_BOOK_MAX_FILLS fills. An aggressor that would make one more has its
+// remainder cancelled with FILL_LIMIT; the book never fails for it.
+void fill_limit() {
+  const i64 cap = QS_BOOK_MAX_FILLS;
+  CHECK_EQ(cap, i64{10000});
+  i64 count = 0;
+  auto count_kind = [&count](const Reports& r, i64 kind) {
+    count = 0;
+    for (const auto& x : r) count += x.kind == kind;
+    return count;
+  };
+  {
+    // Price-time. An iceberg of 20000 lots showing 1 at a time, and a buy stop
+    // at 100 that waits because nothing has traded.
+    Book book(config());
+    book.apply(submit(1, SELL, QS_ORDER_ICEBERG, 20000, 100, 0, 1));  // id 1
+    book.apply(submit(3, BUY, QS_ORDER_STOP, 7, 0, 100));             // id 2
+    const Reports& r = book.apply(submit(2, BUY, QS_ORDER_MARKET, 20000));  // id 3
+    // 10000 one-lot fills, each followed by a replenishment; the 10001st fill
+    // is not made, so the market order's last 10000 lots are cancelled.
+    CHECK_EQ(count_kind(r, QS_REPORT_FILL), cap);
+    CHECK_EQ(count_kind(r, QS_REPORT_REPLENISHED), cap);
+    const auto& cancelled = r[r.size() - 3];
+    CHECK_EQ(cancelled.kind, i64{QS_REPORT_CANCELLED});
+    CHECK_EQ(cancelled.reason, i64{QS_REASON_FILL_LIMIT});
+    CHECK_EQ(cancelled.order_id, i64{3});
+    CHECK_EQ(cancelled.quantity, i64{10000});
+    // The prints at 100 triggered the stop. The budget is spent, so it is
+    // released and cancelled before it trades.
+    CHECK_EQ(r[r.size() - 2].kind, i64{QS_REPORT_TRIGGERED});
+    CHECK_EQ(r.back().kind, i64{QS_REPORT_CANCELLED});
+    CHECK_EQ(r.back().reason, i64{QS_REASON_FILL_LIMIT});
+    CHECK_EQ(r.back().order_id, i64{2});
+    CHECK_EQ(r.back().quantity, i64{7});
+    CHECK(!book.failed());
+    CHECK_EQ(book.orders().size(), std::size_t{1});
+    CHECK_EQ(book.orders()[0].quantity, i64{10000});
+    CHECK_EQ(book.accounts()[1].position, i64{10000});  // participant 2 bought 10000
+    // The budget is per event: the next event trades again.
+    const Reports& next = book.apply(submit(2, BUY, QS_ORDER_IOC, 3, 100));
+    CHECK_EQ(count_kind(next, QS_REPORT_FILL), i64{3});
+    CHECK_EQ(next.back().kind, i64{QS_REPORT_REPLENISHED});
+  }
+  {
+    // An amended order that crosses is an aggressor like any other.
+    Book book(config());
+    book.apply(submit(1, SELL, QS_ORDER_ICEBERG, 10005, 100, 0, 1));  // id 1
+    book.apply(limit(2, BUY, 10005, 99));                             // id 2
+    const Reports& r = book.apply(amend(2, 100, 10005));
+    CHECK_EQ(count_kind(r, QS_REPORT_FILL), cap);
+    CHECK_EQ(r.back().kind, i64{QS_REPORT_CANCELLED});
+    CHECK_EQ(r.back().reason, i64{QS_REASON_FILL_LIMIT});
+    CHECK_EQ(r.back().quantity, i64{5});
+    CHECK_EQ(book.top().bid, i64{0});  // the remainder did not rest
+  }
+  {
+    // Pro-rata rounds are never split. 10001 one-lot sells at 100: a buy of
+    // 10001 covers the whole tier (X >= A), so the round would make 10001
+    // fills, one more than the cap. It is not started: no fills at all.
+    Book book(config(1, 1, QS_MATCH_PRO_RATA));
+    for (i64 i = 0; i < cap + 1; ++i) book.apply(limit(1, SELL, 1, 100));
+    const auto before = book.orders();
+    const Reports& r = book.apply(submit(2, BUY, QS_ORDER_MARKET, cap + 1));
+    CHECK(kinds(r) == (std::vector<i64>{QS_REPORT_ACCEPTED, QS_REPORT_CANCELLED}));
+    CHECK_EQ(r[1].reason, i64{QS_REASON_FILL_LIMIT});
+    CHECK_EQ(r[1].quantity, cap + 1);
+    CHECK(all_same(book.orders(), before, same_order));
+  }
+  {
+    // Two levels: 9999 one-lot sells at 100, two at 101. The round at 100
+    // makes 9999 fills; the round at 101 would make 2 more, 10001 in all, so
+    // it is not started and the last 2 lots are cancelled.
+    Book book(config(1, 1, QS_MATCH_PRO_RATA));
+    for (i64 i = 0; i < cap - 1; ++i) book.apply(limit(1, SELL, 1, 100));
+    book.apply(limit(1, SELL, 1, 101));
+    book.apply(limit(1, SELL, 1, 101));
+    const Reports& r = book.apply(submit(2, BUY, QS_ORDER_MARKET, cap + 1));
+    CHECK_EQ(count_kind(r, QS_REPORT_FILL), cap - 1);
+    CHECK_EQ(r.back().reason, i64{QS_REASON_FILL_LIMIT});
+    CHECK_EQ(r.back().quantity, i64{2});
+    CHECK_EQ(book.depth().size(), std::size_t{1});
+    CHECK_EQ(book.depth()[0].orders, i64{2});
+  }
+  {
+    // FOK stays all-or-nothing: it is checked against a bound before it
+    // touches the book. The bound is the smaller of the slices it could meet
+    // (1 per order, 1 + ceil(reserve / display) per iceberg) and its own lots,
+    // since every fill is at least one lot. An iceberg of 10001 lots showing 1
+    // has 1 + 10000 = 10001 slices.
+    for (const i64 matching : {i64{QS_MATCH_PRICE_TIME}, i64{QS_MATCH_PRO_RATA}}) {
+      Book book(config(1, 1, matching));
+      book.apply(submit(1, SELL, QS_ORDER_ICEBERG, cap + 1, 100, 0, 1));  // id 1
+      // 10001 lots: min(10001 slices, 10001 lots) = 10001 > 10000, killed whole.
+      const Reports& kill = book.apply(submit(2, BUY, QS_ORDER_FOK, cap + 1, 100));
+      CHECK(kinds(kill) == (std::vector<i64>{QS_REPORT_ACCEPTED, QS_REPORT_CANCELLED}));
+      CHECK_EQ(kill[1].reason, i64{QS_REASON_FILL_LIMIT});
+      CHECK_EQ(book.orders()[0].quantity, cap + 1);
+      // 10000 lots: min(10001, 10000) = 10000 fills at most, within the cap.
+      const Reports& fill = book.apply(submit(2, BUY, QS_ORDER_FOK, cap, 100));
+      CHECK_EQ(count_kind(fill, QS_REPORT_FILL), cap);
+      CHECK_EQ(fill.back().kind, i64{QS_REPORT_REPLENISHED});
+      CHECK_EQ(book.orders()[0].quantity, i64{1});
+    }
+  }
+  {
+    // Quantity still decides first: an unfillable FOK is FOK_UNFILLABLE.
+    Book book(config());
+    book.apply(limit(1, SELL, 5, 100));
+    const Reports& r = book.apply(submit(2, BUY, QS_ORDER_FOK, 6, 100));
+    CHECK_EQ(r[1].reason, i64{QS_REASON_FOK_UNFILLABLE});
+  }
+  {
+    // A capped book replays from its log with the same reports.
+    Book book(config());
+    book.apply(submit(1, SELL, QS_ORDER_ICEBERG, 10003, 100, 0, 1));
+    const Reports original = book.apply(submit(2, BUY, QS_ORDER_MARKET, 10003));
+    Book again(config());
+    again.apply(submit(1, SELL, QS_ORDER_ICEBERG, 10003, 100, 0, 1));
+    CHECK(all_same(again.apply(submit(2, BUY, QS_ORDER_MARKET, 10003)), original, same_report));
+    CHECK(all_same(Book::load(book.save()).orders(), book.orders(), same_order));
+  }
 }
 
 void c_interface() {
@@ -885,6 +1010,7 @@ int main() {
       {"pro-rata allocation", pro_rata},
       {"event log and replay", event_log},
       {"overflow fails the book", overflow_fails_the_book},
+      {"fill limit per event", fill_limit},
       {"C interface", c_interface},
   };
   for (const auto& [name, suite] : suites) {

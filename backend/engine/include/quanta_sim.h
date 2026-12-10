@@ -117,11 +117,13 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 
 /* Bumped whenever a rule change would make an existing log produce different
  * reports; a log is only replayed under the rules version it was written with. */
-#define QS_BOOK_RULES_VERSION 1
+#define QS_BOOK_RULES_VERSION 2
 #define QS_BOOK_LOG_FORMAT 1
 
 #define QS_BOOK_MAX_PRICE 1000000000
 #define QS_BOOK_MAX_QUANTITY 1000000000
+/* Fills one event may make (rules version 2); see FILL_LIMIT. */
+#define QS_BOOK_MAX_FILLS 10000
 
 #define QS_MATCH_PRICE_TIME 0
 #define QS_MATCH_PRO_RATA 1
@@ -153,7 +155,7 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 
 #define QS_FLAG_PRIORITY_LOST 1
 
-/* Rejections (1-15) and cancellations (32-35). */
+/* Rejections (1-15) and cancellations (32-36). */
 #define QS_REASON_NONE 0
 #define QS_REASON_INVALID_EVENT 1
 #define QS_REASON_INVALID_SIDE 2
@@ -174,6 +176,7 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 #define QS_REASON_UNFILLED_IOC 33
 #define QS_REASON_UNFILLED_MARKET 34
 #define QS_REASON_FOK_UNFILLABLE 35
+#define QS_REASON_FILL_LIMIT 36
 
 typedef struct qs_book qs_book;
 

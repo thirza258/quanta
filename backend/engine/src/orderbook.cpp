@@ -70,6 +70,7 @@ Book::Book(const Config& config) : config_(config) { check_config(config); }
 const std::vector<Report>& Book::apply(const Event& input) {
   require(!failed_, "the order book failed on an earlier event; rebuild it from its log");
   reports_.clear();
+  event_fills_ = 0;
   Event event = input;
   const std::int64_t sequence = events() + 1;
   if (event.kind == QS_EVENT_SUBMIT) event.order_id = sequence;
@@ -151,9 +152,14 @@ void Book::submit(const Event& e, std::int64_t id) {
     emit(QS_REPORT_CANCELLED, QS_REASON_FOK_UNFILLABLE, 0, id, order.participant, order.side,
          order.price, order.open, 0);
     close(order);
+  } else if (order.type == QS_ORDER_FOK &&
+             fill_bound(order) > QS_BOOK_MAX_FILLS - event_fills_) {
+    emit(QS_REPORT_CANCELLED, QS_REASON_FILL_LIMIT, 0, id, order.participant, order.side,
+         order.price, order.open, 0);
+    close(order);
   } else {
-    run(order);
-    finish(order);
+    const bool done = run(order);
+    finish(order, !done);
   }
   release_stops();
 }
@@ -201,8 +207,8 @@ void Book::amend(const Event& e) {
   order.visible = 0;
   emit(QS_REPORT_AMENDED, 0, QS_FLAG_PRIORITY_LOST, order.id, order.participant, order.side,
        order.price, before, order.open);
-  run(order);
-  finish(order);
+  const bool done = run(order);
+  finish(order, !done);
   release_stops();
 }
 
@@ -240,26 +246,54 @@ std::int64_t Book::fillable(const Live& order) const {
   return total;
 }
 
-void Book::run(Live& taker) {
+// A bound on the fills a FOK could make, for the fill cap: walking the opposite
+// side from the best price over whole levels until their open quantity covers
+// the order, one fill per order and one per iceberg slice; and never more than
+// the order's lots, since every fill is at least one lot.
+std::int64_t Book::fill_bound(const Live& order) const {
+  std::int64_t total = 0;
+  std::int64_t slices = 0;
+  for (const auto& [key, level] : side_of(opposite(order.side))) {
+    if (!marketable(order.side, order.type, order.price, level.price)) break;
+    for (const auto* queue : {&level.shown, &level.hidden}) {
+      for (const std::int64_t id : *queue) {
+        const Live& resting = live_.at(id);
+        total = checked_add(total, resting.open);
+        const std::int64_t reserve = resting.open - resting.visible;
+        slices += resting.type == QS_ORDER_ICEBERG && reserve > 0
+                      ? 1 + (reserve + resting.display - 1) / resting.display
+                      : 1;
+      }
+    }
+    if (total >= order.open) break;
+  }
+  return std::min(slices, order.open / config_.lot_size);
+}
+
+bool Book::run(Live& taker) {
   Run run;
+  bool done = true;
   Side& other = side_of(opposite(taker.side));
   while (taker.open > 0 && !other.empty()) {
     const auto best = other.begin();
     Level& level = best->second;
     if (!marketable(taker.side, taker.type, taker.price, level.price)) break;
-    trade_tier(taker, level, true, run);
-    if (taker.open > 0) trade_tier(taker, level, false, run);
+    done = trade_tier(taker, level, true, run);
+    if (done && taker.open > 0) done = trade_tier(taker, level, false, run);
     if (level.shown.empty() && level.hidden.empty()) other.erase(best);
+    if (!done) break;
   }
   mark_stops(run);
+  return done;
 }
 
-void Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
+bool Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
   std::list<std::int64_t>& queue = shown ? level.shown : level.hidden;
   auto offer = [shown](const Live& order) { return shown ? order.visible : order.open; };
 
   if (config_.matching == QS_MATCH_PRICE_TIME) {
     while (taker.open > 0 && !queue.empty()) {
+      if (event_fills_ >= QS_BOOK_MAX_FILLS) return false;
       Live& maker = live_.at(queue.front());
       fill(taker, maker, std::min(taker.open, offer(maker)), level.price, shown, run);
       if (maker.open == 0) {
@@ -270,7 +304,7 @@ void Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
         replenish(maker, queue);
       }
     }
-    return;
+    return true;
   }
 
   // Pro-rata: one round shares the aggressor's quantity across the tier as it
@@ -298,6 +332,10 @@ void Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
       require(leftover == 0, "pro-rata leftover exceeds the queue");
       for (auto& lots_given : share) lots_given *= lot;
     }
+    // A round is never split: it starts only if all of its fills fit.
+    const auto making = static_cast<std::int64_t>(
+        std::count_if(share.begin(), share.end(), [](std::int64_t x) { return x > 0; }));
+    if (making > QS_BOOK_MAX_FILLS - event_fills_) return false;
     for (std::size_t i = 0; i < ids.size(); ++i)
       if (share[i] > 0) fill(taker, live_.at(ids[i]), share[i], level.price, shown, run);
     for (std::size_t i = 0; i < ids.size(); ++i) {
@@ -312,12 +350,14 @@ void Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
       }
     }
   }
+  return true;
 }
 
 void Book::fill(Live& taker, Live& maker, std::int64_t quantity, std::int64_t price, bool shown,
                 Run& run) {
   require(quantity > 0 && quantity <= taker.open && quantity <= maker.open,
           "a fill exceeds an order's open quantity");
+  ++event_fills_;
   taker.open -= quantity;
   taker.filled += quantity;
   maker.open -= quantity;
@@ -359,16 +399,18 @@ void Book::replenish(Live& order, std::list<std::int64_t>& queue) {
        order.price, order.visible, order.open);
 }
 
-// The remainder of an order that has finished its matching run.
-void Book::finish(Live& order) {
+// The remainder of an order that has finished its matching run, or that the
+// fill cap stopped (`capped`).
+void Book::finish(Live& order, bool capped) {
   if (order.open == 0) {
     close(order);
     return;
   }
+  require(order.type != QS_ORDER_FOK, "a fill-or-kill order was left unfilled");
   std::int64_t reason = QS_REASON_NONE;
-  if (takes_any_price(order.type)) reason = QS_REASON_UNFILLED_MARKET;
+  if (capped) reason = QS_REASON_FILL_LIMIT;
+  else if (takes_any_price(order.type)) reason = QS_REASON_UNFILLED_MARKET;
   else if (order.type == QS_ORDER_IOC) reason = QS_REASON_UNFILLED_IOC;
-  else require(order.type != QS_ORDER_FOK, "a fill-or-kill order was left unfilled");
   if (reason != QS_REASON_NONE) {
     emit(QS_REPORT_CANCELLED, reason, 0, order.id, order.participant, order.side, order.price,
          order.open, 0);
@@ -429,8 +471,8 @@ void Book::release_stops() {
     order.waiting = false;
     emit(QS_REPORT_TRIGGERED, 0, 0, id, order.participant, order.side, order.price, order.open,
          order.open);
-    run(order);
-    finish(order);
+    const bool done = run(order);
+    finish(order, !done);
   }
 }
 

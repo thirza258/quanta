@@ -94,13 +94,15 @@ class Book {
   bool is_order_id(std::int64_t id) const;
   bool would_cross(std::int64_t side, std::int64_t price) const;
   std::int64_t fillable(const Live& order) const;
+  std::int64_t fill_bound(const Live& order) const;
 
-  void run(Live& taker);
-  void trade_tier(Live& taker, Level& level, bool shown, Run& run);
+  // A matching run returns false when the fill cap stopped it.
+  bool run(Live& taker);
+  bool trade_tier(Live& taker, Level& level, bool shown, Run& run);
   void fill(Live& taker, Live& maker, std::int64_t quantity, std::int64_t price, bool shown,
             Run& run);
   void replenish(Live& order, std::list<std::int64_t>& queue);
-  void finish(Live& order);
+  void finish(Live& order, bool capped);
   void rest(Live& order);
   void close(const Live& order);
   void unlink(Live& order);
@@ -126,6 +128,7 @@ class Book {
   std::map<std::int64_t, qs_book_account> accounts_;
   std::int64_t last_price_ = 0;
   std::int64_t last_quantity_ = 0;
+  std::int64_t event_fills_ = 0;  // fills made by the current event
   bool failed_ = false;
 };
 

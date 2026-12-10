@@ -12,6 +12,7 @@ If the two disagree, docs/ORDER_BOOK.md decides which is wrong.
 """
 
 from quanta.engine.orderbook import (
+    MAX_FILLS,
     MAX_PRICE,
     MAX_QUANTITY,
     PRIORITY_LOST,
@@ -93,6 +94,7 @@ class ReferenceBook:
         self.last = (0, 0)
         self.marked = set()  # stops triggered, not yet released
         self.out = []
+        self.fills = 0  # fills made by the current event, for the fill cap
 
     # ------------------------------------------------------------------ events
 
@@ -103,6 +105,7 @@ class ReferenceBook:
             event = event._replace(order_id=number)
         self.log.append(event)
         self.out = []
+        self.fills = 0
         if event.kind == EventKind.SUBMIT:
             self._submit(event)
         elif event.kind == EventKind.AMEND:
@@ -201,6 +204,19 @@ class ReferenceBook:
             self._report(
                 ReportKind.CANCELLED,
                 Reason.FOK_UNFILLABLE,
+                0,
+                oid,
+                order.participant,
+                order.side,
+                order.price,
+                order.open,
+                0,
+            )
+            del self.live[oid]
+        elif order.type == OrderType.FOK and self._fill_bound(order) > MAX_FILLS - self.fills:
+            self._report(
+                ReportKind.CANCELLED,
+                Reason.FILL_LIMIT,
                 0,
                 oid,
                 order.participant,
@@ -336,6 +352,31 @@ class ReferenceBook:
             if self._acceptable(order.side, order.type, order.price, o.price)
         )
 
+    def _fill_bound(self, order):
+        """At most how many fills a FOK can make: one per resting order and one per
+        iceberg slice, over whole price levels from the best until they cover the
+        order; never more than its lots, as every fill is at least a lot."""
+        prices = sorted(
+            {o.price for o in self._others(order.side)},
+            reverse=order.side == Side.SELL,
+        )
+        covered = slices = 0
+        for price in prices:
+            if not self._acceptable(order.side, order.type, order.price, price):
+                break
+            for o in self._others(order.side):
+                if o.price != price:
+                    continue
+                covered += o.open
+                reserve = o.open - o.visible
+                if o.type == OrderType.ICEBERG and reserve > 0:
+                    slices += 1 + -(-reserve // o.display)
+                else:
+                    slices += 1
+            if covered >= order.open:
+                break
+        return min(slices, order.open // self.lot)
+
     def _tier(self, side, price, hidden):
         """Orders resting at one price and tier, in priority order."""
         tier = [
@@ -349,7 +390,8 @@ class ReferenceBook:
         """One matching run, then the remainder's fate, then stop marking."""
         printed = []
         other = Side.SELL if taker.side == Side.BUY else Side.BUY
-        while taker.open > 0:
+        capped = False
+        while taker.open > 0 and not capped:
             price = self._best_price(other)
             if price is None or not self._acceptable(taker.side, taker.type, taker.price, price):
                 break
@@ -357,36 +399,42 @@ class ReferenceBook:
                 if taker.open == 0:
                     break
                 if self.matching == Matching.PRICE_TIME:
-                    self._time_priority(taker, other, price, hidden, printed)
+                    capped = not self._time_priority(taker, other, price, hidden, printed)
                 else:
-                    self._pro_rata(taker, other, price, hidden, printed)
+                    capped = not self._pro_rata(taker, other, price, hidden, printed)
+                if capped:
+                    break
         if printed:
             low, high = min(printed), max(printed)
             for oid in sorted(self.live):
                 order = self.live[oid]
                 if order.waiting and oid not in self.marked and self._through(order, low, high):
                     self.marked.add(oid)
-        self._remainder(taker)
+        self._remainder(taker, capped)
 
     def _offer(self, order, hidden):
         return order.open if hidden else order.visible
 
     def _time_priority(self, taker, side, price, hidden, printed):
+        """False when the fill cap stopped the aggressor."""
         while taker.open > 0:
             tier = self._tier(side, price, hidden)
             if not tier:
-                return
+                return True
+            if self.fills == MAX_FILLS:
+                return False
             first = tier[0]
             self._trade(
                 taker, first, min(taker.open, self._offer(first, hidden)), price, hidden, printed
             )
             self._settle(first, hidden)
+        return True
 
     def _pro_rata(self, taker, side, price, hidden, printed):
         while taker.open > 0:
             tier = self._tier(side, price, hidden)
             if not tier:
-                return
+                return True
             offers = [self._offer(o, hidden) for o in tier]
             if taker.open >= sum(offers):
                 shares = offers
@@ -396,15 +444,19 @@ class ReferenceBook:
                 for i in range(lots - sum(shares)):
                     shares[i] += 1
                 shares = [share * self.lot for share in shares]
+            if self.fills + sum(1 for share in shares if share) > MAX_FILLS:
+                return False  # a round is all or nothing
             for order, share in zip(tier, shares, strict=True):
                 if share:
                     self._trade(taker, order, share, price, hidden, printed)
             for order, share in zip(tier, shares, strict=True):
                 if share:
                     self._settle(order, hidden)
+        return True
 
     def _trade(self, taker, maker, qty, price, hidden, printed):
         assert 0 < qty <= min(taker.open, maker.open)
+        self.fills += 1
         taker.open -= qty
         taker.filled += qty
         maker.open -= qty
@@ -451,12 +503,18 @@ class ReferenceBook:
                 maker.open,
             )
 
-    def _remainder(self, order):
+    def _remainder(self, order, capped):
         if order.open == 0:
             self._forget(order)
             return
-        if order.type in ANY_PRICE or order.type == OrderType.IOC:
-            reason = Reason.UNFILLED_IOC if order.type == OrderType.IOC else Reason.UNFILLED_MARKET
+        assert order.type != OrderType.FOK
+        if capped or order.type in ANY_PRICE or order.type == OrderType.IOC:
+            if capped:
+                reason = Reason.FILL_LIMIT
+            elif order.type == OrderType.IOC:
+                reason = Reason.UNFILLED_IOC
+            else:
+                reason = Reason.UNFILLED_MARKET
             self._report(
                 ReportKind.CANCELLED,
                 reason,
@@ -470,7 +528,6 @@ class ReferenceBook:
             )
             self._forget(order)
             return
-        assert order.type != OrderType.FOK
         if order.hidden:
             order.visible = 0
         elif order.type == OrderType.ICEBERG:

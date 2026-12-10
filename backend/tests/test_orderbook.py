@@ -21,6 +21,7 @@ import pytest
 from quanta import engine
 from quanta.engine.orderbook import (
     LOG_MAGIC,
+    MAX_FILLS,
     MAX_PRICE,
     RULES_VERSION,
     Account,
@@ -254,7 +255,8 @@ def test_the_engine_and_the_reference_agree_after_every_event(matching, seed, ti
     # The stream reached every report kind, order type and most reasons.
     assert seen_kinds == set(ReportKind)
     assert set(OrderType) <= seen_types
-    unreachable = {Reason.NONE}
+    # Random streams never reach the fill cap; capped_stream below does.
+    unreachable = {Reason.NONE, Reason.FILL_LIMIT}
     if tick == 1:
         unreachable |= {Reason.TICK_SIZE, Reason.STOP_TICK_SIZE}
     if lot == 1:
@@ -479,6 +481,67 @@ def test_pro_rata_differs_from_price_time_on_the_same_stream():
 
 
 # ---------------------------------------------------------------------------
+# The fill cap (rules version 2): no event makes more than MAX_FILLS fills
+
+
+def capped_stream(lot):
+    """Events that reach the cap by every path: a market sweep, released stops,
+    a crossing amend, and a FOK that is killed by the bound or by quantity."""
+    q = lot  # one lot
+    return [
+        submit(1, Side.SELL, OrderType.ICEBERG, 6000 * q, 100, display=q),  # 1
+        submit(2, Side.SELL, OrderType.HIDDEN, 50 * q, 100),  # 2
+        submit(3, Side.SELL, OrderType.ICEBERG, 6000 * q, 101, display=q),  # 3
+        submit(1, Side.SELL, OrderType.LIMIT, 30 * q, 102),  # 4
+        submit(4, Side.BUY, OrderType.STOP, 7 * q, stop_price=100),  # 5: waits
+        submit(5, Side.BUY, OrderType.STOP_LIMIT, 9 * q, 101, 101),  # 6: waits
+        submit(5, Side.BUY, OrderType.STOP_LIMIT, 9 * q, 99, 100),  # 7: waits
+        # 6000 fills at 100, 1 on the hidden order, 3999 at 101: then the cap.
+        # The stops at 100 and 101 trigger; the marketable ones are cancelled,
+        # the stop-limit at 99 is not marketable and rests.
+        submit(6, Side.BUY, OrderType.MARKET, 14000 * q),  # 8
+        submit(6, Side.BUY, OrderType.FOK, 10001 * q, 101),  # 9: too little quantity
+        submit(7, Side.SELL, OrderType.ICEBERG, 12000 * q, 98, display=q),  # 10: 1 fill at 99
+        submit(8, Side.BUY, OrderType.LIMIT, 5 * q, 97),  # 11
+        amend(11, 98, 12000 * q),  # 12: 10000 fills, then 2000 lots cancelled
+        submit(8, Side.BUY, OrderType.FOK, 1991 * q, 98),  # 13: 1991 slices, fills
+        submit(9, Side.SELL, OrderType.ICEBERG, 10001 * q, 103, display=q),  # 14
+        submit(6, Side.BUY, OrderType.FOK, (10001 + 2001 + 30) * q, 103),  # 15: bound > cap
+        submit(6, Side.BUY, OrderType.IOC, 3 * q, 103),  # 16: trades again
+    ]
+
+
+@pytest.mark.parametrize("matching", list(Matching))
+@pytest.mark.parametrize("lot", [1, 10])
+def test_the_fill_cap_agrees_with_the_reference_and_keeps_the_invariants(matching, lot):
+    book, reference = Book(1, lot, matching), ReferenceBook(1, lot, matching)
+    ledger = Ledger(1, lot)
+    produced = []
+    for event in capped_stream(lot):
+        reports = book.apply(event)
+        assert reports == reference.apply(event), event
+        assert views(book) == views(reference), event
+        ledger.take(event, reports)
+        ledger.check(book)
+        produced.append(reports)
+    assert book.save() == reference.save()
+    fills = [sum(r.kind == ReportKind.FILL for r in reports) for reports in produced]
+    assert max(fills) == MAX_FILLS
+    assert fills[7] == fills[11] == MAX_FILLS
+    limited = [
+        (r.order_id, r.quantity // lot)
+        for reports in produced
+        for r in reports
+        if r.reason == Reason.FILL_LIMIT
+    ]
+    # The sweep's remainder, the two marketable stops, the amended bid's
+    # remainder, and the FOK whose bound exceeds the cap.
+    assert limited == [(8, 14000 - 6000 - 50 - 3999), (5, 7), (6, 9), (11, 2000), (15, 12032)]
+    assert produced[8][-1].reason == Reason.FOK_UNFILLABLE
+    assert fills[12] == 1991 and fills[15] == 3
+
+
+# ---------------------------------------------------------------------------
 # Replay from the saved log
 
 
@@ -546,6 +609,13 @@ def test_a_log_is_refused_when_corrupt_or_written_under_other_rules():
     ]:
         with pytest.raises(ValueError):
             Book.load(bad)
-    for bad in [broken(0, ord("X")), broken(8, 9), broken(12, 2), broken(40, 3), bytes(log[:20])]:
+    for bad in [
+        broken(0, ord("X")),
+        broken(8, 9),
+        broken(12, RULES_VERSION + 1),
+        broken(12, 1),  # rules 1, M9's, had no fill cap
+        broken(40, 3),
+        bytes(log[:20]),
+    ]:
         with pytest.raises(ValueError):
             decode_log(bad)
