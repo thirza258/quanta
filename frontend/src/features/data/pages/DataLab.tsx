@@ -1,3 +1,4 @@
+import { dataLabSections } from "@/app/layout/navigation";
 import { PageHeader } from "@/design-system";
 import { dataApi } from "@/features/data/api/client";
 import { SyntheticNotice } from "@/features/data/components/DataBadge";
@@ -18,16 +19,8 @@ const Quality = lazy(() => import("@/features/data/pages/Quality"));
 const Actions = lazy(() => import("@/features/data/pages/Actions"));
 const PointInTime = lazy(() => import("@/features/data/pages/PointInTime"));
 
-export const TABS = [
-  { path: "", label: "Catalog" },
-  { path: "explorer", label: "Explorer" },
-  { path: "ingestion", label: "Ingestion" },
-  { path: "versions", label: "Versions & diff" },
-  { path: "lineage", label: "Lineage" },
-  { path: "quality", label: "Quality" },
-  { path: "actions", label: "Corporate actions" },
-  { path: "point-in-time", label: "Point in time" },
-] as const;
+// The labels live with the navigation, so the tabs and the breadcrumb agree.
+export const TABS = dataLabSections.map(([path, label]) => ({ path, label }));
 
 /** The Financial Data Lab: one route, eight pages sharing the catalogue. */
 export default function DataLab() {
@@ -67,7 +60,7 @@ export default function DataLab() {
     <DataLabContext.Provider value={state}>
       <div className="page dl">
         <PageHeader
-          eyebrow="Quantitative research"
+          eyebrow="Research platform"
           title="Financial Data Lab"
           subtitle="Versioned, point-in-time datasets: ingest your own files, compare versions, trace lineage and check quality."
         />

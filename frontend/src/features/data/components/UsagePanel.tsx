@@ -12,7 +12,7 @@ export function UsagePanel({ refresh }: { refresh: string }) {
   const level = share >= 1 ? "full" : share >= 0.8 ? "high" : "";
   return (
     <section className="dl-panel" aria-label="Storage and limits">
-      <h3>Storage {u.guest ? "· guest" : ""}</h3>
+      <h2>Storage {u.guest ? "· guest" : ""}</h2>
       <div className="dl-muted">
         {formatBytes(u.bytes.used)} of {formatBytes(u.bytes.cap)} used (
         {(share * 100).toFixed(1)}

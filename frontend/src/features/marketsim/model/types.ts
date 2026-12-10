@@ -1,0 +1,248 @@
+// The market simulator's API shapes (/api/v1/simulator/markets;
+// docs/MARKET_SIMULATOR.md, "HTTP API"). Prices are integer price units
+// (`market.price_scale` per currency unit) and times are milliseconds from the
+// start of the simulated session.
+
+export type Level = [price: number, quantity: number];
+
+export type Snapshot = {
+  time_ms: number;
+  phase: string;
+  bids: Level[];
+  asks: Level[];
+  /** The last trade's price; 0 before the first trade. */
+  last: number;
+  mid: number | null;
+  indicative_price: number | null;
+  indicative_volume: number | null;
+};
+
+export type Trade = {
+  time_ms: number;
+  price: number;
+  quantity: number;
+  /** Agent indices (0-based), as in `accounts[].agent`. */
+  buyer: number;
+  seller: number;
+  /** 1 buy, 2 sell; 0 for an auction print. */
+  aggressor: number;
+  venue: string;
+  buy_order: number;
+  sell_order: number;
+  mid_before: number | null;
+  mid_after: number | null;
+};
+
+export type Page<Row> = {
+  simulated: boolean;
+  label: string;
+  total: number;
+  offset: number;
+  limit: number;
+  rows: Row[];
+};
+
+export type Phase = { time_ms: number; phase: string; cause: string };
+
+export type Auction = {
+  kind: string;
+  time_ms: number;
+  price: number | null;
+  volume: number;
+  imbalance: number;
+  orders: number;
+  reference: number;
+  rule: string;
+};
+
+export type Account = {
+  agent: number;
+  name: string;
+  kind: string;
+  participant: number;
+  capital: number;
+  cash: number;
+  position: number;
+  bought: number;
+  sold: number;
+  mark: number;
+  pnl: number;
+  equity: number;
+  pnl_currency: number;
+};
+
+export type OrderSummary = {
+  agent: number;
+  orders: number;
+  submitted: number;
+  filled: number;
+  open: number;
+  outcomes: Record<string, number>;
+};
+
+export type Stopped = {
+  code: number;
+  reason: string;
+  time_ms: number;
+  detail: string;
+} | null;
+
+export type Headline = {
+  events: number;
+  trades: number;
+  volume: number;
+  vwap: number | null;
+  auctions: number;
+  agents: number;
+};
+
+export type SimulationSummary = {
+  id: string;
+  created_at: string;
+  simulated: boolean;
+  label: string;
+  seed: number;
+  market_model_version: number;
+  book_rules_version: number;
+  engine_abi: number;
+  config_sha256: string;
+  result_sha256: string;
+  stored_sha256: string;
+  size: number;
+  stopped: Stopped;
+  headline: Headline;
+};
+
+export type AgentConfig = {
+  kind: string;
+  name: string;
+  [field: string]: unknown;
+};
+
+export type SimConfig = {
+  seed: number;
+  market: {
+    tick_size: number;
+    lot_size: number;
+    reference_price: number;
+    price_scale: number;
+    [field: string]: unknown;
+  };
+  session: {
+    pre_open_s: number;
+    continuous_s: number;
+    closing_auction_s: number;
+    auctions: { at_s: number; call_s: number }[];
+    halts: { at_s: number; duration_s: number }[];
+  };
+  output: { snapshot_interval_ms: number; snapshot_depth: number };
+  agents: AgentConfig[];
+  max_events: number;
+};
+
+export type Simulation = SimulationSummary & {
+  config: SimConfig;
+  events: number;
+  book_events: number;
+  phases: Phase[];
+  auctions: Auction[];
+  arrivals: Record<string, { mid: number | null; time_ms: number }>;
+  accounts: Account[];
+  orders: OrderSummary[];
+};
+
+export type Limits = {
+  agents: number;
+  events: number;
+  session_s: number;
+  snapshots: number;
+  fills_per_event: number;
+  simulations_per_owner: number;
+  /** Since M13 a guest keeps fewer. */
+  simulations_per_guest?: number;
+};
+
+export type Defaults = {
+  simulated: boolean;
+  label: string;
+  market_model_version: number;
+  config: SimConfig;
+  agent_kinds: string[];
+  limits: Limits;
+  codes: Record<string, number>;
+  run: string;
+};
+
+export type Execution = {
+  agent: number;
+  name: string;
+  kind: string;
+  side: string;
+  quantity: number;
+  filled: number;
+  fill_rate: number;
+  arrival_time_ms: number | null;
+  arrival_mid: number | null;
+  average_price: number | null;
+  slippage_bps: number | null;
+  spread_cost_bps: number | null;
+  participation: number | null;
+  permanent_impact_bps: number | null;
+  temporary_impact_bps: number | null;
+  immediate_impact_bps: number | null;
+  post_trade_mid: number | null;
+  last_fill_ms: number | null;
+  fills: number;
+  square_root_reference_bps: number | null;
+};
+
+export type Analytics = {
+  id: string;
+  simulated: boolean;
+  label: string;
+  market: {
+    trades: number;
+    volume: number;
+    volume_by_venue: Record<string, number>;
+    vwap: number | null;
+    high: number | null;
+    low: number | null;
+    continuous_trades: number;
+    average_quoted_spread: number | null;
+    average_quoted_spread_bps: number | null;
+    session_volatility: number | null;
+    auctions: Auction[];
+    interruptions: {
+      time_ms: number;
+      kind?: string;
+      [field: string]: unknown;
+    }[];
+  };
+  participants: (Account & {
+    max_abs_inventory: number;
+    orders: number;
+    submitted: number;
+    fill_rate: number | null;
+    outcomes: Record<string, number>;
+  })[];
+  execution: Execution[];
+  square_root_reference: {
+    formula: string;
+    assumptions: Record<string, unknown>;
+    curve: { participation: number; cost_bps: number }[];
+  };
+  definitions: Record<string, string>;
+};
+
+export type Replayed = {
+  id: string;
+  simulated: boolean;
+  identical: boolean;
+  result_sha256: string;
+  replayed_sha256: string;
+  book_log_sha256: string;
+  market_model_version: number;
+};
+
+/** The body of a 422 refusal before a run. */
+export type Refusal = { code: number; reason: string; message: string };

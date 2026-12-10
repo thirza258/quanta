@@ -135,14 +135,17 @@
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-4);
 }
-.dl-panel h3 {
+/* Panel titles are h2 under the page's h1, so the heading outline has no gap. */
+.dl-panel h2 {
   font-size: var(--text-dense);
+  font-weight: 600;
+  line-height: 1.45;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--secondary);
   margin: 0 0 var(--space-2);
 }
-.dl-panel h3.dl-plain {
+.dl-panel h2.dl-plain {
   text-transform: none;
   letter-spacing: 0;
   color: var(--text);

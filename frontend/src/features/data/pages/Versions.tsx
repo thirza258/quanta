@@ -107,7 +107,7 @@ export default function Versions() {
         <Loading label="Loading versions…" />
       ) : (
         <section className="dl-panel" aria-label="Versions">
-          <h3>Versions ({versions.length})</h3>
+          <h2>Versions ({versions.length})</h2>
           <div className="dl-scroll" style={{ maxHeight: 260 }}>
             <table className="dl-diff">
               <thead>
@@ -248,9 +248,9 @@ export default function Versions() {
           {d ? (
             <section className="dl-panel" aria-label="Diff">
               <div className="dl-actions" style={{ alignItems: "center" }}>
-                <h3 className="dl-plain" style={{ margin: 0, flex: 1 }}>
+                <h2 className="dl-plain" style={{ margin: 0, flex: 1 }}>
                   v{d.base.number} → v{d.target.number}
-                </h3>
+                </h2>
                 <DataBadge item={d} />
                 <StatusBadge
                   tone={isIdentical(d) ? "positive" : "warning"}

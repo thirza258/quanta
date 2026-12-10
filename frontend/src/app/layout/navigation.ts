@@ -2,6 +2,7 @@ import {
   Award,
   BookOpen,
   Boxes,
+  CandlestickChart,
   ChartNoAxesCombined,
   CircleHelp,
   Database,
@@ -13,6 +14,7 @@ import {
   Library,
   Microscope,
   Network,
+  ShieldAlert,
   type LucideIcon,
 } from "lucide-react";
 
@@ -25,16 +27,17 @@ import {
  * group semantics. Everything is in one list now, which is what lets the
  * sidebar, the breadcrumb trail and the command palette agree.
  *
- * The groups follow the information architecture in §5.2. Routes are
- * unchanged: this reorganises how features are presented, not what exists.
+ * The groups follow the information architecture in §5.2, and the research
+ * platform group lists the advanced labs in the order of the labs PRD §11.2
+ * (docs/ADVANCED_LABS_PRD.md). Existing routes are unchanged: this reorganises
+ * how features are presented, not what exists.
  */
 
 export const navGroups = [
   { id: "overview", label: "OVERVIEW" },
-  { id: "learning", label: "LEARNING" },
-  { id: "trading", label: "TRADING" },
-  { id: "research", label: "QUANTITATIVE RESEARCH" },
-  { id: "development", label: "DEVELOPMENT" },
+  // PRD §11.2: the research platform, in the PRD's order.
+  { id: "platform", label: "RESEARCH PLATFORM" },
+  { id: "workspace", label: "WORKSPACE" },
   { id: "knowledge", label: "KNOWLEDGE" },
 ] as const;
 
@@ -49,9 +52,40 @@ export type NavItem = {
   trailing?: boolean;
   /** Also claim these path prefixes when working out where the reader is. */
   owns?: string[];
+  /**
+   * The entry this one is filed under. The sidebar indents it below its parent
+   * and the breadcrumb names the parent first.
+   */
+  parent?: string;
+  /** Labels of the pages below this path, by their first path segment. */
+  sections?: readonly (readonly [string, string])[];
 };
 
-/** Flat and in sidebar order. */
+/** The Financial Data Lab's pages, by path below /data-lab ("" is the catalogue). */
+export const dataLabSections = [
+  ["", "Catalog"],
+  ["explorer", "Explorer"],
+  ["ingestion", "Ingestion"],
+  ["versions", "Versions & diff"],
+  ["lineage", "Lineage"],
+  ["quality", "Quality"],
+  ["actions", "Corporate actions"],
+  ["point-in-time", "Point in time"],
+] as const;
+
+/** The Risk Management Lab's panels (PRD §7.3), by path below /risk. */
+export const riskSections = [
+  ["", "Portfolio"],
+  ["summary", "Risk summary"],
+  ["factors", "Factor analysis"],
+  ["stress", "Stress testing"],
+  ["monte-carlo", "Monte Carlo"],
+  ["liquidity", "Liquidity"],
+  ["counterparty", "Counterparty"],
+  ["reports", "Reports"],
+] as const;
+
+/** Flat and in sidebar order; a child follows its parent. */
 export const nav: NavItem[] = [
   {
     path: "/",
@@ -63,56 +97,73 @@ export const nav: NavItem[] = [
     path: "/curriculum",
     label: "Curriculum",
     icon: BookOpen,
-    group: "learning",
+    group: "platform",
     owns: ["/learn", "/exams"],
   },
   {
     path: "/course-map",
     label: "Course map",
     icon: Network,
-    group: "learning",
+    group: "platform",
+    parent: "/curriculum",
   },
   {
     path: "/simulator",
-    label: "Trading simulator",
+    label: "Trading Simulator",
     icon: ChartNoAxesCombined,
-    group: "trading",
+    group: "platform",
   },
   {
-    path: "/research",
-    label: "Experiment registry",
-    icon: Microscope,
-    group: "research",
-  },
-  {
-    path: "/models",
-    label: "Model registry",
-    icon: Boxes,
-    group: "research",
-  },
-  {
-    path: "/lab",
-    label: "Strategy lab",
-    icon: FlaskConical,
-    group: "research",
-  },
-  {
-    path: "/experiments",
-    label: "Saved experiments",
-    icon: FolderOpen,
-    group: "research",
+    // A page of its own beside the paper-trading terminal, which is unchanged.
+    path: "/simulator/markets",
+    label: "Market Simulator",
+    icon: CandlestickChart,
+    group: "platform",
+    parent: "/simulator",
   },
   {
     path: "/data-lab",
     label: "Financial Data Lab",
     icon: Database,
-    group: "research",
+    group: "platform",
+    sections: dataLabSections,
+  },
+  {
+    path: "/lab",
+    label: "Research Workbench",
+    icon: FlaskConical,
+    group: "platform",
+  },
+  {
+    path: "/risk",
+    label: "Risk Management Lab",
+    icon: ShieldAlert,
+    group: "platform",
+    sections: riskSections,
+  },
+  {
+    path: "/research",
+    label: "Research Registry",
+    icon: Microscope,
+    group: "platform",
+  },
+  {
+    path: "/models",
+    label: "Model Registry",
+    icon: Boxes,
+    group: "platform",
+  },
+  {
+    path: "/experiments",
+    label: "Saved experiments",
+    icon: FolderOpen,
+    group: "workspace",
   },
   {
     path: "/notebook",
     label: "My notebook",
     icon: FileText,
-    group: "development",
+    group: "workspace",
   },
   {
     path: "/certifications",
@@ -145,9 +196,16 @@ const groupLabels = new Map<NavGroup, string>(
   navGroups.map((group) => [group.id, group.label]),
 );
 
-/** Title case, because a breadcrumb is read as prose, not shouted. */
+/**
+ * Sentence case, because a breadcrumb is read as prose, not shouted: a group's
+ * "RESEARCH PLATFORM" and a path's "point-in-time" both start with a capital.
+ */
 function readable(label: string): string {
-  return label.charAt(0) + label.slice(1).toLowerCase();
+  return label.charAt(0).toUpperCase() + label.slice(1).toLowerCase();
+}
+
+function under(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
 export type Crumb = { label: string; path?: string };
@@ -161,17 +219,15 @@ export type Crumb = { label: string; path?: string };
  * something generic.
  */
 export function breadcrumbsFor(pathname: string): Crumb[] {
+  // The longest matching path wins, so /simulator/markets is the market
+  // simulator and not the trading simulator it is filed under.
   const item =
-    nav.find((entry) =>
-      entry.path === "/"
-        ? pathname === "/"
-        : pathname === entry.path || pathname.startsWith(`${entry.path}/`),
-    ) ??
-    nav.find((entry) =>
-      entry.owns?.some(
-        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-      ),
-    );
+    nav
+      .filter((entry) =>
+        entry.path === "/" ? pathname === "/" : under(pathname, entry.path),
+      )
+      .sort((a, b) => b.path.length - a.path.length)[0] ??
+    nav.find((entry) => entry.owns?.some((prefix) => under(pathname, prefix)));
 
   if (!item) {
     // Legal pages and anything else outside the product's main structure.
@@ -186,6 +242,10 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
     { label: readable(groupLabels.get(item.group) ?? "Workspace") },
   ];
   if (item.path === "/") return [{ label: "Overview" }];
+  const parent = item.parent
+    ? nav.find((entry) => entry.path === item.parent)
+    : undefined;
+  if (parent) crumbs.push({ label: parent.label, path: parent.path });
   crumbs.push({ label: item.label, path: item.path });
 
   const sub = subPageFor(pathname, item);
@@ -203,8 +263,11 @@ function subPageFor(pathname: string, item: NavItem): string | null {
   if (/^\/models\/[^/]+\/compare$/.test(pathname)) return "Compare versions";
   if (pathname.startsWith("/models/")) return "Model";
   if (pathname.startsWith("/certifications/")) return "Certificate";
+  if (pathname.startsWith("/simulator/markets/")) return "Simulation";
   if (pathname !== item.path && pathname.startsWith(`${item.path}/`)) {
     const tail = pathname.slice(item.path.length + 1).split("/")[0];
+    const declared = item.sections?.find(([path]) => path === tail);
+    if (declared) return declared[1];
     return tail ? readable(tail.replace(/-/g, " ")) : null;
   }
   return null;

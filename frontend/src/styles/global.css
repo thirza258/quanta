@@ -306,6 +306,24 @@ kbd {
   color: var(--accent);
   font-weight: 600;
 }
+/* An entry filed under the one above it (PRD §11.2 keeps the platform's
+ * seven top-level entries; the market simulator sits under the trading
+ * simulator). */
+.nav-item.nav-child {
+  min-height: 34px;
+  padding-left: 42px;
+  font-size: var(--text-dense);
+  margin-top: -2px;
+}
+.nav-item.nav-child svg {
+  width: 15px;
+  height: 15px;
+}
+@media (pointer: coarse) {
+  .nav-item.nav-child {
+    min-height: 44px;
+  }
+}
 .nav-count {
   margin-left: auto;
   border-radius: 4px;
@@ -451,6 +469,9 @@ kbd {
 .sidebar.collapsed .nav-item {
   justify-content: center;
   gap: 0;
+  padding: 0;
+}
+.sidebar.collapsed .nav-item.nav-child {
   padding: 0;
 }
 .sidebar.collapsed .quick-search {

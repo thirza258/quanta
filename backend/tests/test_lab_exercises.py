@@ -163,15 +163,26 @@ def test_every_named_endpoint_is_a_route_of_the_app():
             assert (method, path) in routes, (item.id, named)
 
 
+def _sections(navigation: str, name: str) -> list[str]:
+    """The sub-paths of a lab, from its `export const <name> = [["path", "Label"], ...]`."""
+    block = re.search(rf"export const {name} = \[(.*?)\] as const;", navigation, re.S)
+    assert block, f"{name} is not in navigation.ts"
+    return re.findall(r'\[\s*"([^"]*)"\s*,', block.group(1))
+
+
 def _web_routes() -> list[str]:
     app_routes = PROJECT_ROOT / "frontend/src/app/App.tsx"
-    data_lab = PROJECT_ROOT / "frontend/src/features/data/pages/DataLab.tsx"
-    if not (app_routes.is_file() and data_lab.is_file()):
+    navigation = PROJECT_ROOT / "frontend/src/app/layout/navigation.ts"
+    if not (app_routes.is_file() and navigation.is_file()):
         pytest.skip("the web app's sources are not in this checkout")
-    paths = ["/" + p for p in re.findall(r'path="([^"*]+)"', app_routes.read_text())]
-    paths += ["/data-lab"]
-    for sub in re.findall(r'path: "([^"]*)"', data_lab.read_text()):
-        paths.append("/data-lab" + (f"/{sub}" if sub else ""))
+    # Exact routes, and the prefixes of nested ones (`path="risk/*"`).
+    paths = [
+        "/" + p.removesuffix("/*") for p in re.findall(r'path="([^"]+)"', app_routes.read_text())
+    ]
+    text = navigation.read_text()
+    for prefix, name in (("/data-lab", "dataLabSections"), ("/risk", "riskSections")):
+        for sub in _sections(text, name):
+            paths.append(prefix + (f"/{sub}" if sub else ""))
     return paths
 
 

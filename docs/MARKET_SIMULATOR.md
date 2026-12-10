@@ -401,6 +401,22 @@ The research artifact queries filter on their own producer kinds, so they never 
 
 **Deletion and quota (M13).** One configuration and seed give one result file, which simulations of one owner or several can share. Deleting a simulation deletes its row, then its file only when no simulation names that SHA-256. Storing and collecting hold the data lab's blob guard, so a file is never collected between another simulation's write and its commit. Stored results count toward the owner's data byte quota, each distinct file once; a result the owner already keeps costs nothing more. The count cap is checked before a run, the byte quota after it and before anything is written. `GET /api/v1/data/usage` reports `bytes.simulations` and `counts.simulations`. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#caps-and-quotas).
 
+## Web interface
+
+M13 added the lab pages of PRD §5.3 in `frontend/src/features/marketsim/`. They sit at `/simulator/markets`, next to the API prefix, and the sidebar lists **Market Simulator** under Trading Simulator. The paper-trading terminal at `/simulator` is unchanged. Every view carries the label "Simulated — not market data, not actual performance" and the result's own label.
+
+- **`/simulator/markets`** lists the stored simulations and holds the run form. The form starts from `/defaults` and edits the run, market, session (with on-demand auctions and halts), output and agents; an agent is added from a template per kind. Beside it the published limits are shown against this run, and the refusals the run would meet are predicted with their codes (`checkLimits`, which mirrors the server's estimate). The server still decides: a 422 refusal is shown with its reason and code, as in `SESSION_LIMIT 112`, and nothing is stored.
+- **`/simulator/markets/{id}`** opens a stored run. A run is a stored tape, so the replay moves through the stored L2 snapshots: first, back 10, back 1, play and pause at 1×, 5×, 20× or 60× snapshots per tick, forward 1 and 10, last, and a slider. Clicking a phase or an auction jumps there. As of the cursor the page shows:
+  - the price chart, mid with trades up to the cursor and later trades greyed, with call phases and halts shaded;
+  - the L2 ladder with cumulative depth, spread, imbalance and the indicative price during a call;
+  - the trade tape, newest first;
+  - each participant's inventory and P&L, rebuilt from the tape and marked at the last trade, as the server marks the final accounts;
+  - the session and auction timeline.
+
+  The whole-run panels are the P&L and inventory paths per agent (eight at most, in the tables beyond that), order outcomes with their codes, execution analytics with the square-root reference curve, auctions, phases and the analytics definitions. **Verify by re-running** calls the replay route and shows whether the digests match.
+
+Times are a session clock (T+mm:ss from the session start), never a date. **L3 is not shown:** a stored result keeps L2 snapshots and a per-agent order summary, not the book log, so individual orders and queue positions cannot be rebuilt in the browser. Replay stepping, L2 aggregation, participant state, limit checks and code messages are in `features/marketsim/model/`, tested in `marketsim.test.ts`; the client, which keeps the 422 refusal's `code` and `reason`, is tested in `api/client.test.ts`. The pages have no delete button yet; the DELETE route is API-only.
+
 ## Tests
 
 | Property | Test |

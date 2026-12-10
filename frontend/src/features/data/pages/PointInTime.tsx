@@ -170,7 +170,7 @@ export default function PointInTime() {
       ) : null}
       <div className="dl-two">
         <section>
-          <h3 className="dl-muted">Securities known then</h3>
+          <h2 className="dl-muted">Securities known then</h2>
           {securities.data ? (
             <DataTable
               caption="Securities known at the instant"
@@ -185,9 +185,9 @@ export default function PointInTime() {
           )}
         </section>
         <section className="dl-panel">
-          <h3>
+          <h2>
             {u || "Universe"} members ({members.data?.members.length ?? 0})
-          </h3>
+          </h2>
           {u ? (
             <ul className="dl-muted" style={{ margin: 0, paddingLeft: "1rem" }}>
               {(members.data?.members ?? []).map((m) => (
@@ -201,9 +201,9 @@ export default function PointInTime() {
           )}
         </section>
       </div>
-      <h3 className="dl-muted" style={{ marginTop: "var(--space-4)" }}>
+      <h2 className="dl-muted" style={{ marginTop: "var(--space-4)" }}>
         Fundamentals: latest revision published by then
-      </h3>
+      </h2>
       {observations.data ? (
         <DataTable
           caption="Point-in-time observations"

@@ -3,6 +3,11 @@ import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { ArrowUpRight, ChevronRight, LogOut, Search, X } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { nav, navGroups } from "./navigation";
+
+/** Entries with a child entry below them in the sidebar. */
+const parents = new Set(
+  nav.flatMap((item) => (item.parent ? [item.parent] : [])),
+);
 export default function Sidebar({
   open,
   collapsed,
@@ -68,16 +73,17 @@ export default function Sidebar({
                 >
                   {group.label}
                 </div>
-                {items.map(({ path, label, icon: Icon, trailing }) => (
+                {items.map(({ path, label, icon: Icon, trailing, parent }) => (
                   <NavLink
                     to={path}
                     key={path}
                     aria-label={label}
                     title={collapsed ? label : undefined}
-                    end={path === "/"}
+                    // A parent is not also highlighted on its child's page.
+                    end={path === "/" || parents.has(path)}
                     onClick={onClose}
                     className={({ isActive }) =>
-                      `nav-item ${isActive ? "active" : ""}`
+                      `nav-item ${parent ? "nav-child" : ""} ${isActive ? "active" : ""}`
                     }
                   >
                     <Icon size={18} strokeWidth={1.7} />

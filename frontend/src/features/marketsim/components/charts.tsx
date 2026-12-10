@@ -1,0 +1,297 @@
+// Charts for the market simulator, on recharts like the other labs. Time is
+// milliseconds from the session start, shown as a session clock, never a date.
+import { tooltipStyle } from "@/features/risk/components/charts";
+import { simTime } from "@/features/marketsim/model/format";
+import type { ReactNode } from "react";
+import {
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceArea,
+  ReferenceLine,
+  ResponsiveContainer,
+  Scatter,
+  Tooltip,
+  XAxis,
+  YAxis,
+  ZAxis,
+} from "recharts";
+
+export const AGENT_SERIES = Array.from(
+  { length: 8 },
+  (_, i) => `var(--ms-series-${i + 1})`,
+);
+
+const tick = { fill: "var(--muted)", fontSize: 11 };
+
+function Frame({
+  label,
+  className = "",
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`ms-chart ${className}`} role="img" aria-label={label}>
+      <ResponsiveContainer width="100%" height="100%">
+        {children as React.ReactElement}
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export type Shade = {
+  from: number;
+  to: number;
+  tone: "call" | "halted" | "closed";
+};
+
+const SHADE_FILL = {
+  call: "var(--ms-call)",
+  halted: "var(--ms-halt)",
+  closed: "var(--surface-sunken)",
+};
+
+/** The mid through the session with the trades as dots and the replay cursor. */
+export function PriceChart({
+  mids,
+  before,
+  after,
+  shades,
+  cursor,
+  endMs,
+  digits,
+}: {
+  mids: { time: number; mid: number | null }[];
+  before: { time: number; price: number }[];
+  after: { time: number; price: number }[];
+  shades: Shade[];
+  cursor: number;
+  endMs: number;
+  digits: number;
+}) {
+  const price = (v: number) => v.toFixed(digits);
+  return (
+    <Frame label="Simulated mid price and trades through the session">
+      <ComposedChart
+        data={mids}
+        margin={{ top: 8, right: 16, bottom: 4, left: 4 }}
+      >
+        <CartesianGrid
+          stroke="var(--ms-grid)"
+          strokeDasharray="2 4"
+          vertical={false}
+        />
+        <XAxis
+          dataKey="time"
+          type="number"
+          domain={[0, endMs]}
+          tick={tick}
+          tickFormatter={(v: number) => simTime(v)}
+          tickLine={false}
+          minTickGap={40}
+        />
+        <YAxis
+          tick={tick}
+          width={64}
+          tickFormatter={price}
+          tickLine={false}
+          axisLine={false}
+          domain={["auto", "auto"]}
+        />
+        {shades.map((shade, i) => (
+          <ReferenceArea
+            key={i}
+            x1={shade.from}
+            x2={shade.to}
+            fill={SHADE_FILL[shade.tone]}
+            fillOpacity={0.9}
+            ifOverflow="hidden"
+          />
+        ))}
+        <Tooltip
+          {...tooltipStyle}
+          labelFormatter={(v) => simTime(Number(v), true)}
+          formatter={(value, name) => [price(Number(value)), name]}
+        />
+        <Legend
+          wrapperStyle={{ fontSize: 12 }}
+          formatter={(value) => (
+            <span style={{ color: "var(--secondary)" }}>{value}</span>
+          )}
+        />
+        <ZAxis range={[10, 10]} />
+        <Scatter
+          data={after}
+          dataKey="price"
+          name="Later trades"
+          fill="var(--border-strong)"
+          fillOpacity={0.6}
+          isAnimationActive={false}
+        />
+        <Scatter
+          data={before}
+          dataKey="price"
+          name="Trades to the cursor"
+          fill="var(--ms-series-2)"
+          fillOpacity={0.55}
+          isAnimationActive={false}
+        />
+        <Line
+          type="stepAfter"
+          dataKey="mid"
+          name="Mid"
+          stroke="var(--ms-series-1)"
+          strokeWidth={2}
+          dot={false}
+          connectNulls={false}
+          isAnimationActive={false}
+        />
+        <ReferenceLine x={cursor} stroke="var(--text)" strokeWidth={1.5} />
+      </ComposedChart>
+    </Frame>
+  );
+}
+
+export type AgentLine = { key: string; name: string; color: string };
+
+/** One value per agent through the session, with the replay cursor. */
+export function AgentLines({
+  data,
+  lines,
+  label,
+  cursor,
+  endMs,
+  format,
+}: {
+  data: Record<string, number>[];
+  lines: AgentLine[];
+  label: string;
+  cursor: number;
+  endMs: number;
+  format: (v: number) => string;
+}) {
+  return (
+    <Frame label={label} className="short">
+      <LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
+        <CartesianGrid
+          stroke="var(--ms-grid)"
+          strokeDasharray="2 4"
+          vertical={false}
+        />
+        <XAxis
+          dataKey="time"
+          type="number"
+          domain={[0, endMs]}
+          tick={tick}
+          tickFormatter={(v: number) => simTime(v)}
+          tickLine={false}
+          minTickGap={40}
+        />
+        <YAxis
+          tick={tick}
+          width={64}
+          tickFormatter={format}
+          tickLine={false}
+          axisLine={false}
+        />
+        <Tooltip
+          {...tooltipStyle}
+          labelFormatter={(v) => simTime(Number(v))}
+          formatter={(value, name) => [format(Number(value)), name]}
+        />
+        <ReferenceLine y={0} stroke="var(--border-strong)" />
+        <ReferenceLine x={cursor} stroke="var(--text)" strokeWidth={1.5} />
+        {lines.map((line) => (
+          <Line
+            key={line.key}
+            type="stepAfter"
+            dataKey={line.key}
+            name={line.name}
+            stroke={line.color}
+            strokeWidth={2}
+            dot={false}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </Frame>
+  );
+}
+
+/** The square-root reference curve with each execution's slippage as a dot. */
+export function ImpactChart({
+  curve,
+  points,
+}: {
+  curve: { participation: number; cost_bps: number }[];
+  points: { participation: number; slippage: number; name: string }[];
+}) {
+  const pct = (v: number) => `${(v * 100).toFixed(v < 0.01 ? 1 : 0)}%`;
+  return (
+    <Frame
+      label="Square-root reference cost against participation, with each execution's slippage"
+      className="short"
+    >
+      <ComposedChart
+        data={curve}
+        margin={{ top: 8, right: 16, bottom: 4, left: 4 }}
+      >
+        <CartesianGrid
+          stroke="var(--ms-grid)"
+          strokeDasharray="2 4"
+          vertical={false}
+        />
+        <XAxis
+          dataKey="participation"
+          type="number"
+          scale="linear"
+          domain={[0, "dataMax"]}
+          tick={tick}
+          tickFormatter={pct}
+          tickLine={false}
+        />
+        <YAxis
+          tick={tick}
+          width={56}
+          tickFormatter={(v: number) => `${v.toFixed(0)} bp`}
+          tickLine={false}
+          axisLine={false}
+        />
+        <Tooltip
+          {...tooltipStyle}
+          labelFormatter={(v) => `participation ${pct(Number(v))}`}
+          formatter={(value, name) => [`${Number(value).toFixed(2)} bp`, name]}
+        />
+        <Legend
+          wrapperStyle={{ fontSize: 12 }}
+          formatter={(value) => (
+            <span style={{ color: "var(--secondary)" }}>{value}</span>
+          )}
+        />
+        <ReferenceLine y={0} stroke="var(--border-strong)" />
+        <Line
+          type="monotone"
+          dataKey="cost_bps"
+          name="Square-root reference"
+          stroke="var(--ms-series-1)"
+          strokeWidth={2}
+          dot={false}
+          isAnimationActive={false}
+        />
+        <ZAxis range={[64, 64]} />
+        <Scatter
+          data={points}
+          dataKey="slippage"
+          name="Execution slippage"
+          fill="var(--ms-series-2)"
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </Frame>
+  );
+}

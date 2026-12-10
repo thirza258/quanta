@@ -1,0 +1,358 @@
+/* Market Simulator (PRD §5.3). Built on the Financial Data Lab's dense panel,
+ * toolbar and table styles (data-lab.css); this file adds the replay
+ * workstation. Series colours are the validated categorical order of the
+ * dataviz reference, stepped separately for the dark theme. */
+
+.ms {
+  --ms-grid: var(--border);
+  --ms-series-1: #257de0;
+  --ms-series-2: #f47230;
+  --ms-series-3: #00b894;
+  --ms-series-4: #f2a600;
+  --ms-series-5: #ee7fac;
+  --ms-series-6: #008a17;
+  --ms-series-7: #6a4ce2;
+  --ms-series-8: #ec4647;
+  --ms-bid: var(--ms-series-1);
+  --ms-ask: var(--ms-series-2);
+  --ms-call: var(--warning-soft);
+  --ms-halt: var(--negative-soft);
+}
+:root[data-theme="dark"] .ms {
+  --ms-series-1: #338ced;
+  --ms-series-2: #e76624;
+  --ms-series-3: #00a888;
+  --ms-series-4: #d28e05;
+  --ms-series-5: #e24d8b;
+  --ms-series-6: #0aac23;
+  --ms-series-7: #9887ef;
+  --ms-series-8: #eb6263;
+}
+
+.ms-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--warning-soft-border);
+  background: var(--warning-soft);
+  border-radius: var(--radius);
+  font-size: var(--text-dense);
+}
+.ms-label > span:last-child {
+  flex: 1 1 24rem;
+  color: var(--secondary);
+}
+
+.ms-refusal {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0;
+  border: 1px solid var(--negative-soft-border);
+  background: var(--negative-soft);
+  border-radius: var(--radius);
+  font-size: var(--text-dense);
+}
+.ms-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--negative);
+  border: 1px solid var(--negative-soft-border);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+/* The replay bar stays in view while the panels below are read. */
+.ms-replay {
+  position: sticky;
+  top: calc(var(--header-height) + 4px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-dense);
+}
+.ms-replay input[type="range"] {
+  flex: 1 1 16rem;
+  min-width: 10rem;
+  accent-color: var(--primary);
+}
+.ms-replay .ms-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  min-width: 6.5rem;
+}
+.ms-buttons {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.ms-buttons button {
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 4px 8px;
+  font-size: var(--text-dense);
+  cursor: pointer;
+  min-width: 2rem;
+}
+.ms-buttons button:last-child {
+  border-right: 0;
+}
+.ms-buttons button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.ms-buttons button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.ms-buttons button[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.ms-timeline {
+  position: relative;
+  height: 30px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+  margin-bottom: var(--space-1);
+}
+.ms-timeline button {
+  border: 0;
+  border-right: 1px solid var(--border);
+  font-size: var(--text-xs);
+  color: var(--secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  background: var(--surface);
+  min-width: 2px;
+}
+.ms-timeline button.continuous {
+  background: var(--positive-soft);
+}
+.ms-timeline button.call {
+  background: var(--ms-call);
+}
+.ms-timeline button.halted {
+  background: var(--ms-halt);
+}
+.ms-timeline button.closed {
+  background: var(--surface-sunken);
+}
+.ms-timeline .ms-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text);
+  pointer-events: none;
+}
+.ms-timeline .ms-tick {
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 7px solid var(--text);
+  transform: translateX(-5px);
+  pointer-events: none;
+}
+
+.ms-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  align-items: start;
+}
+.ms-grid-2 {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .ms-grid,
+  .ms-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ms .dl-panel {
+  margin-bottom: var(--space-3);
+}
+.ms-chart {
+  height: 340px;
+}
+.ms-chart.short {
+  height: 220px;
+}
+
+/* The ladder: asks above, bids below, depth as a bar behind the quantity. */
+.ms-ladder {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-dense);
+}
+.ms-ladder th {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.ms-ladder td {
+  text-align: right;
+  padding: 2px 6px;
+  position: relative;
+}
+.ms-ladder td.depth {
+  width: 45%;
+}
+.ms-ladder td.depth span {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  right: 0;
+  opacity: 0.28;
+  border-radius: 3px 0 0 3px;
+}
+.ms-ladder tr.ask td.depth span {
+  background: var(--ms-ask);
+}
+.ms-ladder tr.bid td.depth span {
+  background: var(--ms-bid);
+}
+.ms-ladder tr.ask td.price {
+  color: var(--ms-ask);
+}
+.ms-ladder tr.bid td.price {
+  color: var(--ms-bid);
+}
+.ms-ladder tr.spread td {
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+}
+.ms-tape {
+  max-height: 360px;
+  overflow: auto;
+}
+.ms-tape table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-dense);
+  font-variant-numeric: tabular-nums;
+}
+.ms-tape th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-sunken);
+  font-size: var(--text-xs);
+  color: var(--secondary);
+  text-align: right;
+  padding: 3px 6px;
+}
+.ms-tape td {
+  text-align: right;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.ms-tape th:last-child,
+.ms-tape td:last-child {
+  text-align: left;
+  font-family: var(--font-sans);
+}
+.ms-side {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+.ms-side.buy {
+  color: var(--ms-bid);
+}
+.ms-side.sell {
+  color: var(--ms-ask);
+}
+.ms-side.auction {
+  color: var(--warning);
+}
+.ms-agent-key {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.rl-matrix td.ms-outcomes {
+  font-size: var(--text-xs);
+  color: var(--secondary);
+  font-family: var(--font-sans);
+  white-space: normal;
+  text-align: left;
+  min-width: 18rem;
+}
+.ms-agents details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+  background: var(--surface);
+}
+.ms-agents summary {
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-dense);
+}
+.ms-agents summary strong {
+  flex: 1;
+}
+.ms-limit-ok {
+  color: var(--positive);
+}
+.ms-limit-over {
+  color: var(--negative);
+  font-weight: var(--weight-semibold);
+}
+
+/* The way back to the list is a 24px target even in the header's eyebrow. */
+.ms-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}

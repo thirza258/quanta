@@ -1,0 +1,332 @@
+/* Risk Management Lab (PRD §7.3). It builds on the Financial Data Lab's dense
+ * panel, toolbar, tab and table styles (data-lab.css) so the labs look like one
+ * workstation; what is here is specific to risk. Colours come from tokens.css,
+ * and the series palette is the validated categorical order of the dataviz
+ * reference, stepped separately for the dark theme. */
+
+.rl {
+  --rl-grid: var(--border);
+  --rl-series-1: #257de0;
+  --rl-series-2: #f47230;
+  --rl-series-3: #00b894;
+  --rl-series-4: #f2a600;
+  --rl-series-5: #ee7fac;
+  --rl-series-6: #008a17;
+  --rl-series-7: #6a4ce2;
+  --rl-series-8: #ec4647;
+  --rl-muted-fill: var(--slate-300);
+}
+:root[data-theme="dark"] .rl {
+  --rl-series-1: #338ced;
+  --rl-series-2: #e76624;
+  --rl-series-3: #00a888;
+  --rl-series-4: #d28e05;
+  --rl-series-5: #e24d8b;
+  --rl-series-6: #0aac23;
+  --rl-series-7: #9887ef;
+  --rl-series-8: #eb6263;
+  --rl-muted-fill: var(--slate-600);
+}
+
+.rl-nature {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--warning-soft-border);
+  background: var(--warning-soft);
+  border-radius: var(--radius);
+  font-size: var(--text-dense);
+}
+.rl-nature > span:last-child {
+  flex: 1 1 24rem;
+  color: var(--secondary);
+}
+
+.rl-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: var(--space-4);
+}
+.rl-kpi {
+  background: var(--surface);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.rl-kpi span {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rl-kpi strong {
+  display: block;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-numeric);
+  color: var(--text);
+}
+.rl-kpi small {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* A loss figure reads as a loss in words and symbol, not colour alone. */
+.rl-loss {
+  color: var(--negative);
+}
+.rl-gain {
+  color: var(--positive);
+}
+.rl-figure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rl-grid-2 {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.rl-grid-2.rl-wide-left {
+  grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+}
+.rl-grid-3 {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .rl-grid-2,
+  .rl-grid-2.rl-wide-left,
+  .rl-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rl-chart {
+  height: 260px;
+}
+.rl-chart.tall {
+  height: 320px;
+}
+.rl-chart.short {
+  height: 190px;
+}
+
+/* A compact numeric matrix: VaR by method and level, LVaR, comparisons. */
+.rl-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-dense);
+}
+.rl-matrix th,
+.rl-matrix td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+.rl-matrix th {
+  background: var(--surface-sunken);
+  color: var(--secondary);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-xs);
+}
+.rl-matrix th:first-child,
+.rl-matrix td:first-child {
+  text-align: left;
+}
+.rl-matrix td {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.rl-matrix td:first-child {
+  font-family: var(--font-sans);
+}
+.rl-matrix tr.rl-group td {
+  background: var(--surface-sunken);
+  font-family: var(--font-sans);
+  font-weight: var(--weight-semibold);
+  color: var(--secondary);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rl-matrix .rl-sub {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.rl-bar {
+  display: inline-block;
+  height: 8px;
+  background: var(--primary);
+  border-radius: 0 4px 4px 0;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.rl-bar.neg {
+  background: var(--negative);
+}
+
+.rl-composer {
+  border: 1px solid var(--primary-soft-border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.rl-composer h2 {
+  line-height: 1.45;
+  letter-spacing: 0;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+.rl-field-error {
+  color: var(--negative);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+.rl-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-dense);
+}
+.rl-checks label,
+.dl-form .rl-checks label {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--text-dense);
+  color: var(--text);
+  font-weight: var(--weight-regular);
+}
+.dl-form .rl-checks input {
+  min-width: 0;
+  padding: 0;
+  width: auto;
+}
+.rl-unit {
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+}
+.rl-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: var(--text-dense);
+  color: var(--secondary);
+}
+.rl-list li + li {
+  margin-top: 2px;
+}
+.rl-tree dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.rl-tree dt {
+  color: var(--muted);
+}
+.rl-tree dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rl-tree ul {
+  margin: 0;
+  padding-left: 1rem;
+  font-size: var(--text-xs);
+}
+.rl-matrix tr.rl-differs td {
+  font-weight: var(--weight-semibold);
+}
+.rl-row-select {
+  background: var(--selected);
+}
+.rl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--secondary);
+  margin: var(--space-1) 0 0;
+}
+.rl-legend i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.rl-legend i.box {
+  height: 10px;
+  width: 10px;
+}
+
+/*
+ * The lab pages put their panel titles at h2, under the page's h1, so the
+ * heading outline has no gap (e2e/accessibility.spec.ts), as the data lab's
+ * panel titles do.
+ */
+.rl .dl-panel h2 {
+  font-size: var(--text-dense);
+  font-weight: 600;
+  line-height: 1.45;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--secondary);
+  margin: 0 0 var(--space-2);
+}
+.rl .dl-panel h2.dl-plain {
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+/* A text button still needs a 24px target (WCAG 2.2 §2.5.8). */
+.rl button.dl-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* The label badge is a sentence: let it wrap on a phone. */
+.rl-nature .ds-badge,
+.ms-label .ds-badge,
+.rl .dl-notice .ds-badge {
+  white-space: normal;
+  max-width: 100%;
+}
+.rl .dl-notice {
+  flex-wrap: wrap;
+}
+.rl .dl-notice > span:last-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* A wide table scrolls inside its panel, never the page sideways. */
+.rl .dl-panel {
+  overflow-x: auto;
+}

@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { breadcrumbsFor, nav, navGroups, pageTitleFor } from "./navigation";
+import {
+  breadcrumbsFor,
+  nav,
+  navGroups,
+  pageTitleFor,
+  riskSections,
+  dataLabSections,
+} from "./navigation";
+
+/** PRD §11.2, "Research Platform", in this order. */
+const PLATFORM = [
+  ["/curriculum", "Curriculum"],
+  ["/simulator", "Trading Simulator"],
+  ["/data-lab", "Financial Data Lab"],
+  ["/lab", "Research Workbench"],
+  ["/risk", "Risk Management Lab"],
+  ["/research", "Research Registry"],
+  ["/models", "Model Registry"],
+];
 
 describe("navigation model", () => {
   it("places every item in a declared group", () => {
@@ -19,6 +37,69 @@ describe("navigation model", () => {
       expect(item, `${path} is missing from the navigation`).toBeDefined();
       expect(item!.group).toBe("knowledge");
     }
+  });
+
+  it("lists the PRD §11.2 research platform entries, in order", () => {
+    const top = nav.filter((item) => item.group === "platform" && !item.parent);
+    expect(top.map((item) => [item.path, item.label])).toEqual(PLATFORM);
+    expect(navGroups.find((group) => group.id === "platform")?.label).toBe(
+      "RESEARCH PLATFORM",
+    );
+  });
+
+  it("keeps the platform group directly after the overview", () => {
+    expect(navGroups.map((group) => group.id).slice(0, 2)).toEqual([
+      "overview",
+      "platform",
+    ]);
+  });
+
+  it("nests the market simulator and the course map under their parents", () => {
+    const market = nav.find((item) => item.path === "/simulator/markets");
+    expect(market?.label).toBe("Market Simulator");
+    expect(market?.parent).toBe("/simulator");
+    expect(nav.find((item) => item.path === "/course-map")?.parent).toBe(
+      "/curriculum",
+    );
+    // A child comes straight after its parent (or a sibling), never elsewhere.
+    for (const child of nav.filter((item) => item.parent)) {
+      const index = nav.indexOf(child);
+      const before = nav[index - 1];
+      expect(
+        before.path === child.parent || before.parent === child.parent,
+        `${child.path} is not next to ${child.parent}`,
+      ).toBe(true);
+      expect(nav.find((item) => item.path === child.parent)?.group).toBe(
+        child.group,
+      );
+    }
+  });
+
+  it("keeps every entry that was in the sidebar before the restructure", () => {
+    for (const path of [
+      "/",
+      "/curriculum",
+      "/course-map",
+      "/simulator",
+      "/research",
+      "/models",
+      "/lab",
+      "/experiments",
+      "/data-lab",
+      "/notebook",
+      "/certifications",
+      "/resources",
+      "/library",
+      "/methodology",
+    ])
+      expect(
+        nav.some((item) => item.path === path),
+        path,
+      ).toBe(true);
+    // The e2e suite follows this link by name.
+    expect(nav.find((item) => item.path === "/experiments")?.label).toBe(
+      "Saved experiments",
+    );
   });
 
   it("groups items in sidebar order, without interleaving", () => {
@@ -42,17 +123,68 @@ describe("breadcrumbsFor", () => {
 
   it("names the group before the page", () => {
     expect(breadcrumbsFor("/lab")).toEqual([
-      { label: "Quantitative research" },
-      { label: "Strategy lab", path: "/lab" },
+      { label: "Research platform" },
+      { label: "Research Workbench", path: "/lab" },
     ]);
   });
 
   it("resolves a lesson through the section that owns it", () => {
     // /learn/1.1 is not a sidebar entry, but it belongs under Curriculum.
     expect(breadcrumbsFor("/learn/1.1")).toEqual([
-      { label: "Learning" },
+      { label: "Research platform" },
       { label: "Curriculum", path: "/curriculum" },
       { label: "Lesson" },
+    ]);
+  });
+
+  it("title-cases sub-pages, in the trail and in the tab title", () => {
+    // The trail used to read "explorer", and the tab "explorer · Quanta".
+    expect(breadcrumbsFor("/data-lab/explorer")).toEqual([
+      { label: "Research platform" },
+      { label: "Financial Data Lab", path: "/data-lab" },
+      { label: "Explorer" },
+    ]);
+    expect(pageTitleFor("/data-lab/point-in-time")).toBe("Point in time");
+    expect(pageTitleFor("/data-lab/versions")).toBe("Versions & diff");
+    expect(pageTitleFor("/data-lab/actions")).toBe("Corporate actions");
+    expect(pageTitleFor("/risk/monte-carlo")).toBe("Monte Carlo");
+    expect(pageTitleFor("/risk/stress")).toBe("Stress testing");
+    // A path no one declared still starts with a capital.
+    expect(pageTitleFor("/data-lab/something-new")).toBe("Something new");
+    expect(pageTitleFor("/privacy")).toBe("Privacy");
+  });
+
+  it("declares a label for every lab tab", () => {
+    for (const [, label] of [...dataLabSections, ...riskSections])
+      expect(label.charAt(0)).toBe(label.charAt(0).toUpperCase());
+    expect(riskSections.map(([path]) => path)).toEqual([
+      "",
+      "summary",
+      "factors",
+      "stress",
+      "monte-carlo",
+      "liquidity",
+      "counterparty",
+      "reports",
+    ]);
+  });
+
+  it("files the market simulator under the trading simulator", () => {
+    expect(breadcrumbsFor("/simulator/markets")).toEqual([
+      { label: "Research platform" },
+      { label: "Trading Simulator", path: "/simulator" },
+      { label: "Market Simulator", path: "/simulator/markets" },
+    ]);
+    expect(breadcrumbsFor("/simulator/markets/abc-123")).toEqual([
+      { label: "Research platform" },
+      { label: "Trading Simulator", path: "/simulator" },
+      { label: "Market Simulator", path: "/simulator/markets" },
+      { label: "Simulation" },
+    ]);
+    // The paper-trading terminal keeps its own trail.
+    expect(breadcrumbsFor("/simulator")).toEqual([
+      { label: "Research platform" },
+      { label: "Trading Simulator", path: "/simulator" },
     ]);
   });
 
@@ -70,12 +202,12 @@ describe("breadcrumbsFor", () => {
 
   it("files the model registry under research, apart from experiments", () => {
     expect(breadcrumbsFor("/models")).toEqual([
-      { label: "Quantitative research" },
-      { label: "Model registry", path: "/models" },
+      { label: "Research platform" },
+      { label: "Model Registry", path: "/models" },
     ]);
     expect(breadcrumbsFor("/models/m1")).toEqual([
-      { label: "Quantitative research" },
-      { label: "Model registry", path: "/models" },
+      { label: "Research platform" },
+      { label: "Model Registry", path: "/models" },
       { label: "Model" },
     ]);
     expect(pageTitleFor("/models/m1/compare")).toBe("Compare versions");

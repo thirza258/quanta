@@ -169,7 +169,7 @@ export default function Ingestion() {
     <>
       <div className="dl-two">
         <form className="dl-panel" onSubmit={submit} aria-label="Upload a file">
-          <h3>Upload</h3>
+          <h2>Upload</h2>
           <p className="dl-muted" style={{ marginTop: 0 }}>
             Daily bars with time, open, high, low, close and volume, plus a
             symbol column or a single symbol below. Times need a zone (or set
@@ -382,9 +382,9 @@ function JobDetail({
         className="dl-actions"
         style={{ alignItems: "center", marginBottom: "var(--space-2)" }}
       >
-        <h3 className="dl-plain" style={{ margin: 0, flex: 1 }}>
+        <h2 className="dl-plain" style={{ margin: 0, flex: 1 }}>
           Job {job.id.slice(0, 8)}
-        </h3>
+        </h2>
         <DataBadge item={job} />
         {resumable ? (
           <Button size="sm" tone="primary" disabled={busy} onClick={onResume}>
@@ -425,7 +425,7 @@ function JobDetail({
         <dt>Settings</dt>
         <dd className="dl-mono">{JSON.stringify(job.settings)}</dd>
       </dl>
-      <h3 style={{ marginTop: "var(--space-4)" }}>Dead letters</h3>
+      <h2 style={{ marginTop: "var(--space-4)" }}>Dead letters</h2>
       {dead.error ? <div className="dl-error">{dead.error}</div> : null}
       {dead.data ? (
         <>

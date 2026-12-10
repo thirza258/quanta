@@ -56,7 +56,11 @@ const VerifyCertificate = lazy(
 const TradingSimulator = lazy(
   () => import("@/features/simulator/pages/TradingSimulator"),
 );
+const MarketSimLab = lazy(
+  () => import("@/features/marketsim/pages/MarketSimLab"),
+);
 const DataLab = lazy(() => import("@/features/data/pages/DataLab"));
+const RiskLab = lazy(() => import("@/features/risk/pages/RiskLab"));
 const LegalPage = lazy(() => import("@/features/legal/LegalPage"));
 export default function App() {
   return (
@@ -87,7 +91,9 @@ export default function App() {
                 element={<CertificateDetail />}
               />
               <Route path="simulator" element={<TradingSimulator />} />
+              <Route path="simulator/markets/*" element={<MarketSimLab />} />
               <Route path="data-lab/*" element={<DataLab />} />
+              <Route path="risk/*" element={<RiskLab />} />
               <Route path="lab" element={<StrategyLab />} />
               <Route path="notebook" element={<Notebook />} />
               <Route path="experiments" element={<Experiments />} />

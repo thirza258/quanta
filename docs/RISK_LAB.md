@@ -655,6 +655,23 @@ All paths start with `/api/v1/risk`. Ownership is the research registry's: the s
 
 Invalid bodies, unknown fields or shocks, impossible correlations, oversized simulations and NAVs that are not positive get 422.
 
+## Web interface
+
+M13 added the dashboards of PRD §7.3 at `/risk` (sidebar: Research platform › Risk Management Lab), in `frontend/src/features/risk/`. One page holds a portfolio selector, a report selector and **New report**. The tabs below them show the selected report; the `?portfolio=` and `?report=` query parameters keep the choice across tabs and in links. Every view carries the label "Simulated / hypothetical — not actual performance", the report's disclaimer and each portfolio's data label.
+
+| Tab | Shows |
+| --- | --- |
+| Portfolio | The owner's portfolios; **Load synthetic fixture**; **Build from snapshot** with a small form that materializes an M4 universe snapshot first when there is none; exposures, allocation by asset class, currency or sector, concentration, FX and positions |
+| Risk summary | The sign convention, VaR and ES by method and confidence, with amounts, Monte Carlo intervals and the Cornish–Fisher validity flag; volatility, drawdown and recovery, ratios; component VaR and standalone VaR |
+| Factor analysis | Estimated exposures with Newey–West errors, ex-ante share of variance including the residual, realized attribution, rolling exposures |
+| Stress testing | A scenario builder that starts from any template and checks the API's bounds and units before saving; saved scenarios with **Use in report**; the selected report's scenario impact by factor and position, stressed VaR and what is not modelled |
+| Monte Carlo | Return and loss histograms with the tail beyond the VaR marked, VaR and ES with bootstrap intervals, loss, ruin and limit-breach probabilities, quantiles |
+| Liquidity | LVaR by method, days to liquidate against the horizon, costs and the liquidatable flag per position, liquidation-period VaR, the stressed section and positions beyond the horizon |
+| Counterparty | Marked "Simplified educational model": EE, effective EE and PFE profiles per counterparty, CVA and the wrong-way scenario, concentration, netting sets |
+| Reports | The portfolio's reports with headline figures; compare two to five (differing figures in bold); export the stored report as JSON, or as a self-contained printable HTML page with the label, figures, methodology and provenance |
+
+VaR and ES keep the server's sign: a positive figure is a loss and a negative one is shown with "(gain)". Percentages and amounts are formatted in the browser only; nothing is rounded before display. The shaping code (VaR display, histogram bins and the tail, scenario and report bodies, comparison keys, the HTML export) is in `features/risk/model/` with unit tests in `risk.test.ts`; the client is tested in `api/client.test.ts`.
+
 ## Limits
 
 - **Hypothetical scenarios only.** Historical scenarios wait for validated data (open question 1).
@@ -665,4 +682,4 @@ Invalid bodies, unknown fields or shocks, impossible correlations, oversized sim
 - **Estimation error.** Parameters are full-sample estimates with no decay weighting. Only the Monte Carlo VaR and ES have intervals.
 - **Research runs are linked, not converted.** A run stores no positions and only a downsampled curve, so positions are not derived from runs until runs store them.
 - **Synchronous reports.** They are bounded by the limits above, not by the job queue, and cannot be cancelled.
-- **No frontend.** The PRD §7.3 dashboards are M13.
+- **The pages show stored results and delete nothing.** The dashboard reads a stored report and recomputes no figure in the browser. The DELETE routes above have no button yet.

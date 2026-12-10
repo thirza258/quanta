@@ -20,7 +20,7 @@ The risk lab ([RISK_LAB.md](RISK_LAB.md), milestone M11) adds owner-scoped portf
 6. **Reproduce.** Rerun the current run's frozen specification. The platform compares the fingerprints of both runs and their outputs.
 7. **Export.** Download the research note as Markdown or standalone HTML.
 
-The frontend has three routes. **Experiment registry** in the sidebar's Research group opens the first.
+The frontend has three routes. **Research Registry** in the sidebar's Research platform group opens the first.
 
 | Route | Purpose |
 | --- | --- |
@@ -1087,7 +1087,7 @@ Once the model is gone, the experiments that trained its versions can be deleted
 
 ### Web pages
 
-- `/models` lists the owner's models with the latest version's stage, the stage holders and a synthetic-data badge. The sidebar entry is **Model registry**, in the research group.
+- `/models` lists the owner's models with the latest version's stage, the stage holders and a synthetic-data badge. The sidebar entry is **Model Registry**, in the Research platform group.
 - `/models/:modelId` shows the lifecycle, the holders with their rollback, every version with its lineage (experiment, run, study trial, dataset version, strategy version, code revision, environment and artifacts), its validation report and its allowed moves, and the stage history.
 - **Register as a model version** is on the experiment page, in the Provenance section for the current run and in the Optimization section for a completed study.
 - A desktop read-only view is planned for M13; `GET /models` and `GET /models/{model_id}` carry everything it needs.

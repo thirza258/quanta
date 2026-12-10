@@ -186,11 +186,11 @@ export default function Explorer() {
             />
             <div>
               <section className="dl-panel">
-                <h3>Methodology</h3>
+                <h2>Methodology</h2>
                 <p className="dl-muted">{s.methodology}</p>
               </section>
               <section className="dl-panel">
-                <h3>Actions applied ({s.applied_actions.length})</h3>
+                <h2>Actions applied ({s.applied_actions.length})</h2>
                 {s.actions.length ? (
                   <ul
                     className="dl-muted"
@@ -215,7 +215,7 @@ export default function Explorer() {
               </section>
               {s.delisting ? (
                 <section className="dl-panel">
-                  <h3>Delisting</h3>
+                  <h2>Delisting</h2>
                   <p className="dl-muted">
                     {s.delisting.ex_date} ·{" "}
                     {s.delisting.reason ?? "no reason given"} · proceeds{" "}

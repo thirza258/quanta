@@ -81,13 +81,13 @@ export default function Lineage() {
               className="dl-panel"
               aria-label={`Version ${v.number} steps`}
             >
-              <h3 className="dl-plain">
+              <h2 className="dl-plain">
                 Version {v.number} ·{" "}
                 <span className="dl-hash">{shortHash(v.sha256, 16)}</span> ·{" "}
                 {formatInstant(v.createdAt)}
                 {v.adapter ? ` · adapter ${v.adapter}` : ""}
                 {v.previous ? ` · follows v${v.previous}` : ""}
-              </h3>
+              </h2>
               <p className="dl-muted" style={{ marginTop: 0 }}>
                 {v.source}
               </p>
