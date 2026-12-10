@@ -1,0 +1,26 @@
+# Capstone brief: Capstone: an options pricing and hedging engine
+
+This brief accompanies the final lesson of the course. The capstone is self-assessed: build it on your own computer, check it against the rubric, and keep your notebook with the evidence for each criterion.
+
+## The assignment
+
+Build the engine in Python on your own computer (numpy and scipy, optionally QuantLib). Start by changing the worksheet's strike from 100 to 110 and rerunning it. Report the BSM call and put, the analytic and bumped Greeks, the CRR prices for N = 50 and 51 and their average, the volatility the N = 50 price implies, the Monte Carlo price and its standard error, and the hedging summary. Check put–call parity by hand, and explain why the average of N = 50 and 51 is less accurate than at the money. Then build the full engine and score it against this rubric. Each criterion earns full marks only when its evidence is in your notebook or test output.
+
+1. **Conventions.** Every input records its units and conventions: compounding of rates and dividend yield, the time measure, volatility per square root of a year, and vega per point. Every printed figure says which, and conversions to and from any library (QuantLib's vega per unit, for example) are tested.
+2. **Invariants.** Put–call parity holds within 1e-10 across a grid of at least five strikes and three expiries. Price bounds, monotonicity and convexity in strike, and non-decreasing total implied variance in maturity at fixed forward moneyness are checked by automated tests, with prices rising in maturity tested only for calls with q = 0 and r ≥ 0.
+3. **Trees.** The CRR error against N, for N from 10 to 1,000, is plotted on log axes, showing the odd–even oscillation and the 1/N trend. A smoothed or Richardson estimate is reported, and an American put shows a positive early-exercise premium.
+4. **Simulation.** Monte Carlo prices lie within three standard errors of the closed form at five strikes. The standard error against paths shows the slope of minus one half, and one variance-reduction method is reported with its variance reduction factor.
+5. **Greeks and implied volatility.** Analytic and bump-and-reprice delta, gamma and vega agree over a grid within a tolerance derived from the bump size. The implied-volatility solver recovers the input volatility to 1e-8 at every strike where vega is not negligible.
+6. **Smile and exotics.** A SABR or SVI fit to a smile, either constructed or from a cited public source with its date, passes butterfly and calendar checks. A down-and-out barrier pricer satisfies in–out parity, and its shifted-barrier price agrees with a daily-monitoring simulation within three standard errors.
+7. **Hedging.** The hedged P&L distribution is reported at three or more rebalancing frequencies, with mean, standard deviation, trading costs at a stated cost per trade, the Leland comparison, and the residual of a gamma attribution.
+8. **Tests and README.** A test suite covering criteria 2 to 7 passes from a clean checkout. The README states the limitations: constant volatility outside the smile module, no jumps, a continuous dividend yield, European exercise in the simulator, no liquidity or market impact, and the rule that marks use market data independent of the desk.
+
+## What a complete submission contains
+
+At K = 110 the BSM call is 3.723010 and the put 12.584075. Parity holds: C − P = −8.861065, and Se^(−qT) − Ke^(−rT) = 99.501248 − 108.362313 = −8.861065. The analytic delta is 0.344988, gamma 0.020776 and vega 0.259705 per point. The bumped values are 0.345030, 0.020771 and 0.259660. The bumped delta now lies above the analytic one, because the third derivative in spot is positive out of the money. The CRR tree gives 3.709423 at N = 50 and 3.749181 at N = 51. The up probability is unchanged at 0.497750. The average, 3.729302, is 0.0063 above the closed form, against 0.0005 at the money. The N = 50 price implies a volatility of 24.9477%. Monte Carlo gives 3.8205 with a standard error of 0.1040, 0.94 standard errors above the closed form. The hedged P&L has mean −0.0329 and standard deviation 1.5623, the mean trading cost is 0.2058, and Leland's volatility, which does not depend on the strike, stays at 25.8767% and adds 0.2285. Averaging works at the money because the strike then sits on a node for even N and midway between nodes for odd N, so the two errors are nearly equal and opposite. At 110, ln(1.1) sits 0.91 of the way between log-price nodes for N = 50 and 0.43 of the way for N = 51, so the errors do not cancel. Smoothing the payoff at the strike or Richardson extrapolation on a fixed node position fixes that. A full-marks submission contains a package with the pricers, Greeks, implied-volatility solver, smile fit, barrier pricer and hedging simulator. It has a test suite that runs green, a notebook with the convergence plots, Greek comparisons, surface checks and hedging tables, and a README with the conventions, limitations and the independent-data rule. Worked check of criterion 2 for the variant: the parity residual above is about 1e-14.
+
+## Ground rules
+
+- Use fictional data or public data that you cite with its source and retrieval date.
+- Report what you measured, on what data, and what you did not test.
+- Nothing in this brief is investment advice, and no result here is a performance claim.

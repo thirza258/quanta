@@ -6,6 +6,8 @@ The catalog generator applies them once, after assembling the complete curriculu
 
 import re
 
+from advanced_quant_courses import GUIDES as _ADVANCED_GUIDES
+from advanced_quant_courses import INTEGRATED as _ADVANCED_INTEGRATED
 from lab_workshop import COURSE_GUIDE as LAB_GUIDE
 from simulator_workshop import COURSE_GUIDE as SIMULATOR_GUIDE
 
@@ -117,6 +119,8 @@ COURSE_GUIDES = {
         "Designed to eliminate the fear of programming for high-school students, non-coders, and curious investors. No local installation required: write and execute Python scripts directly in the browser sandbox. Progress from printing your first return to loading tables with pandas, computing rolling statistics, visualizing price trends, running sensitivity experiments, and reading error tracebacks with complete confidence.",
     ),
 }
+
+COURSE_GUIDES.update({slug: _ADVANCED_GUIDES[slug] for slug in _ADVANCED_INTEGRATED})
 
 # The first lesson in each unit supplies the conceptual bridge to its new topic.
 # Beginner lessons each introduce a distinct topic, so each has its own bridge.

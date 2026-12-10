@@ -38,6 +38,7 @@ from spreadsheet_to_strategy_course import build_spreadsheet_to_strategy
 from data_hygiene_course import build_data_hygiene
 from conduct_compliance_course import build_conduct_compliance
 from python_reluctant_investor_course import build_python_reluctant_investor
+from advanced_quant_courses import INTEGRATED as ADVANCED_INTEGRATED, build_advanced_courses
 
 tracks = [
     (
@@ -682,6 +683,8 @@ for _course in catalog[-5:]:
         for _q in _e["questions"]:
             _rebalance(_q)
 catalog.append(build_algorithm_evaluation())
+# The advanced quantitative courses (28.x-35.x) place their keys by a hash at build time.
+catalog.extend(build_advanced_courses())
 
 # Ordering is metadata, never lesson IDs. This validates the prerequisite DAG,
 # attaches stage/sequence/difficulty metadata, and sorts the catalog in place.
@@ -879,6 +882,7 @@ def attach_course_metadata(tracks):
             "data-hygiene",
             "conduct-compliance-essentials",
             "python-reluctant-investor",
+            *ADVANCED_INTEGRATED,
         }:
             all_q = []
             for m in track.get("modules", []):

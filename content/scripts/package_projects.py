@@ -88,7 +88,12 @@ PROJECTS = [
 
 def package():
     # Standalone originals share the same ownership rule as zipped projects.
-    for slug in ("research", "stock-bots"):
+    import sys
+
+    sys.path.insert(0, str(ROOT / "content/authoring"))
+    from advanced_quant_courses import INTEGRATED
+
+    for slug in ("research", "stock-bots", *INTEGRATED):
         source = ROOT / "content/projects" / slug
         target = ROOT / "frontend/public/course-assets" / slug
         target.mkdir(parents=True, exist_ok=True)

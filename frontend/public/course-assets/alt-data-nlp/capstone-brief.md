@@ -1,0 +1,26 @@
+# Capstone brief: Capstone: a point-in-time event-driven research system for filings and news
+
+This brief accompanies the final lesson of the course. The capstone is self-assessed: build it on your own computer, check it against the rubric, and keep your notebook with the evidence for each criterion.
+
+## The assignment
+
+Build the event-driven research system in Python on your own computer (pandas, numpy, scikit-learn and statsmodels, with requests for data access), on filings retrieved from the SEC's EDGAR APIs and a news source you are licensed to use, or on synthetic data from a generator you document with its seed. Start with the worksheet: the vendor reports that E1 was in fact delivered at 16:20 on day 2 in an end-of-day batch. Recompute E1's day 0, its two-day CAR and day +1 signal return, the mean signed CAR with its standard error and t, the mean signal return with its standard error, and the look-ahead violations if E1 is still dated by its publication time. Then build the full system and score it against this rubric. Each criterion earns full marks only when its evidence is in your notebook, test output or README.
+
+1. **Data access and licences.** EDGAR requests follow the SEC's Developer FAQs current on your access date, cited with that date, including their guidance on request headers and rates; contact details used in headers are kept out of the public repository. The news licence covers the intended use, and its terms and the dataset version are recorded.
+2. **Timestamps and the as-of join.** Every event and feature carries publication, receipt and availability times in one stated time zone. A unit test shows that no event is used before its availability time, with an after-close, a pre-open and a non-trading-day case.
+3. **Point-in-time inputs.** XBRL facts are selected by acceptance time, not by `frame` or last-filed value, and amendments are separate rows. The word-list vintage, the embedding model's release and the classifier's training cutoff all precede each score's date.
+4. **Entity resolution.** Documents link to a security master through normalized names and dated identifier mappings. Link precision and recall are measured on a labelled sample and reported with standard errors and the review rate.
+5. **Text features and baselines.** Dictionary tone, embedding similarity and a classifier are each compared out of sample with a simple baseline (for example, event type only), with macro-F1 for the classifier.
+6. **Event study.** Market-adjusted CARs, and CARs against one other benchmark, are reported with standard errors clustered by date. Day 0 is defined from availability, and reaction CARs are reported separately from tradable returns.
+7. **Signal and walk-forward evaluation.** The signal enters no earlier than the first closing auction whose order cutoff follows availability, with the cutoff stated. It is evaluated walk-forward with costs, beside the baselines, and the report states the number of windows, thresholds and variants tried.
+8. **Provenance, safety and README.** Every result links to accession numbers, story identifiers, retrieval times, file hashes and the code version. Document text is treated as data, never as instructions. The 34.8 checklist is completed with its gates. The README states the limitations and that nothing in the project is investment advice.
+
+## What a complete submission contains
+
+With E1 available at 16:25 (16:20 plus 5 minutes of processing), after day 2's 15:45 cutoff and close, its day 0 moves to day 3. Its two-day CAR becomes 0.6 + (0.0 − 0.1) = 0.5%, and its day +1 signal return is the day-4 abnormal return, −0.1%. The signed CARs are 0.5, 4.5, 2.8 and 2.2 percent: mean 2.500%, sample standard deviation 1.651, standard error 0.826, t = 3.03. The signal returns are −0.1, 0.6, 1.0 and 0.2 percent: mean 0.425%, standard error 0.239, t = 1.78. Dated by its publication time, E1 would now be traded at the close of day 2, before it was available, so the publication-date join has three violations (E1, E2 and E4). E1's apparent 3.0% reaction on day 2 happened before the document reached the system, so the system could not have traded on it, and the correct join removes it from both the event study and the signal. A full-marks submission contains the source log with access dates and licences, an event table with all three timestamps per event, the look-ahead test passing in the test suite, entity-resolution and classifier evaluations with standard errors, clustered event-study results beside tradable walk-forward returns after costs and baselines, the provenance record and the completed checklist, and a README with the limitations. Worked check of criterion 2 for the variant: E1's decision time under the as-of join is the 15:45 cutoff on day 3, later than its availability at 16:25 on day 2, so the test passes; under the publication-date join it is the 15:45 cutoff on day 2, earlier, so the test fails.
+
+## Ground rules
+
+- Use fictional data or public data that you cite with its source and retrieval date.
+- Report what you measured, on what data, and what you did not test.
+- Nothing in this brief is investment advice, and no result here is a performance claim.

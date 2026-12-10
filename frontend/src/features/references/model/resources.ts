@@ -156,7 +156,7 @@ export const learningResources: LearningResource[] = [
       "A comprehensive textbook on deep learning, from the mathematical background to modern practice. Read it before trusting any deep model on stock data.",
     access: "Free to read online; a print edition is sold separately.",
     url: "https://www.deeplearningbook.org/",
-    courses: ["stock-machine-learning"],
+    courses: ["stock-machine-learning", "deep-learning-finance"],
   },
   {
     id: "mml",
@@ -803,7 +803,7 @@ export const learningResources: LearningResource[] = [
       "The standard derivatives text: futures, swaps, option strategies, binomial trees, Black-Scholes-Merton, the Greeks and volatility smiles.",
     access: "Paid textbook and eTextbook.",
     url: "https://www.pearson.com/en-us/subject-catalog/p/options-futures-and-other-derivatives/P200000005938",
-    courses: [],
+    courses: ["derivatives-risk"],
   },
   {
     id: "trades-quotes-prices",
@@ -817,7 +817,12 @@ export const learningResources: LearningResource[] = [
       "Financial markets under the microscope: limit order books, price impact, liquidity and optimal execution, grounded in data.",
     access: "Paid book.",
     url: "https://www.cambridge.org/core/books/trades-quotes-and-prices/029A71078EE4C41C0D5D4574211AB1B5",
-    courses: ["simulator-workshop", "stock-bots", "trading-fundamentals"],
+    courses: [
+      "simulator-workshop",
+      "stock-bots",
+      "trading-fundamentals",
+      "microstructure-execution",
+    ],
   },
   {
     id: "cfa-program",
@@ -873,5 +878,49 @@ export const learningResources: LearningResource[] = [
     access: "Paid exam program.",
     url: "https://www.garp.org/frm",
     courses: ["statistical-foundations", "algorithm-evaluation"],
+  },
+  // Checked against the provider's page on 9 December 2026, after RESOURCES_CHECKED.
+  {
+    id: "fed-nominal-yield-curve",
+    title: "Nominal Yield Curve (Gürkaynak, Sack & Wright)",
+    creator: "Federal Reserve Board",
+    kind: "data",
+    tier: "free",
+    level: "advanced",
+    topics: ["data", "markets"],
+    description:
+      "Fitted U.S. Treasury yield curves estimated with the Svensson model, published as a parameter and yield table with the working paper that documents the method.",
+    access: "Free CSV download from the Federal Reserve Board's website.",
+    url: "https://www.federalreserve.gov/data/nominal-yield-curve.htm",
+    courses: ["fixed-income"],
+  }, // Checked against arXiv on 10 December 2026, after RESOURCES_CHECKED.
+  {
+    id: "multi-period-trading-convex",
+    title: "Multi-Period Trading via Convex Optimization",
+    creator: "Boyd, Busseti, Diamond, Kahn, Koh, Nystrup & Speth",
+    kind: "research",
+    tier: "free",
+    level: "advanced",
+    topics: ["strategies", "programming"],
+    description:
+      "A convex-optimization framework for single- and multi-period portfolio construction with transaction costs, holding costs and practical constraints.",
+    access: "Free preprint on arXiv.",
+    url: "https://arxiv.org/abs/1705.00109",
+    courses: ["portfolio-optimization"],
+  },
+  // Checked against sec.gov on 10 December 2026, after RESOURCES_CHECKED.
+  {
+    id: "sec-edgar-apis",
+    title: "EDGAR Application Programming Interfaces",
+    creator: "U.S. Securities and Exchange Commission",
+    kind: "data",
+    tier: "free",
+    level: "advanced",
+    topics: ["data"],
+    description:
+      "JSON APIs for each filer's submission history and XBRL financial-statement data, updated as filings are disseminated.",
+    access: "Free; no authentication or API key required.",
+    url: "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
+    courses: ["alt-data-nlp"],
   },
 ];

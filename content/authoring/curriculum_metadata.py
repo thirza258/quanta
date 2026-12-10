@@ -653,6 +653,168 @@ COURSES = {
 }
 
 
+def _advanced(stage, difficulty, domain, hard, soft, focus, skills):
+    return {
+        "stage": stage,
+        "difficulty": difficulty,
+        "domain": domain,
+        "course_type": "specialization",
+        "is_core": False,
+        "is_specialization": True,
+        "is_capstone": False,
+        "hard_prerequisites": hard,
+        "any_of_prerequisites": [],
+        "soft_prerequisites": soft,
+        "focus_summary": focus,
+        "skills": skills,
+    }
+
+
+# The eight advanced quantitative courses (28.x-35.x). Only those listed in
+# advanced_quant_courses.INTEGRATED join the catalog; a prerequisite on a course
+# that is not yet integrated is dropped rather than left dangling.
+ADVANCED_COURSES = {
+    "fixed-income": _advanced(
+        6, 4, "quant", ["statistical-foundations"], ["valuation-uncertainty", "econometrics"],
+        "Bond math, duration and convexity, curve construction, short-rate and credit models, swaps, and immunization.",
+        [
+            "Bond pricing, yields, and accrued interest",
+            "Duration, convexity, and key-rate risk",
+            "Bootstrapping and Nelson–Siegel–Svensson curves",
+            "Short-rate, credit, and swap valuation",
+        ],
+    ),
+    "derivatives-risk": _advanced(
+        6, 5, "quant", ["statistical-foundations"], ["econometrics", "fixed-income"],
+        "Option pricing and hedging: Black–Scholes–Merton, trees, volatility surfaces, exotics, Monte Carlo, and rate derivatives.",
+        [
+            "Black–Scholes–Merton and the Greeks",
+            "Trees, Monte Carlo, and exotic options",
+            "Local, stochastic, and SABR volatility",
+            "Delta–gamma hedging with costs",
+        ],
+    ),
+    "portfolio-optimization": _advanced(
+        7, 4, "quant", ["statistical-foundations"], ["econometrics", "strategy-lab"],
+        "Portfolio construction under estimation error: shrinkage, Black–Litterman, risk parity, HRP, Kelly, costs, and robustness.",
+        [
+            "Mean–variance with shrinkage",
+            "Black–Litterman views in practice",
+            "Risk parity, HRP, and diversification",
+            "Cost-aware, robust, and multi-period allocation",
+        ],
+    ),
+    "deep-learning-finance": _advanced(
+        8, 5, "quant", ["stock-machine-learning"], ["econometrics"],
+        "Neural sequence models for finance with uncertainty, calibration, and chronological evaluation.",
+        [
+            "MLPs and backpropagation",
+            "LSTM, GRU, TCN, and attention",
+            "Temporal fusion transformers and self-supervision",
+            "Ensembles, conformal intervals, and calibration",
+        ],
+    ),
+    "alt-data-nlp": _advanced(
+        8, 4, "quant", ["stock-machine-learning"], ["news-to-markets", "deep-learning-finance"],
+        "Text and alternative data as research inputs: sentiment, calls, filings, embeddings, events, entities, and point-in-time validation.",
+        [
+            "Finance-specific sentiment and tone",
+            "Filings, transcripts, and embeddings",
+            "Event classification and entity resolution",
+            "Point-in-time alternative-data validation",
+        ],
+    ),
+    "microstructure-execution": _advanced(
+        9, 4, "systems", ["stock-bots"], ["statistical-foundations", "strategy-lab"],
+        "Limit order books, queues, spreads, impact, adverse selection, optimal execution, and routing.",
+        [
+            "Order-book reconstruction and queue position",
+            "Spread decomposition and impact models",
+            "Almgren–Chriss and schedule benchmarks",
+            "Routing and matching-engine design",
+        ],
+    ),
+    "rl-trading-agents": _advanced(
+        9, 5, "quant", ["deep-learning-finance"], ["microstructure-execution"],
+        "Reinforcement learning for trading decisions, from MDPs and Q-learning to PPO, multi-agent markets, and offline RL.",
+        [
+            "MDPs and dynamic programming",
+            "Q-learning, DQN, and policy gradients",
+            "Actor–critic, PPO, and reward design",
+            "Offline RL and execution agents",
+        ],
+    ),
+    "hpc-trading-systems": _advanced(
+        10, 5, "systems", ["c-hpc-trading"], ["microstructure-execution"],
+        "Low-latency, event-driven, fault-tolerant trading infrastructure with deterministic replay.",
+        [
+            "Latency budgets and event-driven cores",
+            "Lock-free queues and memory ordering",
+            "SIMD, GPUs, and distributed market data",
+            "Fault tolerance, journaling, and replay",
+        ],
+    ),
+}
+
+# Teaching order. Sequence numbers are assigned from it, so adding a course never
+# means renumbering by hand; identifiers are untouched.
+ORDER = [
+    "trading-fundamentals",
+    "trading-ethics",
+    "simulator-workshop",
+    "intelligent-investor",
+    "security-analysis",
+    "news-to-markets",
+    "forensic-accounting",
+    "credit-distress",
+    "quality-moats",
+    "bank-analysis",
+    "cyclical-industrials",
+    "tech-intangibles",
+    "real-world-casebook",
+    "data-hygiene",
+    "python-reluctant-investor",
+    "statistical-foundations",
+    "valuation-uncertainty",
+    "econometrics",
+    "fixed-income",
+    "derivatives-risk",
+    "lab-workshop",
+    "spreadsheet-to-strategy-lab",
+    "strategy-lab",
+    "portfolio-optimization",
+    "stock-machine-learning",
+    "deep-learning-finance",
+    "alt-data-nlp",
+    "stock-bots",
+    "c-hpc-trading",
+    "microstructure-execution",
+    "rl-trading-agents",
+    "hpc-trading-systems",
+    "web3",
+    "conduct-compliance-essentials",
+    "msme-financial-literacy",
+    "algorithm-evaluation",
+]
+
+
+def _merge_advanced():
+    from advanced_quant_courses import INTEGRATED
+
+    for course_id in INTEGRATED:
+        COURSES[course_id] = dict(ADVANCED_COURSES[course_id])
+    for entry in COURSES.values():
+        for field in ("hard_prerequisites", "any_of_prerequisites", "soft_prerequisites"):
+            entry[field] = [p for p in entry[field] if p in COURSES]
+    present = [course_id for course_id in ORDER if course_id in COURSES]
+    assert len(present) == len(COURSES), sorted(set(COURSES) - set(ORDER))
+    for index, course_id in enumerate(present):
+        COURSES[course_id]["sequence"] = 10 * (index + 1)
+
+
+_merge_advanced()
+
+
 def _validate(tracks: list[dict]) -> dict[str, dict]:
     by_id = {track["id"]: track for track in tracks}
     if len(by_id) != len(tracks):

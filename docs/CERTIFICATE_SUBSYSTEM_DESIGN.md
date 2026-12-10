@@ -3,7 +3,7 @@
 
 **Document Status:** Approved Technical Architecture  
 **Owner:** Core Platform Engineering  
-**Subsystem Scope:** Credential issuance, server-side PDF compilation, public verification, QR scanning, cryptographic tamper-proofing, and learner privacy controls across all 28 Quanta courses.  
+**Subsystem Scope:** Credential issuance, server-side PDF compilation, public verification, QR scanning, cryptographic tamper-proofing, and learner privacy controls across all 34 Quanta courses.  
 **Primary Course Target:** Course 4 (*Conduct & Compliance Essentials* — verifiable credential with score bands) and catalog-wide completion badges.
 
 ---

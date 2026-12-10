@@ -10,9 +10,13 @@ describe("C and HPC course progression", () => {
     expect(tracks[index].modules.some((lesson) => lesson.id === "5.1")).toBe(
       true,
     );
-    expect(
-      tracks[index + 2].modules.some((lesson) => lesson.id === "6.1"),
-    ).toBe(true);
+    // Advanced courses may sit between the C course and Web3; lesson 6.1 must
+    // keep its id and still come after the C course.
+    const web3 = tracks.findIndex((track) =>
+      track.modules.some((lesson) => lesson.id === "6.1"),
+    );
+    expect(tracks[web3].id).toBe("web3");
+    expect(web3).toBeGreaterThan(index + 1);
     expect(course.modules[0].id).toBe("9.1");
   });
   it("provides twelve hours of C lessons and independent unit/final assessments", () => {

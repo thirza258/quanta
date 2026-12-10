@@ -155,6 +155,17 @@ CASES = {item["id"]: item for item in [
 ]}
 
 
+def _add_advanced_cases():
+    from advanced_quant_cases import NEW_CASES
+
+    for row in NEW_CASES:
+        assert row[0] not in CASES, row[0]
+        CASES[row[0]] = case(*row)
+
+
+_add_advanced_cases()
+
+
 def attach_real_world_cases(catalog):
     from case_applications_ethics import APPLICATIONS as ethics
     from case_applications_evaluation import APPLICATIONS as evaluation
@@ -167,9 +178,11 @@ def attach_real_world_cases(catalog):
     from quantitative_advanced import APPLICATIONS as quantitative_advanced
     from simulator_workshop import APPLICATIONS as simulator
     from case_applications_expansion import APPLICATIONS as expansion
+    from advanced_quant_courses import applications as advanced_applications
 
     rows = investing + quant + systems + evaluation + ethics + simulator + lab
     rows += econometrics_advanced + quantitative_advanced + security + expansion
+    rows += advanced_applications()
     applications = {}
     for lesson_id, case_id, connection, task, walkthrough in rows:
         if lesson_id in applications:
