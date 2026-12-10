@@ -226,7 +226,8 @@ Interactive API documentation is at `/docs` on the development API URL. The publ
 | POST | `/api/v1/sandbox/execute` | Code, dataset config, metrics, series, trades, output |
 | GET | `/api/v1/research/options` | [Research registry](docs/RESEARCH_PLATFORM.md#http-api) defaults, limits, datasets, helpers and strategy templates |
 | GET / POST / PATCH / DELETE | `/api/v1/research/experiments`, `/experiments/{experiment_id}` | Owner-scoped experiments: list, register (optionally queueing the first run), read, edit and delete (same `/research` prefix) |
-| POST | `/api/v1/research/experiments/{experiment_id}/runs`, `/runs/{run_id}/rerun` | Queue a run of the current specification or reproduce a completed run; 6 per minute (same `/research` prefix) |
+| POST | `/api/v1/research/experiments/{experiment_id}/runs`, `/runs/{run_id}/rerun`, `/runs/{run_id}/reproduce` | Queue a run of the current specification, rerun a completed run on the current data, or reproduce it on the dataset version it read; 6 per minute (same `/research` prefix) |
+| POST | `/api/v1/research/experiments/{experiment_id}/fork` | Copy an experiment's specification into a new experiment linked to it (same `/research` prefix) |
 | GET | `/api/v1/research/runs/{run_id}`, `/experiments/{experiment_id}/report` | A run's results and provenance; the research note as Markdown or HTML (same `/research` prefix) |
 | GET / POST | `/api/v1/assistant/status`, `/chat`, `/bundle` | AI connection status, course-grounded help, and generated project ZIPs (same `/assistant` prefix) |
 | POST | `/api/v1/analytics/valuation`, `/amm`, `/factors`, `/portfolio` | Financial calculations (same `/analytics` prefix) |

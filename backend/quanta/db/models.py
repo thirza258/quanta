@@ -80,8 +80,27 @@ class ResearchExperiment(SQLModel, table=True):
     updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+class ExperimentLink(SQLModel, table=True):
+    """Lineage between experiments: `child_id` was made from `parent_id`.
+
+    `relation` says how; `fork` (a copy of the parent's specification) is the only one so
+    far. A child has at most one parent per relation, hence the primary key. Self-contained
+    like `artifact` and `researchjob`: no foreign key, so deleting an experiment deletes
+    its links explicitly (services.experiments.delete), and its children remain.
+    """
+
+    child_id: str = Field(primary_key=True)
+    relation: str = Field(primary_key=True)
+    parent_id: str = Field(index=True)
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class ResearchRun(SQLModel, table=True):
-    """One execution of an experiment's frozen specification, or a rerun of one."""
+    """One execution of an experiment's frozen specification, or a rerun of one.
+
+    `kind` is `run`, `rerun` (the frozen specification on the current data) or
+    `reproduce` (the same on the dataset version the original read, pinned in `spec`);
+    a rerun and a reproduction name their original in `rerun_of`."""
 
     id: str = Field(primary_key=True)
     experiment_id: str = Field(foreign_key="researchexperiment.id", index=True)

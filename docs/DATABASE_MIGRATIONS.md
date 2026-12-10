@@ -7,7 +7,7 @@ Alembic owns the relational schema since milestone M1b. Every schema change is a
 | `backend/quanta/db/migrations/__init__.py` | The Alembic configuration (built in code: there is no `alembic.ini`), the start-up upgrade, the lock, the drift check and the command line |
 | `backend/quanta/db/migrations/env.py` | Runs revisions on the application's database |
 | `backend/quanta/db/migrations/script.py.mako` | Template for new revisions |
-| `backend/quanta/db/migrations/versions/` | The revisions. `0001_baseline.py` creates the schema as `create_all` built it at M1; `0002_add_research_jobs.py` adds `researchjob` (M3) |
+| `backend/quanta/db/migrations/versions/` | The revisions. `0001_baseline.py` creates the schema as `create_all` built it at M1; `0002_add_research_jobs.py` adds `researchjob` (M3); `0003_add_experiment_links.py` adds `experimentlink` (M2) |
 | `backend/tests/test_migrations.py` | Drift guard, legacy adoption, upgrades, concurrency, downgrades, single head |
 
 The Docker image copies `backend/quanta`, so it carries the revisions and needs no extra file.

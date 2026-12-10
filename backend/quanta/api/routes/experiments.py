@@ -109,6 +109,32 @@ def rerun(
     return service.rerun(db, account, run_id, idempotency_key)
 
 
+@router.post("/runs/{run_id}/reproduce", status_code=202)
+def reproduce(
+    run_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
+):
+    """Run a completed run again on the dataset version it read (its retained bytes),
+    not on the current file. 409 when those bytes cannot be read back and verified."""
+    _limit_runs(request, user)
+    return service.reproduce(db, account, run_id, idempotency_key)
+
+
+@router.post("/experiments/{experiment_id}/fork", status_code=201)
+def fork(
+    experiment_id: str,
+    payload: service.ExperimentFork | None = None,
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Copy an experiment's specification into a new, linked experiment. Starts no run."""
+    return service.fork(db, account, experiment_id, payload)
+
+
 @router.post("/runs/{run_id}/cancel", status_code=202)
 def cancel(run_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
     """Cancel a queued or running run. Idempotent; another owner's run is a 404."""

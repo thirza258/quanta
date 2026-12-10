@@ -12,6 +12,7 @@ already uses.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -26,7 +27,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import defer
 from sqlmodel import Session, select
@@ -35,6 +36,7 @@ import quanta
 from quanta.core.config import DATA_DIR
 from quanta.db.models import (
     DatasetVersion,
+    ExperimentLink,
     ResearchExperiment,
     ResearchJob,
     ResearchRun,
@@ -75,6 +77,11 @@ MAX_EXPERIMENTS = 200
 STALE_RUNNING = 90
 STALE_QUEUED = 600
 ACTIVE = ("queued", "running")
+# Runs that repeat an original's frozen specification: a rerun reads the current data, a
+# reproduction the dataset version the original read (pinned in its spec). Both name the
+# original in `rerun_of` and are compared with it.
+COPIES = ("rerun", "reproduce")
+FORK, FORK_SUFFIX = "fork", " (fork)"
 TITLE_MAX, HYPOTHESIS_MIN, HYPOTHESIS_MAX, NOTEBOOK_MAX = 120, 12, 2000, 8000
 _version_lock = threading.Lock()
 # Jobs this process submitted to JOBS (embedded mode) that have not returned yet.
@@ -96,6 +103,14 @@ class ExperimentCreate(BaseModel):
     hypothesis: str = Field(min_length=HYPOTHESIS_MIN, max_length=HYPOTHESIS_MAX)
     spec: ExperimentSpec = Field(default_factory=ExperimentSpec)
     run: bool = True
+
+
+class ExperimentFork(BaseModel):
+    """Optional overrides for a fork; by default it takes the parent's title and hypothesis."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str | None = Field(None, min_length=1, max_length=TITLE_MAX)
+    hypothesis: str | None = Field(None, min_length=HYPOTHESIS_MIN, max_length=HYPOTHESIS_MAX)
 
 
 class ExperimentUpdate(BaseModel):
@@ -199,13 +214,14 @@ def _current(runs: list[ResearchRun]) -> ResearchRun | None:
 
 
 def _reproduction(runs: list[ResearchRun], current: ResearchRun | None) -> dict | None:
+    """The verdict of the latest completed rerun or reproduction of the current run."""
     if current is None:
         return None
     rerun = next(
         (
             r
             for r in runs
-            if r.kind == "rerun" and r.rerun_of == current.id and r.status == "completed"
+            if r.kind in COPIES and r.rerun_of == current.id and r.status == "completed"
         ),
         None,
     )
@@ -314,6 +330,7 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
         .order_by(StrategyVersion.version)
     ).all()
     active = next((r for r in runs if r.status in ACTIVE), None)
+    parent, children = _lineage(db, exp)
     return {
         **_summary(exp, runs),
         "hypothesis": exp.hypothesis,
@@ -336,7 +353,62 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
         "active_run": _run_view(active, job=job_of.get(active.id)) if active else None,
         "current": _run_view(full, full=True, job=job_of.get(full.id)) if full else None,
         "reproduction": reproduction,
+        # Lineage (M2): the experiment this one was forked from, and those forked from it.
+        "parent": parent,
+        "children": children,
     }
+
+
+def _links(db: Session, experiment_id: str) -> list[ExperimentLink]:
+    return list(
+        db.exec(
+            select(ExperimentLink).where(
+                or_(
+                    ExperimentLink.child_id == experiment_id,
+                    ExperimentLink.parent_id == experiment_id,
+                )
+            )
+        ).all()
+    )
+
+
+def _lineage(db: Session, exp: ResearchExperiment) -> tuple[dict | None, list[dict]]:
+    """The parent ({id, number, title, relation} or None) and the children, oldest first.
+
+    Only the owner's experiments that still exist are shown."""
+    links = _links(db, exp.id)
+    if not links:
+        return None, []
+    ids = {link.parent_id if link.child_id == exp.id else link.child_id for link in links}
+    found = {
+        e.id: e
+        for e in db.exec(
+            select(ResearchExperiment).where(
+                ResearchExperiment.id.in_(ids), ResearchExperiment.owner == exp.owner
+            )
+        ).all()
+    }
+
+    def brief(other: ResearchExperiment, relation: str) -> dict:
+        return {"id": other.id, "number": other.number, "title": other.title, "relation": relation}
+
+    parent = next(
+        (
+            brief(found[link.parent_id], link.relation)
+            for link in links
+            if link.child_id == exp.id and link.parent_id in found
+        ),
+        None,
+    )
+    children = sorted(
+        (
+            brief(found[link.child_id], link.relation)
+            for link in links
+            if link.parent_id == exp.id and link.child_id in found
+        ),
+        key=lambda child: child["number"],
+    )
+    return parent, children
 
 
 def _owned(db: Session, owner: str, experiment_id: str) -> ResearchExperiment:
@@ -459,12 +531,58 @@ def delete(db: Session, owner: str, experiment_id: str) -> dict:
         raise HTTPException(409, "Wait for the run in progress to finish before deleting.")
     artifacts.delete_for_experiment(db, owner, exp.id, [run.id for run in runs])
     jobs.delete_for_runs(db, [run.id for run in runs])
+    # Its links go with it, as parent and as child; its children remain, without a parent.
+    for link in _links(db, exp.id):
+        db.delete(link)
     for run in runs:
         db.delete(run)
     db.flush()
     db.delete(exp)
     db.commit()
     return {"ok": True}
+
+
+def fork(db: Session, owner: str, experiment_id: str, payload: ExperimentFork | None) -> dict:
+    """Copy an experiment's specification into a new experiment, linked to it as a fork.
+
+    The fork has no runs and an empty write-up. Its hypothesis, the parent's unless one is
+    given, is registered now. It starts no run, so it spends no run budget."""
+    parent = _owned(db, owner, experiment_id)
+    payload = payload or ExperimentFork()
+    count = db.exec(
+        select(func.count())
+        .select_from(ResearchExperiment)
+        .where(ResearchExperiment.owner == owner)
+    ).one()
+    if count >= MAX_EXPERIMENTS:
+        raise HTTPException(
+            409, f"Delete an experiment first: the registry holds {MAX_EXPERIMENTS}."
+        )
+    number = (
+        db.exec(
+            select(func.max(ResearchExperiment.number)).where(ResearchExperiment.owner == owner)
+        ).one()
+        or 0
+    ) + 1
+    title = payload.title or (parent.title[: TITLE_MAX - len(FORK_SUFFIX)].rstrip() + FORK_SUFFIX)
+    now = _now()
+    child = ResearchExperiment(
+        id=str(uuid.uuid4()),
+        owner=owner,
+        number=number,
+        title=title,
+        hypothesis=payload.hypothesis or parent.hypothesis,
+        hypothesis_registered_at=now,
+        spec=copy.deepcopy(parent.spec),
+        notebook={},
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(child)
+    db.add(ExperimentLink(child_id=child.id, parent_id=parent.id, relation=FORK, created_at=now))
+    db.commit()
+    db.refresh(child)
+    return _detail(db, child)
 
 
 # ---------------------------------------------------------------- runs
@@ -558,20 +676,23 @@ def _enqueue(
     rerun_of: str | None = None,
     key: str | None = None,
     same_experiment: bool = True,
+    pin: dict | None = None,
 ) -> tuple[ResearchRun, ResearchJob]:
     """Register a run and its job in one transaction, then hand the job to a worker.
 
     Admission lives in the job table, so it holds across API processes: the queue cap
     counts active jobs, and a second active job for the owner violates the
     `active_owner` unique constraint. `same_experiment` is False for a create-and-run,
-    whose duplicate registered its own experiment."""
+    whose duplicate registered its own experiment. `pin`, for a reproduction, is the
+    dataset version to read, frozen beside the specification and never inside it, so
+    neither `config_sha256` nor the random-timing seed moves (gap analysis risk 2)."""
     _guard_active(db, owner)
     if jobs.active_count(db) >= MAX_PENDING:
         raise HTTPException(503, "The research queue is full. Try again in a minute.")
     strategy = _strategy_version(db, owner, spec.strategy.name, spec.strategy.code)
     # The trial count is history, not specification: freeze it with the run so
     # that a rerun repeats the original's multiple-testing context exactly.
-    if kind == "rerun":
+    if kind in COPIES:
         prior = db.get(ResearchRun, rerun_of).spec.get("prior_trials", 0)
     else:
         prior = _prior_trials(owner, spec, strategy.sha256)
@@ -600,6 +721,7 @@ def _enqueue(
                 "version": strategy.version,
                 "sha256": strategy.sha256,
             },
+            **({"dataset_version": pin} if pin is not None else {}),
         },
         heartbeat_at=time.time(),
     )
@@ -648,21 +770,110 @@ def start_run(db: Session, owner: str, experiment_id: str, key: str | None = Non
     return _run_view(run, job=job)
 
 
-def rerun(db: Session, owner: str, run_id: str, key: str | None = None) -> dict:
+def _original(db: Session, owner: str, run_id: str) -> tuple[ResearchRun, ResearchExperiment]:
+    """The completed run a rerun or reproduction repeats; a copy resolves to its original."""
     original = db.get(ResearchRun, run_id)
     if original is None or original.owner != owner:
         raise HTTPException(404, "Run not found.")
-    if original.kind == "rerun" and original.rerun_of:
+    if original.kind in COPIES and original.rerun_of:
         original = db.get(ResearchRun, original.rerun_of)
     if original is None or original.status != "completed":
         raise HTTPException(409, "Only a completed run can be reproduced.")
-    exp = _owned(db, owner, original.experiment_id)
+    return original, _owned(db, owner, original.experiment_id)
+
+
+def rerun(db: Session, owner: str, run_id: str, key: str | None = None) -> dict:
+    """Run a completed run's frozen specification again on the current data."""
+    original, exp = _original(db, owner, run_id)
     replayed = key and _replay(db, owner, key, "rerun", rerun_of=original.id)
     if not replayed:
         spec = ExperimentSpec.model_validate(original.spec["experiment"])
         replayed = _enqueue(db, owner, exp, spec, "rerun", rerun_of=original.id, key=key)
     run, job = replayed
     return _run_view(run, job=job)
+
+
+def reproduce(db: Session, owner: str, run_id: str, key: str | None = None) -> dict:
+    """Run a completed run's frozen specification again on the dataset version it read.
+
+    The run reads that version's retained bytes, verified by SHA-256, never the current
+    file; generated data is regenerated from the version's settings. The request is
+    refused (409, nothing registered) when the bytes cannot be had."""
+    original, exp = _original(db, owner, run_id)
+    replayed = key and _replay(db, owner, key, "reproduce", rerun_of=original.id)
+    if not replayed:
+        version = _version_read_by(db, original)
+        _ensure_retained(version)
+        spec = ExperimentSpec.model_validate(original.spec["experiment"])
+        replayed = _enqueue(
+            db, owner, exp, spec, "reproduce", rerun_of=original.id, key=key, pin=_pin(version)
+        )
+    run, job = replayed
+    return _run_view(run, job=job)
+
+
+def _pin(version: DatasetVersion) -> dict:
+    return {
+        "id": version.id,
+        "key": version.key,
+        "version": version.version,
+        "sha256": version.sha256,
+        "kind": version.kind,
+    }
+
+
+def _version_read_by(db: Session, run: ResearchRun) -> DatasetVersion:
+    """The dataset version a completed run read: by its row id since M1, otherwise (a
+    run stored before M1) by its key and content digest, which identify it too."""
+    dataset = (run.provenance or {}).get("dataset") or {}
+    version = db.get(DatasetVersion, dataset["version_id"]) if dataset.get("version_id") else None
+    if version is None and dataset.get("key") and dataset.get("version_sha256"):
+        version = db.exec(
+            select(DatasetVersion).where(
+                DatasetVersion.key == dataset["key"],
+                DatasetVersion.sha256 == dataset["version_sha256"],
+            )
+        ).first()
+    if version is None or version.sha256 != dataset.get("version_sha256"):
+        raise HTTPException(
+            409,
+            "The dataset version this run read is not registered, so it cannot be "
+            "reproduced with its original data. Rerun it to use the current data.",
+        )
+    return version
+
+
+def _ensure_retained(version: DatasetVersion) -> None:
+    """Refuse (409) a historical version whose bytes cannot be read back and verified.
+
+    Bytes never kept (a version registered before M1) are first kept from the current
+    file when it still hashes to the version, as any run reading it would (M1's
+    backfill). Kept bytes that no longer verify are refused, never silently replaced.
+    Generated data keeps no bytes: the worker regenerates and verifies it."""
+    if version.kind != "historical":
+        return
+    name = f"{version.key} v{version.version}"
+    try:
+        artifacts.read_dataset(version.sha256)
+        return
+    except artifacts.ContentNotRetained:
+        symbol = version.key.split(":", 1)[1]
+        if artifacts.retain_dataset(DATA_DIR / f"{symbol}.parquet", version.sha256):
+            return
+        reason = (
+            f"Dataset version {name}: content not retained. It was registered before Quanta "
+            "kept dataset bytes, and its file has changed since"
+        )
+        advice = "Rerun it to use the current data instead."
+    except artifacts.ContentMismatch:
+        reason = f"Dataset version {name}: the stored bytes do not match its SHA-256"
+        advice = (
+            "A run that reads the file keeps them again while the file still holds this "
+            "version; otherwise, rerun it to use the current data."
+        )
+    raise HTTPException(
+        409, f"{reason}, so this run cannot be reproduced with its original data. {advice}"
+    )
 
 
 def _owned_run(db: Session, owner: str, run_id: str) -> ResearchRun:
@@ -815,14 +1026,44 @@ def load_version(version: DatasetVersion) -> bytes:
     """
     if version.kind == "historical":
         return artifacts.read_dataset(version.sha256)
+    return provenance.canonical(_regenerated(version))
+
+
+def _regenerated(version: DatasetVersion) -> list[dict]:
+    """A generated version's bars, rebuilt from its settings and verified against its SHA-256."""
     params = DatasetParams(**version.meta["settings"])
-    data = provenance.canonical(market_data.provider("synthetic").bars(params))
-    if hashlib.sha256(data).hexdigest() != version.sha256:
+    bars = market_data.provider("synthetic").bars(params)
+    if provenance.digest(bars) != version.sha256:
         raise artifacts.ContentMismatch(
             f"Dataset version {version.key}@v{version.version}: the regenerated bars do "
             "not match its SHA-256 and were refused."
         )
-    return data
+    return bars
+
+
+def _pinned(pin: dict, spec: ExperimentSpec) -> tuple[DatasetVersion, dict, list[dict]]:
+    """A reproduction's dataset: the pinned version, its description and its bars.
+
+    The bars come from the version's retained bytes, verified again here because they may
+    have changed since the request, or are regenerated and verified for generated data.
+    The current file is never read, and no version is registered."""
+    with Session(engine) as db:
+        version = db.get(DatasetVersion, pin["id"])
+    if version is None or version.sha256 != pin["sha256"]:
+        raise ValueError(
+            f"Dataset version {pin['key']} v{pin['version']} is no longer registered, so the "
+            "run cannot be reproduced with its original data."
+        )
+    params = spec.dataset.params
+    if version.kind == "historical":
+        source = market_data.provider("historical")
+        return (
+            version,
+            source.identity(params),
+            source.bars_from(load_version(version), params.years),
+        )
+    described = market_data.provider("synthetic").describe(params)
+    return version, described, _regenerated(version)
 
 
 def _configuration(spec_json: dict) -> dict:
@@ -982,16 +1223,21 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             kind, rerun_of = run.kind, run.rerun_of
             owner, experiment_id, number = run.owner, run.experiment_id, run.number
             prior = run.spec.get("prior_trials", 0)
+            pin = run.spec.get("dataset_version")
             record.update(
                 experiment_id=run.experiment_id, kind=kind, strategy_version=strategy["version"]
             )
         if held is not None:
             held.executing = True
-        source = market_data.provider(spec.dataset.kind)
-        described = source.describe(spec.dataset.params)
-        bars = source.bars(spec.dataset.params)
-        bars_sha = provenance.digest(bars)
-        version = _dataset_version(described, spec.dataset.kind, bars, bars_sha)
+        if pin is None:
+            source = market_data.provider(spec.dataset.kind)
+            described = source.describe(spec.dataset.params)
+            bars = source.bars(spec.dataset.params)
+            bars_sha = provenance.digest(bars)
+            version = _dataset_version(described, spec.dataset.kind, bars, bars_sha)
+        else:
+            version, described, bars = _pinned(pin, spec)
+            bars_sha = provenance.digest(bars)
         record["dataset_version"] = f"{version.key}@v{version.version}"
         results = pipeline.execute(
             spec, bars, _run_many(spec.strategy.code, control), _Progress(run_id, control), prior
@@ -1019,6 +1265,8 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
                 "bars": len(bars),
                 "start": bars[0]["time"],
                 "end": bars[-1]["time"],
+                # A reproduction read this version's retained bytes, not the current file.
+                **({"pinned": True} if pin is not None else {}),
             },
             "strategy": strategy,
             "config_sha256": provenance.digest(configuration),
@@ -1028,7 +1276,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             "result_sha256": provenance.digest(results),
         }
         reproduction = None
-        if kind == "rerun" and rerun_of:
+        if kind in COPIES and rerun_of:
             with Session(engine) as db:
                 original = db.get(ResearchRun, rerun_of)
                 if original is not None and original.results is not None:
@@ -1079,7 +1327,12 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
     except job_control.Stopped as stopped:
         _stopped(run_id, held, stopped.reason, started)
         record.update(status=stopped.reason)
-    except (pipeline.StrategyFailure, ValueError, ArithmeticError) as error:
+    except (
+        pipeline.StrategyFailure,
+        ValueError,
+        ArithmeticError,
+        artifacts.ContentNotRetained,
+    ) as error:
         message = str(error)[:1000] or type(error).__name__
         _finish(
             run_id,

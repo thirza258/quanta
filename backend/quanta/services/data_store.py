@@ -1,5 +1,7 @@
 """Local historical data registry. No generated dataset is labeled historical."""
 
+from pathlib import Path
+
 import duckdb
 
 from quanta.core.config import DATA_DIR
@@ -21,7 +23,14 @@ def historical(symbol: str | None, years: int):
         raise ValueError(
             "No imported historical dataset matches this symbol. Import a licensed CSV using backend/scripts/import_data.py."
         )
-    path = DATA_DIR / f"{symbol}.parquet"
+    return read(DATA_DIR / f"{symbol}.parquet", years)
+
+
+def read(path: Path, years: int):
+    """The first `years` of bars in a Parquet file, oldest first.
+
+    Shared by the catalogue above and by a reproduction, which reads the retained bytes
+    of a dataset version from a private copy: the same query gives the same bars."""
     with duckdb.connect() as db:
         rows = db.execute(
             "SELECT time, open, high, low, close, volume FROM read_parquet(?) ORDER BY time LIMIT ?",

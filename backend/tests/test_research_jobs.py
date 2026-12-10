@@ -594,6 +594,7 @@ def test_revision_0002_adds_the_job_table_to_earlier_and_legacy_databases(tmp_pa
     for each in (earlier, legacy):
         assert "researchjob" in inspect(each).get_table_names()
         with each.connect() as connection:
-            assert migrations.current(connection) == migrations.head() == "0002"
+            # Upgraded past 0002 to head (0003 adds experimentlink, M2).
+            assert migrations.current(connection) == migrations.head()
             assert migrations.drift(connection) == []
         each.dispose()

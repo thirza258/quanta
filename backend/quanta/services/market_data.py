@@ -9,7 +9,9 @@ read through DuckDB, never silently replaced with generated data.
 from __future__ import annotations
 
 import hashlib
+import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Protocol
 
 from quanta.core.config import DATA_DIR
@@ -85,17 +87,33 @@ class ParquetProvider:
             raise ValueError(f"No imported dataset named {params.symbol}.")
         stat = path.stat()
         return {
+            **self.identity(params),
+            "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "file_modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+        }
+
+    def identity(self, params: DatasetParams) -> dict:
+        """The description that needs no file: a reproduction reads retained bytes."""
+        return {
             "kind": self.kind,
             "key": f"historical:{params.symbol}",
             "label": f"{params.symbol} · imported · first {params.years}y",
             "source": "Locally imported OHLCV (Parquet via DuckDB); verify corporate actions and universe",
-            "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "file_modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
             "settings": {"symbol": params.symbol, "years": params.years},
         }
 
     def bars(self, params: DatasetParams) -> list[dict]:
         return data_store.historical(params.symbol, params.years)
+
+    def bars_from(self, data: bytes, years: int) -> list[dict]:
+        """The bars `bars` would read from a file holding exactly `data`.
+
+        For a reproduction: the bytes a dataset version retained, already verified,
+        written to a private temporary file and read with the same query."""
+        with tempfile.TemporaryDirectory(prefix="quanta-dataset-") as folder:
+            path = Path(folder) / "version.parquet"
+            path.write_bytes(data)
+            return data_store.read(path, years)
 
     def full(self, symbol: str) -> list[dict]:
         return data_store.historical(symbol, 10**6)

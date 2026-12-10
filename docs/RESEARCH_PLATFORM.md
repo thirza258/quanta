@@ -531,7 +531,7 @@ The count is history, not specification, so it is frozen with the run (`spec.pri
 
 ### Rerun verdicts
 
-`POST /runs/{run_id}/rerun` re-executes the frozen specification of a completed run. A rerun of a rerun resolves to its original. When it completes, the rerun is compared with the original.
+`POST /runs/{run_id}/rerun` re-executes the frozen specification of a completed run on the current data. A rerun of a rerun resolves to its original. When it completes, the rerun is compared with the original. `POST /runs/{run_id}/reproduce` does the same on the dataset version the original read, and is compared the same way (see [M2 reproduce and fork](#m2-reproduce-and-fork)).
 
 The comparison lists seven inputs, each marked the same or different:
 
@@ -620,7 +620,7 @@ These keys are recorded but never compared:
 **Limits.**
 
 - No API field or screen shows the artifacts or the new keys yet. The keys appear in `GET /runs/{run_id}` under `provenance`.
-- A rerun still reads the current file. Reproducing a run from its retained bytes is the next milestone (M2).
+- A rerun still reads the current file. Reproducing a run from its retained bytes is a separate action since M2 (`POST /runs/{run_id}/reproduce`).
 - Bytes are kept only for imports that a run reads after M1. A version whose file changed before that run cannot be backfilled.
 - Retained bytes are never deleted. They are shared across experiments, as dataset versions are global.
 - Compose passes an empty `QUANTA_GIT_COMMIT` and no `QUANTA_IMAGE`. A Compose deployment therefore records neither the commit nor the image until both are set. The lockfile digest has not been tested inside the API image.
@@ -727,11 +727,11 @@ The embedded worker does not release on shutdown. Its jobs are recovered from th
 
 ### Idempotent submission
 
-`POST /experiments` (with `run: true`), `POST /experiments/{id}/runs` and `POST /runs/{id}/rerun` accept an optional `Idempotency-Key` header: 1 to 200 printable ASCII characters, with no spaces.
+`POST /experiments` (with `run: true`), `POST /experiments/{id}/runs`, `POST /runs/{id}/rerun` and `POST /runs/{id}/reproduce` (M2) accept an optional `Idempotency-Key` header: 1 to 200 printable ASCII characters, with no spaces.
 
 - Repeating a key returns the run, and its job, that the first request started, whatever state it has reached since. A repeated create returns the same experiment.
 - Two identical requests sent at once register one run.
-- The same key on a different request (another experiment, another original, or a run instead of a rerun) returns 409.
+- The same key on a different request (another experiment, another original, a run instead of a rerun, or a rerun instead of a reproduction) returns 409.
 - Keys are scoped to the owner and kept as long as the run.
 
 ### Settings
@@ -761,20 +761,63 @@ The embedded worker does not release on shutdown. Its jobs are recovered from th
 - **Postgres.** The claim with `SKIP LOCKED` and the constraints were tested on SQLite only. The migration tests run on Postgres when `QUANTA_TEST_POSTGRES_URL` is set; the worker tests do not.
 - **Statuses.** The run status keeps its five values. A cancelled run is `failed` with stage `cancelled`; the job state is the authoritative record. The frontend shows no cancel button yet.
 
+## M2 reproduce and fork
+
+Milestone M2 (`docs/ADVANCED_LABS_GAP_ANALYSIS.md` §8) adds pinned reproduction and lineage between experiments. Following the gap analysis's recommendation on open question 5, a rerun keeps its meaning: it runs on the current data and reports what changed. Reproducing with the original dataset is a separate action. M2 adds one table, `experimentlink` (revision `0003`), and no column to an existing table. `ExperimentSpec` and the fingerprint inputs are unchanged.
+
+### Reproduce
+
+`POST /api/v1/research/runs/{run_id}/reproduce` (owner only; 202) queues a run of kind `reproduce`. It shares the job path, the `research` rate limit, the one-active-run rule, the queue cap and the `Idempotency-Key` handling with a rerun. It differs from a rerun only in where its bars come from.
+
+- **Original.** As with a rerun, a reproduction of a rerun or of a reproduction resolves to the original run. `rerun_of` names it. The original must have completed; otherwise the request gets 409.
+- **The pin.** The request resolves the dataset version the original read: by `provenance.dataset.version_id`, or, for a run stored before M1, by `provenance.dataset.key` and `version_sha256`, which identify the version too. It freezes `{id, key, version, sha256, kind}` as `spec.dataset_version`, beside `prior_trials` and the strategy reference. The pin sits outside `spec.experiment`, so `config_sha256` and the random-timing seed are computed exactly as for the original (gap analysis §7, risk 2).
+- **The bars.** The worker never reads the current file, and registers no dataset version.
+  - For an import, it calls `load_version`, which verifies the retained bytes against the version's SHA-256. It writes them to a private temporary file and reads them with the same DuckDB query as a normal run, limited to the specification's years. The import's current file may have changed or been deleted.
+  - Generated data is regenerated from the version's settings and verified against its SHA-256, as `load_version` does.
+- **Provenance.** The provenance names the pinned version (`dataset.version`, `version_id`, `version_sha256`) and adds `dataset.pinned: true`. `compare` does not read that key.
+- **Verdict.** The run copies the original's earlier-trial count and is compared with the original by the same `compare` as a rerun. On data that has changed since, a reproduction is therefore `identical` where a rerun is `different` with "Dataset" changed.
+
+**When it is refused.** The request checks an import's retained bytes before it registers anything, and gets 409, with no run registered, when they cannot be used:
+
+- **Bytes never retained** (a version registered before M1). The request first keeps them from the current file, if that file still hashes to the version, as any run that reads the file does (M1's backfill). Otherwise: "Dataset version historical:SYM v1: content not retained. It was registered before Quanta kept dataset bytes, and its file has changed since, so this run cannot be reproduced with its original data. Rerun it to use the current data instead."
+- **Bytes that no longer verify.** Refused at once, even when the file still holds the version: corrupt bytes are never replaced silently by a reproduction. "… the stored bytes do not match its SHA-256, so this run cannot be reproduced with its original data. A run that reads the file keeps them again while the file still holds this version; otherwise, rerun it to use the current data." A run or rerun repairs them that way (M1 replaces a kept copy that no longer verifies).
+
+The worker verifies the bytes again when it runs, because they can change after the request. A run whose bytes are gone or corrupt by then fails with the same reason, and registers no artifact.
+
+**Lifecycle.** The experiment's `reproduction`, and with it the "Reproduced" step and the reproducibility score, is the verdict of the latest completed rerun or reproduction of the current run. A reproduction on changed data can therefore mark an experiment reproducible; a later rerun that finds the data changed takes that away again. Reproductions do not count toward `run_count` or the trial history, as reruns do not.
+
+### Fork
+
+`POST /api/v1/research/experiments/{experiment_id}/fork` (owner only; 201) copies the experiment's specification, as stored, into a new experiment. It also records an `ExperimentLink` with `relation` `fork`.
+
+- The fork takes the parent's title with " (fork)" appended, cut to fit 120 characters, and the parent's hypothesis. An optional body `{title, hypothesis}` replaces either, with the same limits as creating an experiment. The hypothesis is registered at the time of the fork.
+- The fork has no runs and an empty write-up. It starts no run, so it spends no run budget. It counts toward the 200-experiment limit, which returns 409.
+- The experiment detail carries `parent`, `{id, number, title, relation}` or null, and `children`, a list of the same shape ordered by number. Only the owner's existing experiments are shown.
+- Deleting an experiment deletes its links, as parent and as child, in the same transaction. Its forks remain, and their `parent` becomes null.
+- The table has no foreign key, like `artifact` and `researchjob`. Its primary key (child_id, relation) allows one parent per relation.
+
+### Limits
+
+- **Pre-M1 imports.** An import whose bytes were not retained, and whose file has changed since, cannot be reproduced. Only a rerun on the current data is possible.
+- **Engine and environment.** A reproduction pins the data, not the code. A run stored under another research engine or environment reports those inputs changed, as a rerun does (gap analysis §7, risk 3).
+- **Temporary copy.** The worker writes the retained bytes to the system temporary directory (`TMPDIR`; a 64 MB tmpfs under Compose) while it reads them. A larger import needs a larger tmpfs.
+- **Frontend.** The registry UI shows a reproduction as a run and offers no reproduce or fork action yet. The run `kind` `reproduce` is new to its contract, which types it `run | rerun`.
+
 ## Data model
 
-Six SQLModel tables are created by the start-up migrations, alongside the existing tables. Timestamps are ISO-8601 UTC strings.
+Seven SQLModel tables are created by the start-up migrations, alongside the existing tables. Timestamps are ISO-8601 UTC strings.
 
 | Table | Fields | Notes |
 | --- | --- | --- |
 | `ResearchExperiment` | `id`, `owner`, `number`, `title`, `hypothesis`, `hypothesis_registered_at`, `spec` (JSON), `notebook` (JSON: conclusion, limitations, decision), `created_at`, `updated_at` | Numbered per owner; at most 200 per owner |
-| `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run` or `rerun`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials` and the strategy version reference), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms` | Numbered per experiment. List queries skip `results`. |
+| `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run`, `rerun` or `reproduce`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials`, the strategy version reference and, for a reproduction, the pinned `dataset_version`), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns and reproductions only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms` | Numbered per experiment. List queries skip `results`. |
 | `StrategyVersion` | `id`, `owner`, `name`, `version`, `sha256`, `code`, `created_at` | Unique on (owner, name, sha256) |
 | `DatasetVersion` | `id`, `key`, `version`, `sha256`, `kind`, `meta` (JSON), `quality` (JSON), `created_at` | Unique on (key, sha256); global. An import's bytes are kept outside the database, under `STORAGE/datasets/`. |
 | `Artifact` | `id`, `owner`, `kind`, `sha256`, `size`, `media_type`, `storage_ref`, `producer_kind`, `producer_id`, `provenance` (JSON), `created_at` | Unique on (producer_kind, producer_id, kind, sha256); no foreign key |
 | `ResearchJob` | `id`, `run_id`, `owner`, `active_owner`, `state`, `attempts`, `deadline_at`, `lease_until`, `worker_id`, `heartbeat_at` (Unix seconds), `idempotency_key`, `error`, `usage` (JSON), `created_at`, `started_at`, `finished_at` | One per run (unique `run_id`); unique on (owner, idempotency_key) and on `active_owner`; no foreign key |
+| `ExperimentLink` | `child_id`, `relation`, `parent_id`, `created_at` | Primary key (child_id, relation): one parent per relation; `parent_id` indexed; no foreign key. `relation` is `fork` |
 
-Deleting an experiment deletes its runs, their jobs and their artifacts, and the artifacts of its exported notes. Strategy and dataset versions, and retained dataset bytes, remain.
+Deleting an experiment deletes its runs, their jobs and their artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain.
 
 ## HTTP API
 
@@ -782,21 +825,23 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 
 **Ownership.** Experiments and runs belong to the signed-in account or, for a guest, to the signed `quanta_trading_guest` cookie the simulator already uses. The cookie is issued when absent and is valid for 30 days. An experiment or run that belongs to someone else returns 404.
 
-**Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, and rerunning.
+**Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, rerunning and reproducing. Forking starts no run and is not limited.
 
-**Jobs.** Every run view (in `runs`, `active_run`, `current`, `GET /runs/{run_id}` and the responses that start or cancel a run) carries `job`: `{id, state, attempts, deadline_at, heartbeat_at, error, usage, created_at, started_at, finished_at}`, or null for a run registered before M3. The three work-starting requests accept an `Idempotency-Key` header ([Idempotent submission](#idempotent-submission)).
+**Jobs.** Every run view (in `runs`, `active_run`, `current`, `GET /runs/{run_id}` and the responses that start or cancel a run) carries `job`: `{id, state, attempts, deadline_at, heartbeat_at, error, usage, created_at, started_at, finished_at}`, or null for a run registered before M3. The four work-starting requests accept an `Idempotency-Key` header ([Idempotent submission](#idempotent-submission)).
 
 | Method | Path | Success | Purpose and errors |
 | --- | --- | --- | --- |
 | GET | `/options` | 200 | Default specification, limits, synthetic models and scenarios, imported symbols with their dataset versions, the helper list and the templates |
 | GET | `/experiments` | 200 | The owner's experiments, most recently updated first, with status, research risk, five metrics and run count |
 | POST | `/experiments` | 201 | Register `{title, hypothesis, spec, run}`. `run` defaults to `true`, which queues the first run. Returns 409 at 200 experiments; with `run: true`, also 409 while another run is active, 503 when the queue is full, and 429. A refused request registers nothing. |
-| GET | `/experiments/{experiment_id}` | 200 | Detail: specification, write-up, lifecycle, research quality, strategy versions, runs, the active run, the full current run and the reproduction |
+| GET | `/experiments/{experiment_id}` | 200 | Detail: specification, write-up, lifecycle, research quality, strategy versions, runs, the active run, the full current run, the reproduction, and the lineage (`parent`, `children`) |
 | PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec` and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
 | DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running |
 | POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. Returns 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results |
-| POST | `/runs/{run_id}/rerun` | 202 | Reproduce a completed run. Returns 409 when it has not completed or another run is active, 503 when the queue is full, and 429 |
+| POST | `/runs/{run_id}/rerun` | 202 | Run a completed run again on the current data. Returns 409 when it has not completed or another run is active, 503 when the queue is full, and 429 |
+| POST | `/runs/{run_id}/reproduce` | 202 | Run a completed run again on the dataset version it read ([M2](#m2-reproduce-and-fork)). Returns 409 when it has not completed, another run is active, or the version's bytes cannot be read back and verified; 503 when the queue is full, and 429 |
+| POST | `/experiments/{experiment_id}/fork` | 201 | Copy the experiment's specification into a new experiment linked to it. Optional body `{title, hypothesis}`. Returns 409 at 200 experiments |
 | POST | `/runs/{run_id}/cancel` | 202 | Cancel a queued or running run ([Cancellation](#cancellation)). Idempotent: an ended run is returned as it is |
 | GET | `/experiments/{experiment_id}/report?format=markdown` or `html` | 200 | Download the research note. Returns 409 before the first completed run |
 
@@ -852,7 +897,7 @@ The Quanta Research Platform PRD is a separate document from [PRD.md](../PRD.md)
 | Reproducible experiments with provenance | `services/experiments.py` (experiments, runs, ownership, queue, lifecycle); `domain/research/provenance.py`; `ResearchExperiment` and `ResearchRun` |
 | Dataset versions | `DatasetVersion`; `services/experiments.py::_dataset_version`; `services/market_data.py` (provider interface, cited in code as PRD 8.4) |
 | Strategy versions | `StrategyVersion`; `services/experiments.py::_strategy_version` |
-| Rerun and reproduce | `POST /runs/{run_id}/rerun`; `provenance.compare`; frozen prior-trial count |
+| Rerun and reproduce | `POST /runs/{run_id}/rerun` (current data) and `POST /runs/{run_id}/reproduce` (the original dataset version); `provenance.compare`; frozen prior-trial count |
 | Train/test split | `domain/research/validation.py::train_test` |
 | Walk-forward validation | `validation.folds` and `validation.walk_forward`, rolling or anchored, with a stitched out-of-sample account |
 | Benchmark comparison | Benchmark rows in `domain/research/pipeline.py`; comparison metrics in `metrics.HEADLINE` (cited in code as PRD 8.5); the `benchmark` red-team check |
