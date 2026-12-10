@@ -625,7 +625,9 @@ def test_liquidity_is_recorded_as_not_modelled():
         "constraints.max_participation_rate",
         "constraints.liquidation_horizon_days",
     }
-    assert all("not modelled in M11" in e["reason"] for e in found["not_modelled"])
+    # Not part of the repricing; since M12 a report's liquidity section applies them.
+    assert all(e["reason"] == scenarios.LIQUIDITY_NOT_MODELLED for e in found["not_modelled"])
+    assert "liquidity section" in scenarios.LIQUIDITY_NOT_MODELLED
     assert found["units"]["interest_rates_bps"].startswith("absolute parallel shift")
     # Every template is a valid hypothetical scenario that names no historical period.
     for template in scenarios.templates():

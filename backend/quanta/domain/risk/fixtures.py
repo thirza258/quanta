@@ -139,11 +139,24 @@ def dates(periods: int = PERIODS) -> list[str]:
     return out
 
 
+def _market(rng: np.random.Generator, periods: int) -> np.ndarray:
+    """The equity market factor: Student t with 4 degrees of freedom, 1 % daily volatility."""
+    nu = 4.0
+    return MARKET_VOL * rng.standard_t(nu, periods) * np.sqrt((nu - 2) / nu)
+
+
+def market_factor(seed: int = SEED, periods: int = PERIODS) -> np.ndarray:
+    """The fixture's equity market factor: the first draw of `history` for the same seed.
+
+    The synthetic factor library (`factors.py`) uses it as its market factor, so the
+    fixture portfolio and the synthetic factors tell one story."""
+    return _market(np.random.default_rng(np.random.SeedSequence(seed)), periods)
+
+
 def history(seed: int = SEED, periods: int = PERIODS) -> dict[str, list[float]]:
     """Per-period base-currency returns of every fixture position (module docstring)."""
     rng = np.random.default_rng(np.random.SeedSequence(seed))
-    nu = 4.0
-    market = MARKET_VOL * rng.standard_t(nu, periods) * np.sqrt((nu - 2) / nu)
+    market = _market(rng, periods)
     noise = rng.standard_normal((periods, 4))
     rates = RATES_BPS / 10_000 * (-0.3 * market / MARKET_VOL + np.sqrt(1 - 0.09) * noise[:, 0])
     spreads = SPREADS_BPS / 10_000 * (-0.5 * market / MARKET_VOL + np.sqrt(0.75) * noise[:, 1])
@@ -184,3 +197,136 @@ def portfolio(seed: int = SEED) -> PortfolioCreate:
             "history": {"dates": dates(), "returns": history(seed)},
         }
     )
+
+
+# ---------------------------------------------------------------- M12 inputs
+#
+# Synthetic liquidity and counterparty inputs for the fixture portfolio: invented
+# figures, not market data, not historical and not any real institution. They exist
+# so the factor, liquidity and counterparty sections of a report can be tried
+# without entering inputs (`config.liquidity.fixture`, `config.counterparty.fixture`).
+
+LIQUIDITY_LABEL = (
+    "Synthetic liquidity inputs invented by Quanta for the fixture portfolio: average "
+    "daily volumes and relative bid-ask spreads are made up, not market data and not "
+    "historical."
+)
+# Average daily volume in units of the instrument; relative spread (ask - bid) / mid,
+# its mean and standard deviation.
+LIQUIDITY = {
+    "SYN-EQ-GROWTH": {"adv": 150_000, "spread": 0.0008, "spread_std": 0.0003},
+    "SYN-EQ-VALUE": {"adv": 60_000, "spread": 0.0015, "spread_std": 0.0006},
+    "SYN-EQ-SHORT": {"adv": 20_000, "spread": 0.0025, "spread_std": 0.0010},
+    "SYN-GOVT-7Y": {"adv": 50_000, "spread": 0.0004, "spread_std": 0.0001},
+    "SYN-CORP-5Y": {"adv": 2_000, "spread": 0.0060, "spread_std": 0.0030},
+    "SYN-EQ-EURO": {"adv": 8_000, "spread": 0.0030, "spread_std": 0.0012},
+    "SYN-FX-EUR": {"adv": 1_000_000_000, "spread": 0.0001, "spread_std": 0.00003},
+    "SYN-CMDTY": {"adv": 5_000, "spread": 0.0020, "spread_std": 0.0008},
+}
+
+COUNTERPARTY_LABEL = (
+    "Synthetic counterparties, netting sets and trades invented by Quanta: made-up "
+    "names, values, volatilities and credit spreads, not real institutions, not market "
+    "data and not historical."
+)
+COUNTERPARTIES = (
+    {"id": "SYN-CPTY-A", "name": "Synthetic Bank A", "credit_spread_bps": 80, "recovery": 0.4},
+    {"id": "SYN-CPTY-B", "name": "Synthetic Dealer B", "credit_spread_bps": 150, "recovery": 0.4},
+    {
+        "id": "SYN-CPTY-C",
+        "name": "Synthetic Corporate C",
+        "credit_spread_bps": 400,
+        "recovery": 0.25,
+    },
+)
+# Values are today's mark-to-market in the base currency (positive: the counterparty
+# owes us); volatilities are annual standard deviations of the value, in the base
+# currency, driven by the named synthetic risk factor.
+NETTING_SETS = (
+    {
+        "id": "SYN-NS-A1",
+        "counterparty": "SYN-CPTY-A",
+        "collateral": {
+            "threshold": 250_000,
+            "minimum_transfer_amount": 50_000,
+            "margin_period_of_risk_days": 10,
+        },
+        "trades": [
+            {
+                "id": "SYN-IRS-PAY-10Y",
+                "value": 420_000,
+                "volatility": 900_000,
+                "maturity_years": 10,
+                "profile": "amortising",
+                "factor": "rates",
+            },
+            {
+                "id": "SYN-IRS-REC-5Y",
+                "value": -180_000,
+                "volatility": 500_000,
+                "maturity_years": 5,
+                "profile": "amortising",
+                "factor": "rates",
+                "direction": -1,
+            },
+        ],
+    },
+    {
+        "id": "SYN-NS-A2",
+        "counterparty": "SYN-CPTY-A",
+        "trades": [
+            {
+                "id": "SYN-FXFWD-EUR-1Y",
+                "value": 35_000,
+                "volatility": 300_000,
+                "maturity_years": 1,
+                "factor": "fx_eur",
+            }
+        ],
+    },
+    {
+        "id": "SYN-NS-B1",
+        "counterparty": "SYN-CPTY-B",
+        "trades": [
+            {
+                "id": "SYN-IRS-PAY-7Y",
+                "value": 150_000,
+                "volatility": 700_000,
+                "maturity_years": 7,
+                "profile": "amortising",
+                "factor": "rates",
+            },
+            {
+                "id": "SYN-FXFWD-EUR-2Y",
+                "value": -60_000,
+                "volatility": 400_000,
+                "maturity_years": 2,
+                "factor": "fx_eur",
+                "direction": -1,
+            },
+        ],
+    },
+    {
+        "id": "SYN-NS-C1",
+        "counterparty": "SYN-CPTY-C",
+        "netting": False,
+        "trades": [
+            {
+                "id": "SYN-CMDTY-SWAP-3Y",
+                "value": 90_000,
+                "volatility": 350_000,
+                "maturity_years": 3,
+                "profile": "amortising",
+                "factor": "commodity",
+            },
+            {
+                "id": "SYN-CMDTY-FWD-1Y",
+                "value": -40_000,
+                "volatility": 200_000,
+                "maturity_years": 1,
+                "factor": "commodity",
+                "direction": -1,
+            },
+        ],
+    },
+)

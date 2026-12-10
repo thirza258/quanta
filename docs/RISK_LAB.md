@@ -1,10 +1,10 @@
 # Risk lab: portfolio risk, VaR and ES, Monte Carlo and hypothetical stress
 
-Milestone M11 of [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) §8 (PRD [§7.2](ADVANCED_LABS_PRD.md) A–C and G, §7.5, §14 "Risk management"). It adds owner-scoped portfolios, hypothetical stress scenarios and risk reports. A report holds portfolio and position metrics, Value at Risk (VaR) and Expected Shortfall (ES) by four analytic methods and by seeded Monte Carlo, and the scenario's losses. Every report records its configuration digest, seed, methodology and input provenance.
+Milestones M11 and M12 of [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) §8 (PRD [§7.2](ADVANCED_LABS_PRD.md) A–G, §7.5, §14 "Risk management"). M11 adds owner-scoped portfolios, hypothetical stress scenarios and risk reports. M12 adds three optional report sections: [factor risk](#factor-risk-m12), [liquidity-adjusted VaR](#liquidity-m12) and [counterparty exposure](#counterparty-exposure-m12). A report holds portfolio and position metrics, Value at Risk (VaR) and Expected Shortfall (ES) by four analytic methods and by seeded Monte Carlo, and the scenario's losses. Every report records its configuration digest, seed, methodology and input provenance.
 
 **Results are simulated or hypothetical, never actual performance** (PRD §12.3). Every report, report list and comparison carries `nature: "simulated_hypothetical"` and a disclaimer. Every portfolio carries `synthetic` and a `label` that says what its data is. Every scenario is `hypothetical`.
 
-**Data is labelled synthetic first.** Following the user's decision, M11 ships no real market data. The only data Quanta generates is the labelled synthetic fixture portfolio. M4's synthetic universe snapshots can also be used. **Historical stress scenarios are refused**: they need validated historical data, which the repository does not have, and Quanta never invents historical shock magnitudes.
+**Data is labelled synthetic first.** Following the user's decision, M11 and M12 ship no real market data. The data Quanta generates is the labelled synthetic fixture portfolio and, in M12, its labelled synthetic factor returns, liquidity inputs and counterparties. M4's synthetic universe snapshots can also be used. **Historical stress scenarios are refused**: they need validated historical data, which the repository does not have, and Quanta never invents historical shock magnitudes.
 
 | Path | Role |
 | --- | --- |
@@ -13,12 +13,17 @@ Milestone M11 of [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) 
 | `backend/quanta/domain/risk/tail.py` | VaR and ES: historical, parametric normal, Cornish–Fisher, Student t; component VaR |
 | `backend/quanta/domain/risk/montecarlo.py` | Seeded simulation: normal, bootstrap, block bootstrap, Student t |
 | `backend/quanta/domain/risk/scenarios.py` | Hypothetical shocks, sensitivities, stressed VaR, templates, the historical refusal |
-| `backend/quanta/domain/risk/fixtures.py` | The labelled synthetic multi-asset portfolio |
+| `backend/quanta/domain/risk/fixtures.py` | The labelled synthetic multi-asset portfolio, and its synthetic liquidity and counterparty inputs (M12) |
+| `backend/quanta/domain/risk/factors.py` | M12: factor exposures, ex-ante factor risk, realized attribution, rolling exposures; the synthetic factor library |
+| `backend/quanta/domain/risk/liquidity.py` | M12: liquidity-adjusted VaR, days to liquidate, impact, order-book walk, liquidation-adjusted loss |
+| `backend/quanta/domain/risk/counterparty.py` | M12: netting sets, collateral, exposure profiles (EE, EPE, PFE), simplified CVA, wrong-way scenario |
+| `backend/quanta/domain/econometrics.py` | `factor_model`'s estimator, extended in M12 with `decompose`, `factor_risk`, `attribution` and `rolling_exposures` |
 | `backend/quanta/domain/risk/report.py` | The configuration and the assembled report |
 | `backend/quanta/services/risk.py` | Storage, ownership, links to runs and snapshots |
 | `backend/quanta/api/routes/risk.py` | `/api/v1/risk/…` |
 | `backend/quanta/db/migrations/versions/0005_add_risk_lab_tables.py` | The three new tables |
 | `backend/tests/test_risk_lab.py` | The M11 tests |
+| `backend/tests/test_risk_lab_m12.py` | The M12 tests |
 
 The domain package is pure: no database and no HTTP. It is not part of the research engine fingerprint (`provenance.ENGINE_SOURCES`), so adding it changed no stored run's rerun verdict.
 
@@ -239,9 +244,18 @@ Shocks are instantaneous and applied simultaneously. An unknown key returns 422;
 | `fx` | `{currency: change}`: the relative change of that currency's value in the base currency (EUR: −0.10 is a 10 % depreciation) | above −1, at most 5 | The position's currency |
 | `volatility` | Multiplier of every volatility | above 0, at most 10 | The stressed parametric VaR only |
 | `correlation` | One correlation for every pair of assets | −1 to 1 | The stressed parametric VaR only |
-| `market_liquidity` | Relative change of market liquidity | −1 to 1 | **Not modelled in M11** |
+| `market_liquidity` | Relative change of market liquidity | −1 to 1 | Average daily volume × (1 + m), in a report's liquidity section (M12); not part of the repricing |
 
-`constraints` (`max_participation_rate`, `liquidation_horizon_days`) are recorded and **not modelled in M11**, because liquidity is M12.
+`constraints` hold the liquidity assumptions. The scenario repricing never applies them; a report's [liquidity section](#liquidity-m12) does, when its configuration asks for one (M12). Otherwise they are listed as not modelled.
+
+| Constraint | Unit | Bounds | Applied through |
+| --- | --- | --- | --- |
+| `max_participation_rate` | Share of average daily volume traded per day | above 0, at most 1 | Replaces the report's participation rate |
+| `liquidation_horizon_days` | Trading days | 1 to 250 | Positions that need longer are listed with what remains unsold |
+| `spread_multiplier` (M12) | Multiplier of relative spreads, mean and volatility | above 0, at most 50 | Spread costs and LVaR |
+| `adv_multiplier` (M12) | Multiplier of average daily volume | above 0, at most 10 | Days to liquidate and impact |
+
+The shock `market_liquidity` = m sets the volume multiplier to 1 + m (−0.6 leaves 40 % of the volume) when `adv_multiplier` is not given. Giving both returns 422.
 
 `dependencies` (`{shock, depends_on, note}`, naming shocks of the scenario) record the author's assumptions. M11 applies the shocks as given and never derives one from another.
 
@@ -267,7 +281,7 @@ Worked example (`test_scenario_pnl_matches_hand_computed_sensitivities`). The sh
 | Euro deposit | 55,000 | −0.10 | −5,500 |
 | **Total** | 615,000 | | **−108,425** |
 
-The volatility shock moves no price, because M11 has no option positions. Liquidity is listed under `not_modelled`.
+The volatility shock moves no price, because M11 has no option positions. Liquidity is listed under `not_modelled`, unless the report computes a liquidity section; then it is listed under the scenario's `liquidity`, with the reason that it was applied there.
 
 ### Stressed VaR
 
@@ -288,16 +302,227 @@ This is PRD §7.2 B's list:
 - the valuation assumptions;
 - the losses: total, by factor and by position, with the sensitivities used and which were defaults;
 - the stressed VaR;
-- `not_modelled`, notes and limitations;
+- `not_modelled`, notes and limitations; with a liquidity section, the liquidity items move to `liquidity`;
 - currency shocks that matched no exposure.
 
-### The PRD's "Severe Liquidity Shock" in M11
+### The PRD's "Severe Liquidity Shock"
 
-The template `severe_liquidity_shock` is the PRD §7.2 G example: equity −25 %, volatility × 2, rates +150 bp, spreads +300 bp, market liquidity −60 %, participation 10 % and a 5-day liquidation. M11 covers it in three parts:
+The template `severe_liquidity_shock` is the PRD §7.2 G example: equity −25 %, volatility × 2, rates +150 bp, spreads +300 bp, market liquidity −60 %, participation 10 % and a 5-day liquidation. It is covered in four parts:
 
 - **Repriced:** equity, rates and spreads.
 - **Stressed VaR only:** the volatility multiplier.
-- **Not modelled:** liquidity and the two constraints, each with the reason "Liquidity is milestone M12: not modelled in M11". The losses include no liquidation cost.
+- **Liquidity section (M12), when the report asks for one:** volume × 0.4, participation 10 %, the 5-day horizon, and the volatility × 2 in the impact model and the liquidation-period VaR. On the fixture with its synthetic liquidity inputs, the corporate bond needs 2,000 / (0.1 × 0.4 × 2,000) = 25 days and the euro equity 2,500 / (0.1 × 0.4 × 8,000) = 7.8 days, so both are listed beyond the horizon.
+- **Otherwise not modelled:** without a liquidity section, liquidity and the two constraints are listed under `not_modelled`. The scenario losses never include a liquidation cost.
+
+## Factor risk (M12)
+
+PRD §7.2 D. `factors.analyse` regresses the portfolio's daily excess return y_t = Σ_i w_i r_i,t − r_f on factor returns with `econometrics.factor_model`'s estimator: OLS on [1, factors] with Newey–West standard errors and lags ⌊4 (n / 100)^(2/9)⌋. The estimator was moved into `econometrics._regress` and is shared; `factor_model`'s output is unchanged unless a request sets `decomposition: true`, which adds a `decomposition` key (`test_factor_model_is_unchanged_unless_the_decomposition_is_asked_for`).
+
+**Factor data is synthetic or supplied by the owner.** No real factor returns, vendor or network access are used.
+
+| Factor | Daily volatility | Loading on the standardized market |
+| --- | --- | --- |
+| `SYN-MARKET` | 1 % (Student t, 4 degrees of freedom) | The fixture portfolio's own equity market factor |
+| `SYN-SIZE` | 0.50 % | 0.2 |
+| `SYN-VALUE` | 0.45 % | −0.1 |
+| `SYN-MOMENTUM` | 0.60 % | 0 |
+| `SYN-QUALITY` | 0.35 % | −0.2 |
+| `SYN-LOWVOL` | 0.40 % | −0.4 |
+| `SYN-PROFITABILITY` | 0.30 % | −0.1 |
+| `SYN-INVESTMENT` | 0.30 % | −0.1 |
+
+- **Names.** They follow the PRD list (market, size, value, momentum, quality, low volatility, profitability, investment) but are made up. They are **not Fama–French factors or any other real dataset**, and every section says so in its `label`.
+- **Construction.** `SYN-MARKET` is `fixtures.market_factor(seed)`, the first draw of the fixture history for the same seed. So the fixture portfolio and the factors tell one story: the growth equity's planted beta of 1.2 is recovered (`test_the_synthetic_market_factor_is_the_fixture_market_factor`). Each style factor j is vol_j (c_j m_t / 0.01 + √(1 − c_j²) u_j,t), with u_t ~ N(0, R), R a fixed correlation matrix of the style parts, drawn from `SeedSequence([seed, 101])`. The seed is `factors.seed` (default 11).
+- **Relevance.** The seven style factors are unrelated to every portfolio. When the factors explain under 10 % of the variance, the report warns and suggests custom factors.
+- **Custom factors.** `factors.custom` takes up to 10 series `{name, description, returns}`, one simple return per history period (422 otherwise). Their names may not reuse the synthetic names. Their label says they were supplied by the owner and are not verified.
+- **Selection.** `factors.include` picks synthetic factors (default all eight); `[]` with custom factors uses only those.
+
+### Estimated exposures, ex-ante risk and realized attribution
+
+The section keeps the three apart, as the PRD asks.
+
+| Key | Content |
+| --- | --- |
+| `estimated_exposures` | Alpha and each b_k with its Newey–West standard error, t statistic, p value and 95 % interval; R², adjusted R², HAC lags and condition number |
+| `ex_ante_risk` | The decomposition below, with the factor covariance and concentration |
+| `realized_attribution` | The past returns split by factor, in-sample |
+| `rolling_exposures` | Exposures over moving windows |
+| `position_exposures` | Each position's exposures and standard errors, and their reconciliation |
+
+**Risk decomposition.** With Σ_f the sample covariance of the factors and σ_ε² the residual variance, both with ddof = 1:
+
+- σ_p² = bᵀ Σ_f b + σ_ε². This equals the sample variance of y exactly, because OLS residuals have mean zero and are orthogonal to the factors (`test_factor_contributions_sum_to_the_total_variance_and_volatility`).
+- Factor k contributes b_k (Σ_f b)_k to the variance and, by Euler, b_k (Σ_f b)_k / σ_p to the volatility. The residual contributes σ_ε² and σ_ε² / σ_p. The contributions sum to the totals, and the systematic share equals R².
+- A contribution can be negative: that factor hedges the others.
+- Volatilities are annualized by √252. `residual_variance_unbiased` gives RSS / (n − k) for reference; it is not used in the identity.
+- **Factor concentration** is the Herfindahl–Hirschman index of the absolute contribution shares |c_k| / Σ_j |c_j| over the factors (the residual left out), with the effective number 1 / HHI and the largest factor.
+
+**Realized attribution.** Each period, r_t = r_f + α + Σ_k b_k f_k,t + e_t exactly. The section sums each term over the history (arithmetic, not compounded) and gives a downsampled cumulative path; the terms add up to the sum of the portfolio's returns. The exposures are estimated on the same periods, so this explains the past; it is not a forecast and not the ex-ante risk.
+
+**Rolling exposures.** OLS point estimates, without standard errors, over windows of `rolling_window` periods (default 126) ending every `rolling_step` periods (default 21), the last at the last period. There are at most 120 windows; the step is widened to stay within that, and the section reports the step used.
+
+**Positions.** Each position's series is regressed on the same factors. OLS slopes are linear in the dependent series, so Σ_i w_i b_i,k = b_p,k; the section reports the largest difference.
+
+**Limits.** A history needs at least K + 10 periods for K factors. Estimates are in-sample, assume a stable model and carry estimation error.
+
+## Liquidity (M12)
+
+PRD §7.2 E. `liquidity.analyse` takes inputs per position id in `config.liquidity.positions`, or `{"fixture": true}` for the synthetic fixture's inputs.
+
+| Input | Unit | Bounds |
+| --- | --- | --- |
+| `adv` | Average daily volume, units of the instrument | above 0 |
+| `spread` | Mean relative spread μ_s = (ask − bid) / mid | 0 to 1 |
+| `spread_std` | Its standard deviation σ_s (default 0) | 0 to 1 |
+| `volatility` | Daily return volatility for the impact model; default the history's (ddof = 1) | above 0, at most 1 |
+| `book` | Optional visible depth: `{price_scale, bids, asks}`, best first, integer prices, at most 500 levels a side | |
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `participation` | 0.1 | ρ, the share of ADV traded per day |
+| `spread_multiple` | 3.0 | a, the multiple of σ_s in the spread cost |
+| `impact_coefficient` | 1.0 | Y, the square-root law's coefficient |
+| `use_book` | true | Walk a supplied book instead of the parametric cost |
+
+### Formulas
+
+**Exogenous spread cost and LVaR** (Bangia, Diebold, Schuermann and Stroughair). Liquidating at the bid, or buying back at the ask, costs half the spread:
+
+- COL_i = ½ |MV_i| (μ_s,i + a σ_s,i), with relative spreads;
+- LVaR = VaR + Σ_i COL_i, for every VaR method the report computed, Monte Carlo included, at every α.
+
+The paper chooses a so the spread term covers roughly 99 % of outcomes. Because spreads are far from normal, it finds a between 2.0 and 4.5 empirically, depending on the instrument. The default here is **a = 3**, inside that range. The same a applies at every confidence level, so LVaR − VaR does not change with α.
+
+Citation: A. Bangia, F. X. Diebold, T. Schuermann and J. D. Stroughair, "Modeling Liquidity Risk, with Implications for Traditional Market Risk Measurement and Management", in *Risk Management: The State of the Art*, The New York University Salomon Center Series on Financial Markets and Institutions, Springer US (Kluwer Academic), Boston, pp. 3–13, doi:10.1007/978-1-4615-0791-8_1. Crossref dates the volume 2001 and library catalogues 2002. The paper first appeared as NYU Stern Finance working paper FIN-99-062 and Wharton Financial Institutions Center working paper 99-06 (1998–99), which states the formula and the range of a.
+
+**Time to liquidate.** D_i = |q_i| / (ρ ADV_i) trading days. A position sized by weight without a price has no quantity, so its days and impact are not assessed.
+
+**Market impact.** By the square-root law, the cost is a fraction Y σ_i √(|q_i| / ADV_i) of |MV_i|, with σ_i daily. Y = 1 is an order-of-magnitude choice, not a calibration. Spread over D days, with volatility σ √D and volume ADV × D, the law gives the same figure: it depends on the size traded, not on the schedule. See, for example, B. Tóth, Y. Lempérière, C. Deremble, J. de Lataillade, J. Kockelkoren and J.-P. Bouchaud (2011), "Anomalous Price Impact and the Critical Nature of Liquidity in Financial Markets", *Physical Review X* 1, 021006.
+
+**Book walk.** When a position's inputs carry a book and `use_book` is true, the cost of liquidating at once is the walk of the visible depth from the mid. A long position sells into the bids, a short one buys back from the asks:
+
+cost = Σ_j x_j |mid − p_j| / price_scale, in the position's currency, times its `fx_rate`.
+
+- It replaces the spread and impact model for that position.
+- If the depth runs out, the unfilled quantity is reported, nothing beyond the last level is extrapolated, and the position falls back to the parametric model with a warning.
+- **From M9.** `liquidity.book_levels(book.depth(public=True), price_scale)` turns an M9 `Book`'s L2 view into a snapshot. Only visible quantity is used: hidden orders and iceberg reserves are invisible to a liquidating trader. The domain does not import the engine; the caller passes the levels.
+- Worked example (`test_walking_a_hand_built_m9_book_gives_the_hand_computed_cost`): bids 100 at 99.98, 200 at 99.95 and 500 at 99.90, asks 150 at 100.02 and 300 at 100.06, in cents (`price_scale` 100), and a hidden bid at 99.99 that the walk ignores. The mid is 100.00. Selling 250 costs 100 × 0.02 + 150 × 0.05 = 9.50; buying back 200 costs 150 × 0.02 + 50 × 0.06 = 6.00.
+
+**Liquidation-period VaR.** Each position is sold in equal daily slices at the participation cap. On day t it still holds max(0, 1 − (t − 1) / D_i) of its value, for t = 1 … ⌈max D⌉. With the history's daily mean μ and covariance Σ, and days taken as independent, the P&L over the schedule is normal:
+
+- mean Σ_t x_tᵀ μ and variance Σ_t x_tᵀ Σ x_t;
+- VaR = −mean + z_α σ and ES = −mean + σ φ(z_α) / (1 − α).
+
+When every position is sold within a day, this is the one-day parametric VaR. It needs a history and every position assessed, and at most 2,520 days. **It follows the liquidation schedule, not `horizon_days`**, whereas LVaR adds the spread cost to each method's VaR over `horizon_days`: with h = 10 the two describe different periods.
+
+**Expected liquidation cost** = Σ_i (½ |MV_i| μ_s,i + impact_i), or the book walk.
+
+**Liquidation-adjusted loss** at α = liquidation-period VaR + Σ_i (COL_i + impact_i), or the book walk in place of COL_i + impact_i.
+
+Worked example (`test_bangia_lvar_on_a_small_portfolio_by_hand`):
+
+| Position | MV | μ_s | σ_s | COL (a = 3) |
+| --- | --- | --- | --- | --- |
+| A | 1,000,000 | 0.002 | 0.001 | ½ × 1,000,000 × 0.005 = 2,500 |
+| B (short) | −500,000 | 0.004 | 0.002 | ½ × 500,000 × 0.010 = 2,500 |
+
+With a VaR of 30,000, LVaR = 35,000. A also has ADV 200,000 and volatility 2 %, so at ρ = 0.1 it needs 10,000 / 20,000 = 0.5 days, and its impact is 0.02 × √0.05 × 1,000,000 ≈ 4,472.
+
+**Coverage.** A position without inputs is listed under `coverage.not_assessed`, with the reason. Its cost is unknown, not zero: the totals cover only the assessed share of gross exposure, the report warns, and the liquidation-period VaR is unavailable.
+
+### Liquidity deterioration
+
+When the report's scenario has `market_liquidity` or any constraint, the section adds `stressed`:
+
+- spreads (μ_s and σ_s) × `spread_multiplier`;
+- ADV × `adv_multiplier`, else × (1 + `market_liquidity`);
+- `max_participation_rate` replaces ρ;
+- the scenario's `volatility` multiplies the impact volatility, and the liquidation-period VaR uses the stressed covariance of the stressed VaR;
+- the stressed LVaR adds the stressed spread cost to the stressed parametric VaR;
+- positions that need more than `liquidation_horizon_days` are listed in `beyond_horizon`, with the quantity and value left after the horizon and the participation they would need (`feasible` when at most 100 %). **No volume** (m = −1) means a position cannot be liquidated at any participation rate. Its row has `liquidatable: false`, a reason, and null days to liquidate, impact and costs. It is listed in `beyond_horizon` as not feasible, and the liquidation-period VaR is unavailable. No figure is ever infinite. `adv_multiplier` must be above 0 (422 otherwise).
+
+The book snapshot describes today's depth, so stressed costs use the parametric model. The multipliers are hypothetical, not calibrated to any period.
+
+**Limits.** Inputs are synthetic or owner-supplied, not market data. LVaR adds the spread cost to VaR without modelling the dependence of spreads and prices. Y is not calibrated. Impact is temporary only, with no decay and no interaction between positions.
+
+## Counterparty exposure (M12)
+
+PRD §7.2 F. **A simplified educational model, labelled as such in every section: not a production valuation, exposure or CVA framework, and not a regulatory figure.** Inputs are in `config.counterparty`: counterparties, netting sets and trades, or `{"fixture": true}` for the synthetic fixture (three made-up counterparties and four netting sets, labelled).
+
+| Input | Unit |
+| --- | --- |
+| Counterparty `credit_spread_bps`, `recovery` | Basis points; a fraction (default 0.4) |
+| Trade `value` | Today's mark-to-market in the base currency; positive means the counterparty owes us |
+| Trade `volatility` | Annual standard deviation of the value, base currency |
+| Trade `maturity_years`, `profile` | Years (at most 30); `bullet` or `amortising` |
+| Trade `factor`, `direction` | The synthetic risk factor that drives it, and ±1 |
+| Collateral `threshold` H, `minimum_transfer_amount` MTA, `independent_amount` IA, `held` | Base currency |
+| Collateral `margin_period_of_risk_days` | Trading days (default 10, at most one time step) |
+
+| Setting | Default |
+| --- | --- |
+| `simulations` | 2,000 (100 to 20,000) |
+| `steps_per_year` | 12 (4 to 52) |
+| `pfe_quantile` | 0.95 |
+| `factor_correlation` | 0, one correlation between all factors |
+| `discount_rate` | 0.03 |
+| `wrong_way` | `{tail: 0.1, spread_multiplier: 1}` |
+
+**Trade value.** V_j(t) = A_j(t) (V_j + d_j s_j W_f(t)) up to its maturity T_j and 0 after it. W_f is a standard Brownian motion of the trade's factor, d_j = ±1, and A_j = 1 for a bullet or (T_j − t) / T_j for an amortising trade.
+
+**Netting and collateral.**
+
+- **With netting**, V(t) = Σ_j V_j(t) and E(t) = max(V(t) − C(t), 0).
+- **Without netting**, E(t) = Σ_j max(V_j(t), 0). A collateral agreement needs netting, so it is refused here.
+- **Collateral** is one way: the counterparty posts, we do not. C(t) = IA + VM(V(t − δ)), where δ is the margin period of risk and VM(v) = max(v − H, 0) when that is at least the MTA, else 0.
+- **Today.** Collateral is `held`, or IA + VM(V(0)) when `held` is not given. The current exposure is CE = max(V(0) − C(0), 0) with netting, and Σ_j max(V_j(0), 0) without.
+
+Worked example (`test_netting_and_collateral_reduce_exposure_by_hand`): trades of +100, −40 and +30.
+
+| Case | Exposure |
+| --- | --- |
+| Without netting | 100 + 30 = 130 |
+| With netting | 90; the netting benefit is 40 |
+| H = 20, MTA = 5 | 70 is called, so 90 − 70 = 20 |
+| H = 88, MTA = 5 | The call of 2 is below the MTA: 90 |
+| H = 20, MTA = 5, IA = 10 | 90 − 80 = 10 |
+| `held` = 100 | 0 |
+
+**Profiles.** Paths are seeded with `SeedSequence([seed, 2])` on the grid t_i = i / `steps_per_year` up to the longest maturity (at most 600 points). W at t_i − δ is drawn from the Brownian bridge between t_(i−1) and t_i, so the margin lag is exact on every path.
+
+- **EE(t)** is the mean of E(t).
+- **PFE(t)** is its q-quantile by the lab's counting rule: the k-th largest, k = ⌈n(1 − q)⌉.
+- **EPE** is the time average of EE over the netting set's life.
+- **Effective EE** is EE made non-decreasing; **effective EPE** is its average over the first year.
+
+A counterparty's exposure is the sum over its netting sets, path by path: separate netting sets do not net. Checks: with one uncollateralized trade, EE(t) = σ√t φ(d) + V Φ(d), d = V / (σ√t), within simulation error (`test_expected_exposure_matches_its_closed_form`); and the same seed gives the same profiles.
+
+**CVA (simplified, unilateral).** CVA = (1 − R) Σ_i EE(t_i) (PD(t_i) − PD(t_(i−1))) DF(t_i), with:
+
+- a flat hazard rate λ = s / (1 − R) from the credit spread s;
+- PD(t) = 1 − e^(−λt);
+- DF(t) = e^(−rt).
+
+`test_cva_matches_the_hand_summed_formula_over_three_periods` sums it by hand for EE = 100, 80 and 50 at 1, 2 and 3 years, s = 200 bp, R = 0.4 and r = 3 %.
+
+**Wrong-way risk: a scenario, not a model.** It assumes the counterparty defaults only in the paths where its exposure is in the worst `tail` share at each date (EE becomes the mean of the k = ⌈n × tail⌉ largest exposures), with its spread × `spread_multiplier`. It bounds how much adverse dependence could matter; it does not estimate it.
+
+**Concentration.** Shares of total EPE and of current exposure by counterparty, with the Herfindahl–Hirschman index, the effective number and the largest counterparty.
+
+**FVA is not modelled.** It needs funding spreads and a collateral and funding policy that this model does not have; the section says so.
+
+**Limits.**
+
+| Limit | Value |
+| --- | --- |
+| Counterparties, netting sets | 20 each |
+| Trades | 50 per netting set, 200 in all |
+| Grid points | 600 |
+| Path values (simulations × points × (trades × (1 + distinct margin lags) + factors)) | 50,000,000; 422 beyond |
+
+In development, the largest admissible simulations took about 0.5 s: 20,000 paths on a 600-point grid with a collateralized trade, or 20,000 paths over 20 collateralized netting sets of 20 counterparties. The factor section on 50 positions, 1,200 periods and 18 factors, with 120 rolling windows, took under 0.1 s; a liquidity section with a 2,500-day schedule took under 0.05 s.
+
+Other limits: no term structure or option pricing, no settlement risk, no two-way margin, no haircuts, flat hazard and discount rates, and CVA without DVA.
 
 ## Reports
 
@@ -312,13 +537,17 @@ The template `severe_liquidity_shock` is the PRD §7.2 G example: equity −25 %
 | `monte_carlo` | `{model: "normal", simulations: 5000, block_length: null, correlation: null, ci_resamples: 200, ci_level: 0.9}` | See [Monte Carlo](#monte-carlo) |
 | `limits` | `{loss: null, drawdown: null}` | Fractions of NAV, for breach probabilities |
 | `seed` | 7 | 0 to 2³² − 1 |
+| `factors` (M12) | absent | The [factor section](#factor-risk-m12); `{}` asks for it with its defaults |
+| `liquidity` (M12) | absent | The [liquidity section](#liquidity-m12) |
+| `counterparty` (M12) | absent | The [counterparty section](#counterparty-exposure-m12) |
 
-Unknown fields get 422.
+Unknown fields get 422. **An absent M12 section is left out of the stored configuration**, so a configuration without them has the same digest as before M12 (`test_an_m11_configuration_keeps_its_digest`), and comparisons with M11 reports still find the same configuration.
 
 **Stored row (`riskreport`).**
 
 - `config`: the full configuration with defaults applied.
 - `config_sha256`: the SHA-256 of its canonical JSON (sorted keys, no spaces; `provenance.digest`).
+- **No non-finite numbers.** Before a report is stored, its results and methodology go through `report.clean`, which turns NaN and infinities into null. A strict JSON check (`allow_nan=False`) then refuses anything left, so nothing non-finite is ever stored or returned (`test_a_non_finite_result_is_stored_and_returned_as_null`).
 - `seed`.
 - `results`.
 - `methodology`: the formulas, estimation, conventions and limitations.
@@ -326,7 +555,7 @@ Unknown fields get 422.
   - the portfolio: id, name, `sha256`, `synthetic`, label, source and links;
   - the scenario: id, name, kind and `sha256`;
   - the configuration digest and the seed;
-  - the engine version (`quanta-risk/m11.1`);
+  - the engine version (`quanta-risk/m12.1`; M11 reports say `quanta-risk/m11.1`);
   - the code revision and its source;
   - the Python, NumPy and SciPy versions.
 
@@ -340,6 +569,7 @@ Unknown fields get 422.
 - `var`: per method, a row per α with fractions and amounts. The parametric method adds component VaR and ES; the historical method adds standalone figures.
 - `monte_carlo`.
 - `scenario`.
+- `factors`, `liquidity` and `counterparty` (M12): each `{"status": "not requested"}` unless the configuration asks for it. A computed section carries `nature: "simulated_hypothetical"`, its data `label`, and its own `methodology`, `assumptions` and `limitations`.
 - `warnings`.
 
 **Execution: synchronous, with hard limits. This is the M11 choice.** A report is computed in the request, in the API's thread pool, under the limits above. It is not sent through the M3 job queue:
@@ -354,6 +584,7 @@ Running reports on that worker means generalizing the job table, which is a late
 - `GET /reports/compare?ids=a&ids=b` takes two to five of the owner's reports.
 - `same` says whether they share the portfolio (by digest), the scenario (by digest) and the configuration (by `config_sha256`).
 - `rows` lines up every headline figure: VaR and ES per method and α, Monte Carlo loss probability and mean drawdown, volatility, maximum drawdown, Sharpe, Sortino, exposures, and scenario P&L.
+- M12 adds the systematic share, factor volatility and R²; the expected liquidation cost, spread cost, longest time to liquidate, LVaR per method and α and the liquidation-adjusted loss per α; and the counterparty current exposure, EPE, CVA and wrong-way CVA.
 
 ## The synthetic fixture
 
@@ -396,7 +627,7 @@ Revision `0005` adds three tables with no foreign keys, like the data lab's. The
 | `scenario` | `id`, `owner` (indexed), `name`, `kind`, `shocks` (JSON), `constraints` (JSON), `dependencies` (JSON), `source`, `methodology`, `limitations` (JSON), `sha256`, `created_at` |
 | `riskreport` | `id`, `owner` (indexed), `portfolio_id` (indexed), `scenario_id`, `config` (JSON), `config_sha256`, `seed`, `results` (JSON), `methodology` (JSON), `provenance` (JSON), `created_at` |
 
-`scenario.constraints` is stored now so that M12's liquidity work needs no migration for it.
+`scenario.constraints` was stored from M11 so that M12's liquidity work needed no migration. M12 added none: its inputs live in the report configuration (stored in `riskreport.config`) and in `scenario.constraints`.
 
 ## HTTP API
 
@@ -422,12 +653,8 @@ Invalid bodies, unknown fields or shocks, impossible correlations, oversized sim
 ## Limits
 
 - **Hypothetical scenarios only.** Historical scenarios wait for validated data (open question 1).
-- **Not modelled in M11: liquidity, factors and counterparty exposure.** These are M12:
-  - days to liquidate and liquidity-adjusted VaR;
-  - factor decomposition and contribution;
-  - counterparty exposure, netting and collateral.
-
-  Liquidity shocks and constraints are recorded and reported as not modelled.
+- **M12 sections are simplified and labelled.** Factor data is synthetic or owner-supplied; liquidity inputs are synthetic or owner-supplied; the counterparty model is educational, not a production valuation. Each section states its own assumptions and limitations (above). FVA is not modelled.
+- **Liquidity is not part of the scenario repricing.** A scenario's liquidity shock and constraints are applied only in a report's liquidity section; scenario losses include no liquidation cost.
 - **Linear instruments.** There are no options; repricing is first order, plus convexity for rates. Spreads have no convexity term. Local factor terms add without cross terms.
 - **Constant weights.** No intra-horizon trading, no costs, no financing; cash earns nothing.
 - **Estimation error.** Parameters are full-sample estimates with no decay weighting. Only the Monte Carlo VaR and ES have intervals.

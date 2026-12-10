@@ -15,9 +15,24 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from quanta.domain.research.metrics import PERIODS, RISK_FREE, finite
-from quanta.domain.risk import montecarlo, performance, portfolio, scenarios, tail
+from quanta.domain.risk import (
+    counterparty,
+    factors,
+    liquidity,
+    montecarlo,
+    performance,
+    portfolio,
+    scenarios,
+    tail,
+)
+from quanta.domain.risk.counterparty import CounterpartyConfig
+from quanta.domain.risk.factors import FactorConfig
+from quanta.domain.risk.liquidity import LiquidityConfig
 
-ENGINE = "quanta-risk/m11.1"
+ENGINE = "quanta-risk/m12.1"
+# The M12 sections. Each is computed only when the configuration has it, and is left
+# out of the stored configuration when absent, so an M11 configuration keeps its digest.
+SECTIONS = ("factors", "liquidity", "counterparty")
 METHODS = ("historical", "parametric", "cornish_fisher", "student_t", "monte_carlo")
 NATURE = "simulated_hypothetical"
 DISCLAIMER = (
@@ -50,8 +65,9 @@ LIMITATIONS = (
     "borrowing earn nothing; there are no transaction or financing costs.",
     "No position is an option or other non-linear instrument; scenario repricing uses "
     "first-order sensitivities (and convexity for rates).",
-    "Liquidity (days to liquidate, liquidity-adjusted VaR), factor decomposition and "
-    "counterparty exposure are milestone M12: not modelled in M11.",
+    "The factor, liquidity and counterparty sections (milestone M12) are computed only "
+    "when the configuration requests them; they use simplified, labelled educational "
+    "models whose own assumptions and limitations each section states.",
     "Historical stress scenarios are not available: they need validated historical data.",
 )
 
@@ -79,6 +95,9 @@ class RiskConfig(BaseModel):
     monte_carlo: montecarlo.MonteCarloConfig = Field(default_factory=montecarlo.MonteCarloConfig)
     limits: Limits = Field(default_factory=Limits)
     seed: int = Field(7, ge=0, le=2**32 - 1)
+    factors: FactorConfig | None = None
+    liquidity: LiquidityConfig | None = None
+    counterparty: CounterpartyConfig | None = None
 
     @model_validator(mode="after")
     def canonical(self):
@@ -92,6 +111,15 @@ class RiskConfig(BaseModel):
         self.confidence = sorted(self.confidence)
         self.methods = [m for m in METHODS if m in self.methods]
         return self
+
+
+def dump(config: RiskConfig) -> dict:
+    """The stored configuration: defaults applied, absent M12 sections left out."""
+    dumped = config.model_dump(mode="json")
+    for name in SECTIONS:
+        if dumped.get(name) is None:
+            dumped.pop(name, None)
+    return dumped
 
 
 def clean(value):
@@ -237,7 +265,9 @@ def _value_at_risk(book, history, returns, config: RiskConfig, warnings: list) -
     return out
 
 
-def _scenario(book: dict, history, scenario: dict, config: RiskConfig) -> dict:
+def _scenario(
+    book: dict, history, scenario: dict, config: RiskConfig, liquidity_applied: bool = False
+) -> dict:
     applied = scenarios.apply(book, scenario)
     stressed = None
     shocks = scenario["shocks"]
@@ -252,6 +282,9 @@ def _scenario(book: dict, history, scenario: dict, config: RiskConfig) -> dict:
             config.horizon_days,
             book["nav"],
         )
+    not_modelled = scenario.get("not_modelled") or scenarios.not_modelled(
+        shocks, scenario.get("constraints") or {}
+    )
     notes = []
     if shocks.get("volatility") is not None:
         notes.append(scenarios.VOLATILITY_NOTE)
@@ -273,8 +306,12 @@ def _scenario(book: dict, history, scenario: dict, config: RiskConfig) -> dict:
         "author_limitations": scenario.get("limitations") or [],
         **applied,
         "stressed_var": stressed,
-        "not_modelled": scenario.get("not_modelled")
-        or scenarios.not_modelled(shocks, scenario.get("constraints") or {}),
+        "not_modelled": [] if liquidity_applied else not_modelled,
+        "liquidity": (
+            [{**item, "reason": scenarios.LIQUIDITY_APPLIED} for item in not_modelled]
+            if liquidity_applied
+            else []
+        ),
         "notes": notes,
         "valuation": (
             "Instantaneous repricing at the stated market values through each position's "
@@ -356,9 +393,55 @@ def assemble(book: dict, scenario: dict | None, config: RiskConfig, inputs: dict
                 config.limits.model_dump(),
             ),
         }
-    results["scenario"] = None if scenario is None else _scenario(book, history, scenario, config)
+    _sections(results, book, history, scenario, config, warnings)
     results["warnings"] = warnings
     return clean(results)
+
+
+def _var_rows(results: dict) -> dict:
+    """Each computed VaR method's rows (confidence, var_amount), Monte Carlo included."""
+    rows = {
+        method: entry["risk"]
+        for method, entry in results["var"]["methods"].items()
+        if entry.get("status") == "computed"
+    }
+    if results["monte_carlo"].get("status") == "computed":
+        rows["monte_carlo"] = results["monte_carlo"]["risk"]
+    return rows
+
+
+def _sections(results, book, history, scenario, config: RiskConfig, warnings) -> None:
+    """The scenario and the M12 sections: factors, liquidity, counterparty."""
+    not_requested = {"status": "not requested"}
+    unavailable = {"status": "unavailable", "reason": NO_HISTORY}
+    if config.factors is None:
+        results["factors"] = not_requested
+    elif history is None:
+        results["factors"] = unavailable
+    else:
+        results["factors"] = factors.analyse(book, history, config.factors, warnings)
+    applied = False
+    if config.liquidity is None:
+        results["liquidity"] = not_requested
+    else:
+        results["liquidity"] = liquidity.analyse(
+            book,
+            history,
+            config.liquidity,
+            _var_rows(results),
+            config.confidence,
+            config.horizon_days,
+            scenario,
+            warnings,
+        )
+        applied = results["liquidity"]["stressed"] is not None
+    results["scenario"] = (
+        None if scenario is None else _scenario(book, history, scenario, config, applied)
+    )
+    if config.counterparty is None:
+        results["counterparty"] = not_requested
+    else:
+        results["counterparty"] = counterparty.analyse(config.counterparty, config.seed)
 
 
 def methodology(config: RiskConfig, scenario: dict | None) -> dict:
@@ -425,8 +508,15 @@ def methodology(config: RiskConfig, scenario: dict | None) -> dict:
                 "fx": "r = (1 + r_local)(1 + r_fx) - 1",
                 "volatility": "sigma_i x multiplier in the stressed parametric VaR",
                 "correlation": "every pairwise correlation = rho in the stressed parametric VaR",
-                "market_liquidity": "not modelled in M11 (M12)",
+                "market_liquidity": (
+                    "ADV x (1 + shock) in the liquidity section, when the report has one"
+                ),
             },
         },
         "limitations": list(LIMITATIONS),
+        "factors": None if config.factors is None else factors.methodology(),
+        "liquidity": None if config.liquidity is None else liquidity.methodology(config.liquidity),
+        "counterparty": None
+        if config.counterparty is None
+        else counterparty.methodology(config.counterparty),
     }

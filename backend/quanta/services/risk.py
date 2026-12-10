@@ -467,8 +467,14 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
         )
     except ValueError as error:
         raise _invalid(error) from None
-    dumped = config.model_dump(mode="json")
+    # Absent M12 sections are left out, so an M11 configuration keeps its digest.
+    dumped = report.dump(config)
     config_sha256 = provenance.digest(dumped)
+    # Never store or return a non-finite float: JSON has none. `clean` maps NaN and
+    # infinities to null; canonical() (allow_nan=False) then refuses anything left.
+    results = report.clean(results)
+    methodology = report.clean(report.methodology(config, scenario))
+    provenance.canonical({"results": results, "methodology": methodology, "config": dumped})
     code, code_source = provenance.code_revision()
     row = RiskReport(
         id=str(uuid.uuid4()),
@@ -479,7 +485,7 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
         config_sha256=config_sha256,
         seed=config.seed,
         results=results,
-        methodology=report.methodology(config, scenario),
+        methodology=methodology,
         provenance={
             "portfolio": {
                 "id": held.id,
@@ -559,6 +565,28 @@ def headline(results: dict) -> dict:
     if scenario:
         out["scenario.pnl"] = scenario["pnl"]
         out["scenario.return_on_nav"] = scenario["return_on_nav"]
+    factor = results.get("factors") or {}
+    if factor.get("status") == "computed":
+        risk = factor["ex_ante_risk"]
+        out["factors.systematic_share"] = risk["systematic_share"]
+        out["factors.annualized_volatility"] = risk["annualized_volatility"]
+        out["factors.r_squared"] = factor["estimated_exposures"]["r_squared"]
+    liquid = results.get("liquidity") or {}
+    if liquid.get("status") == "computed":
+        totals = liquid["totals"]
+        out["liquidity.expected_cost"] = totals["expected_cost"]
+        out["liquidity.spread_cost"] = totals["spread_cost"]
+        out["liquidity.max_days_to_liquidate"] = totals["max_days_to_liquidate"]
+        for method, rows in liquid["lvar"].items():
+            for row in rows:
+                out[f"liquidity.lvar_amount.{method}.{row['confidence']}"] = row["lvar_amount"]
+        if liquid["liquidation"].get("status") == "computed":
+            for row in liquid["liquidation"]["adjusted_loss"]:
+                out[f"liquidity.adjusted_loss.{row['confidence']}"] = row["loss_amount"]
+    exposure = results.get("counterparty") or {}
+    if exposure.get("status") == "computed":
+        for measure in ("current_exposure", "epe", "cva", "cva_wrong_way"):
+            out[f"counterparty.{measure}"] = exposure["totals"][measure]
     return out
 
 

@@ -16,7 +16,7 @@ scenario of kind `historical` is refused (`HISTORICAL_REFUSAL`).
 | `fx` | relative change of each currency's value in the base currency (EUR: -0.10) | the position's currency |
 | `volatility` | multiplier of every volatility (2.0 doubles it) | the stressed parametric VaR only |
 | `correlation` | one correlation for every pair of assets | the stressed parametric VaR only |
-| `market_liquidity` | relative change of market liquidity | not modelled in M11 |
+| `market_liquidity` | relative change of market liquidity (-0.6: 60 % less) | ADV x (1 + shock), in a report's liquidity section (M12) |
 
 **Valuation.** A position's local return is the sum of its equity, rate, spread and
 commodity terms; its base-currency return is (1 + r_local)(1 + r_fx) - 1, and its P&L
@@ -28,9 +28,11 @@ shocked.
 No position is an option, so a volatility shock moves no price. It and the correlation
 shock feed only the stressed parametric VaR: volatilities multiplied, correlations
 replaced, means unchanged. Liquidity (`market_liquidity`, and the `constraints`
-`max_participation_rate` and `liquidation_horizon_days`) is milestone M12: it is
-recorded and reported as not modelled, never silently ignored, and the losses here
-include no liquidation cost.
+`max_participation_rate`, `liquidation_horizon_days`, `spread_multiplier` and
+`adv_multiplier`) is not part of the repricing: the losses here include no liquidation
+cost. Since M12 a report's liquidity section applies it when the report's configuration
+asks for one (`liquidity.py`); otherwise it is reported as not modelled, never silently
+ignored.
 """
 
 from __future__ import annotations
@@ -50,8 +52,13 @@ HISTORICAL_REFUSAL = (
     "history. Create a hypothetical scenario instead."
 )
 LIQUIDITY_NOT_MODELLED = (
-    "Liquidity is milestone M12: not modelled in M11. Recorded with the scenario, not "
-    "applied; the losses reported include no liquidation cost or delay."
+    "Not part of the scenario repricing: its losses include no liquidation cost or delay. "
+    "A report applies it in its liquidity section (M12) when its configuration requests "
+    "one (`config.liquidity`)."
+)
+LIQUIDITY_APPLIED = (
+    "Applied in this report's liquidity section (results.liquidity.stressed); the "
+    "scenario P&L above still includes no liquidation cost."
 )
 VOLATILITY_NOTE = (
     "No position is an option, so the volatility shock moves no price: it scales every "
@@ -98,12 +105,20 @@ class Shocks(BaseModel):
 
 
 class Constraints(BaseModel):
-    """Liquidation constraints of PRD 7.2 G. Recorded; liquidity is M12."""
+    """Liquidation constraints of PRD 7.2 G, applied by a report's liquidity section (M12).
+
+    - `max_participation_rate`: the share of average daily volume sold per day;
+    - `liquidation_horizon_days`: trading days to liquidate in; positions that need
+      more are listed with what remains unsold;
+    - `spread_multiplier`: relative bid-ask spreads (mean and volatility) x this;
+    - `adv_multiplier`: average daily volume x this (or give `market_liquidity`)."""
 
     model_config = ConfigDict(extra="forbid")
 
     max_participation_rate: float | None = Field(None, gt=0, le=1, allow_inf_nan=False)
     liquidation_horizon_days: int | None = Field(None, ge=1, le=250)
+    spread_multiplier: float | None = Field(None, gt=0, le=50, allow_inf_nan=False)
+    adv_multiplier: float | None = Field(None, gt=0, le=10, allow_inf_nan=False)
 
 
 class Dependency(BaseModel):
@@ -135,6 +150,15 @@ class ScenarioCreate(BaseModel):
 
     @model_validator(mode="after")
     def known_dependencies(self):
+        if (
+            self.shocks.market_liquidity is not None
+            and self.constraints is not None
+            and self.constraints.adv_multiplier is not None
+        ):
+            raise ValueError(
+                "Give market_liquidity or constraints.adv_multiplier, not both: each sets "
+                "the volume multiplier."
+            )
         named = set(self.shocks.model_dump(exclude_none=True))
         for link in self.dependencies:
             for name in (link.shock, link.depends_on):

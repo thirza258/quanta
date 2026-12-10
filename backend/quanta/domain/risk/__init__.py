@@ -1,4 +1,5 @@
-"""Risk lab (milestone M11): portfolio risk, tail risk, Monte Carlo and hypothetical stress.
+"""Risk lab (milestones M11 and M12): portfolio risk, tail risk, Monte Carlo, hypothetical
+stress, and (M12) factor risk, liquidity-adjusted VaR and counterparty exposure.
 
 Pure functions only: no database, no HTTP. docs/RISK_LAB.md states every formula.
 
@@ -17,6 +18,9 @@ running peak (0.25 is 25 % below it).
 | `tail` | VaR and ES: historical, parametric normal, Cornish-Fisher, Student t |
 | `montecarlo` | Seeded simulation: normal, bootstrap, block bootstrap, Student t |
 | `scenarios` | Hypothetical multi-shock scenarios and their sensitivities |
-| `fixtures` | The labelled synthetic multi-asset portfolio |
+| `fixtures` | The labelled synthetic multi-asset portfolio and its M12 inputs |
+| `factors` | Factor exposures, ex-ante factor risk, realized attribution (M12) |
+| `liquidity` | Liquidity-adjusted VaR, time to liquidate, impact, book walk (M12) |
+| `counterparty` | Simplified counterparty exposure, EE/EPE/PFE and CVA (M12) |
 | `report` | The configuration and the assembled report |
 """
