@@ -1,0 +1,25 @@
+[
+ {
+  "id": "9cd59feb-2414-4c8d-aacd-c487e5cab648",
+  "created_at": "2026-12-10T10:14:37.952660+00:00",
+  "simulated": true,
+  "label": "Simulated market: synthetic agents trading on a simulated order book. Not market data, not a forecast and not actual performance.",
+  "seed": 0,
+  "market_model_version": 1,
+  "book_rules_version": 2,
+  "engine_abi": 2,
+  "config_sha256": "4ba5b9edc02fee068671b8ab7a70c6fe463d2ed1c688aabcb660c65f1f18c296",
+  "result_sha256": "4ef2a15af671b80b8aeb99bb6dacff942296b8644e52ba21ab5087c16d20a365",
+  "stored_sha256": "3db1e0e75239d96e3cd31db1361adfed19c0034c40e0311fdd685340ed517f53",
+  "size": 476233,
+  "stopped": null,
+  "headline": {
+   "events": 11069,
+   "trades": 2710,
+   "volume": 210751,
+   "vwap": 9989.156302935691,
+   "auctions": 2,
+   "agents": 7
+  }
+ }
+]

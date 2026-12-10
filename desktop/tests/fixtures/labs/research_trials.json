@@ -1,0 +1,606 @@
+{
+ "run": {
+  "id": "bd94ac90-6911-4d87-a1c2-34a8035e1d6b",
+  "experiment_id": "80c3b964-5de2-4947-91c6-b3f534854bfe",
+  "number": 2,
+  "kind": "study",
+  "rerun_of": null,
+  "status": "completed",
+  "stage": "completed",
+  "progress": {
+   "done": 6,
+   "total": 7
+  },
+  "summary": {
+   "risk": null,
+   "valid": null,
+   "configurations": 6,
+   "metrics": {
+    "cagr": -0.04885865347086349,
+    "sharpe": -0.478150733108848,
+    "max_drawdown": -0.2332604857433811,
+    "turnover": 3.271972455106309,
+    "total_return": -0.09981474685061742
+   },
+   "study": {
+    "algorithm": "random",
+    "objective": "sharpe",
+    "direction": "maximize",
+    "best_value": -0.478150733108848,
+    "best_params": {
+     "fast": 50,
+     "slow": 100
+    },
+    "trials": {
+     "total": 6,
+     "complete": 6,
+     "failed": 0,
+     "pruned": 0,
+     "cancelled": 0,
+     "infeasible": 0,
+     "rejected_samples": 0
+    }
+   }
+  },
+  "reproduction": null,
+  "strategy": {
+   "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+   "name": "Trend rule",
+   "version": 1,
+   "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+  },
+  "error": null,
+  "created_at": "2026-12-10T10:14:41.828081+00:00",
+  "started_at": "2026-12-10T10:14:41.840037+00:00",
+  "finished_at": "2026-12-10T10:14:42.526424+00:00",
+  "duration_ms": 688,
+  "job": {
+   "id": "cb14e760-4bae-41c1-9635-ca169608b356",
+   "state": "completed",
+   "attempts": 1,
+   "deadline_at": 1796898581.835041,
+   "heartbeat_at": 1796897681.835041,
+   "error": null,
+   "usage": {
+    "wall_seconds": 0.688,
+    "cpu_seconds": 0.685,
+    "orchestration_cpu_seconds": 0.436,
+    "sandbox_cpu_seconds": 0.249,
+    "sandbox_processes": 7,
+    "shared": false,
+    "peak_rss_mb": 336.1,
+    "sandbox_peak_rss_mb": 19.3
+   },
+   "created_at": "2026-12-10T10:14:41.828195+00:00",
+   "started_at": "2026-12-10T10:14:41.835296+00:00",
+   "finished_at": "2026-12-10T10:14:42.527184+00:00"
+  },
+  "spec": {
+   "experiment": {
+    "dataset": {
+     "kind": "synthetic",
+     "params": {
+      "model": "gbm",
+      "scenario": "custom",
+      "mu": 0.08,
+      "sigma": 0.2,
+      "years": 3,
+      "seed": 42,
+      "kappa": 2.0,
+      "theta": 0.04,
+      "xi": 0.3,
+      "rho": -0.7,
+      "jump_frequency": 1.0,
+      "window": 50,
+      "symbol": null
+     }
+    },
+    "strategy": {
+     "name": "Trend rule",
+     "parameters": [
+      {
+       "name": "fast",
+       "values": [
+        10,
+        20,
+        30,
+        50
+       ]
+      },
+      {
+       "name": "slow",
+       "values": [
+        100,
+        150,
+        200
+       ]
+      }
+     ],
+     "base": {
+      "fast": 20,
+      "slow": 150
+     }
+    },
+    "costs": {
+     "capital": 100000.0,
+     "commission_bps": 5.0,
+     "slippage_bps": 3.0
+    },
+    "validation": {
+     "split": 0.7,
+     "walk_forward": true,
+     "train_bars": 252,
+     "test_bars": 126,
+     "anchored": false,
+     "permutations": 200,
+     "seed_paths": 5
+    }
+   },
+   "prior_trials": 0,
+   "strategy": {
+    "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+    "name": "Trend rule",
+    "version": 1,
+    "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+   },
+   "study": {
+    "algorithm": "random",
+    "constraints": [],
+    "objective": "sharpe",
+    "cost_multiplier": 1.0,
+    "result_constraints": [],
+    "selection": "auto",
+    "seed": 3,
+    "max_trials": 6,
+    "max_wall_seconds": 120,
+    "steps": 4,
+    "parallelism": 1,
+    "halving": {
+     "reduction_factor": 3,
+     "min_steps": 1
+    },
+    "search_space": {
+     "fast": {
+      "type": "categorical",
+      "choices": [
+       10,
+       20,
+       30,
+       50
+      ]
+     },
+     "slow": {
+      "type": "categorical",
+      "choices": [
+       100,
+       150,
+       200
+      ]
+     }
+    }
+   }
+  },
+  "provenance": {
+   "quanta_version": "0.1.0",
+   "engine": {
+    "name": "quanta-research",
+    "version": "1.0.0",
+    "sha256": "34c4d84251c0a9337c7db63b76384bd64ca2d9250babe35ac4b1773f90241cc7"
+   },
+   "environment": {
+    "lockfile_sha256": "230fb128c7e0137f744bdc093bf1e7758acc899286d0f7d95a1effa3f7d26b2d",
+    "engine_abi": 2,
+    "engine_lib_sha256": "b8405f18569d1dbc4c2d3711f50c93895b5748f34618caea6e1c0ad27fc6c20f",
+    "image": null,
+    "cpu_count": 10,
+    "python": "3.14.4",
+    "implementation": "CPython",
+    "numpy": "2.5.3",
+    "platform": "Darwin-arm64",
+    "sha256": "60613d9136564f293f15da5d693b6435f83891ee92f9b1383d24c98d1c401e8e"
+   },
+   "runtime": "guided",
+   "git_commit": "b8bfdb5",
+   "code_revision_source": "env",
+   "dataset": {
+    "kind": "synthetic",
+    "key": "synthetic:5e7224708a93e6b4",
+    "label": "Geometric Brownian motion (μ 8%, σ 20%) · seed 42 · 3y",
+    "source": "Quanta seeded generator; weekday calendar, 252 sessions a year",
+    "version": 1,
+    "version_id": "aaf63aec-e22a-4c51-bd2c-76dba5b4ce2f",
+    "version_sha256": "ebd0722565018496e135c6c563580ccfc12707f03833bc1ec66252754a3019e5",
+    "sha256": "ebd0722565018496e135c6c563580ccfc12707f03833bc1ec66252754a3019e5",
+    "bars": 756,
+    "start": "2020-01-02",
+    "end": "2022-11-24"
+   },
+   "strategy": {
+    "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+    "name": "Trend rule",
+    "version": 1,
+    "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+   },
+   "config_sha256": "0c1f15bc614a4b06c9e560eb550446fb9910bf39473537605ebb0db1f4fdad5b",
+   "seeds": {
+    "study": 3
+   },
+   "configurations": 6,
+   "prior_trials": 0,
+   "result_sha256": "507330f10f982687e9c2013d19d0c3040bc2c61e9994b7f4525546c2095b3224",
+   "study": {
+    "study_sha256": "deea1e094b15d33e0186dbc8600e1ec0e7b9958165617003fe77c972241d45ae",
+    "engine_sha256": "f61e7f4ea6828ea68c013f0c1ab475d021b88be4f2848e992f60320e88647e97",
+    "optimizer": {
+     "engine": "quanta",
+     "version": null
+    }
+   }
+  },
+  "results": {
+   "kind": "study",
+   "algorithm": "random",
+   "optimizer": {
+    "engine": "quanta",
+    "version": null
+   },
+   "objective": {
+    "metric": "sharpe",
+    "direction": "maximize",
+    "label": "Sharpe ratio",
+    "cost_multiplier": 1.0
+   },
+   "search_space": {
+    "fast": {
+     "type": "categorical",
+     "choices": [
+      10,
+      20,
+      30,
+      50
+     ]
+    },
+    "slow": {
+     "type": "categorical",
+     "choices": [
+      100,
+      150,
+      200
+     ]
+    }
+   },
+   "constraints": [],
+   "result_constraints": [],
+   "seed": 3,
+   "limits": {
+    "max_trials": 6,
+    "max_wall_seconds": 120,
+    "parallelism": 1,
+    "steps": 4
+   },
+   "selection": {
+    "mode": "holdout",
+    "validation": {
+     "range": [
+      0,
+      529
+     ],
+     "start": "2020-01-02",
+     "end": "2022-01-11",
+     "bars": 529
+    },
+    "test": {
+     "range": [
+      529,
+      756
+     ],
+     "start": "2022-01-12",
+     "end": "2022-11-24",
+     "bars": 227
+    },
+    "steps": [
+     [
+      0,
+      132
+     ],
+     [
+      0,
+      264
+     ],
+     [
+      0,
+      397
+     ],
+     [
+      0,
+      529
+     ]
+    ]
+   },
+   "dataset": {
+    "bars": 756,
+    "start": "2020-01-02",
+    "end": "2022-11-24"
+   },
+   "trials": {
+    "total": 6,
+    "complete": 6,
+    "failed": 0,
+    "pruned": 0,
+    "cancelled": 0,
+    "infeasible": 0,
+    "rejected_samples": 0
+   },
+   "stopped": null,
+   "failed_trials": [],
+   "best": {
+    "number": 0,
+    "params": {
+     "fast": 50,
+     "slow": 100
+    },
+    "params_sha256": "8028df51509568232327a1aa7a5158405904030eb273cbccf8fb312aeec38f0c",
+    "value": -0.478150733108848,
+    "selection": {
+     "total_return": -0.09981474685061742,
+     "cagr": -0.04885865347086349,
+     "sharpe": -0.478150733108848,
+     "sortino": -0.662802479030332,
+     "max_drawdown": -0.2332604857433811,
+     "calmar": -0.20945962328405157,
+     "volatility": 0.14471404865552895,
+     "turnover": 3.271972455106309,
+     "win_rate": 0.3333333333333333,
+     "profit_factor": 0.4509253568128066,
+     "exposure": 0.5141776937618148,
+     "trades": 7,
+     "final_equity": 90018.52531493826
+    },
+    "out_of_sample": {
+     "total_return": -0.07509919040779556,
+     "cagr": -0.0830172913733993,
+     "sharpe": -2.115067670969271,
+     "sortino": -2.3534411755133906,
+     "max_drawdown": -0.08865273896800518,
+     "calmar": -0.9364323351967758,
+     "volatility": 0.054245737191421416,
+     "turnover": 2.301431678448198,
+     "win_rate": 0.0,
+     "profit_factor": 0.0,
+     "exposure": 0.07488986784140969,
+     "trades": 2,
+     "final_equity": 92490.08095922045
+    },
+    "decay": null,
+    "causal": true
+   },
+   "importance": {
+    "status": "completed",
+    "method": "PED-ANOVA (Optuna)",
+    "trials": 6,
+    "values": [
+     {
+      "parameter": "fast",
+      "importance": 0.853178
+     },
+     {
+      "parameter": "slow",
+      "importance": 0.146822
+     }
+    ],
+    "excluded": []
+   },
+   "trial_sequence_sha256": "b339fa12319d0593096dc61115a65b1862631ce42db102a27b1c8af24dc01183",
+   "best_so_far": [
+    {
+     "number": 0,
+     "status": "complete",
+     "value": -0.478150733108848,
+     "feasible": true,
+     "best": -0.478150733108848
+    },
+    {
+     "number": 1,
+     "status": "complete",
+     "value": -0.8233954245406117,
+     "feasible": true,
+     "best": -0.478150733108848
+    }
+   ]
+  }
+ },
+ "study": {
+  "algorithm": "random",
+  "constraints": [],
+  "objective": "sharpe",
+  "cost_multiplier": 1.0,
+  "result_constraints": [],
+  "selection": "auto",
+  "seed": 3,
+  "max_trials": 6,
+  "max_wall_seconds": 120,
+  "steps": 4,
+  "parallelism": 1,
+  "halving": {
+   "reduction_factor": 3,
+   "min_steps": 1
+  },
+  "search_space": {
+   "fast": {
+    "type": "categorical",
+    "choices": [
+     10,
+     20,
+     30,
+     50
+    ]
+   },
+   "slow": {
+    "type": "categorical",
+    "choices": [
+     100,
+     150,
+     200
+    ]
+   }
+  }
+ },
+ "trials": [
+  {
+   "number": 0,
+   "attempt": 1,
+   "params": {
+    "fast": 50,
+    "slow": 100
+   },
+   "params_sha256": "8028df51509568232327a1aa7a5158405904030eb273cbccf8fb312aeec38f0c",
+   "status": "complete",
+   "value": -0.478150733108848,
+   "intermediate": [
+    {
+     "step": 1,
+     "value": -2.5154840146754696
+    },
+    {
+     "step": 2,
+     "value": -1.7643104935698994
+    },
+    {
+     "step": 3,
+     "value": -0.3719202396153574
+    },
+    {
+     "step": 4,
+     "value": -0.478150733108848
+    }
+   ],
+   "metrics": {
+    "total_return": -0.09981474685061742,
+    "cagr": -0.04885865347086349,
+    "sharpe": -0.478150733108848,
+    "sortino": -0.662802479030332,
+    "max_drawdown": -0.2332604857433811,
+    "calmar": -0.20945962328405157,
+    "volatility": 0.14471404865552895,
+    "turnover": 3.271972455106309,
+    "win_rate": 0.3333333333333333,
+    "profit_factor": 0.4509253568128066,
+    "exposure": 0.5141776937618148,
+    "trades": 7,
+    "final_equity": 90018.52531493826
+   },
+   "feasible": true,
+   "violations": [],
+   "error": null,
+   "seed": 3,
+   "wall_seconds": 0.059283,
+   "cpu_seconds": 0.04448,
+   "sandbox_cpu_seconds": 0.041835,
+   "created_at": "2026-12-10T10:14:41.960179+00:00"
+  },
+  {
+   "number": 1,
+   "attempt": 1,
+   "params": {
+    "fast": 10,
+    "slow": 100
+   },
+   "params_sha256": "fb68dbf4b49cbd47ff966bdbe66c74621e776c5ddc8ec60c154af2df90eee54b",
+   "status": "complete",
+   "value": -0.8233954245406117,
+   "intermediate": [
+    {
+     "step": 1,
+     "value": -0.30788976182630123
+    },
+    {
+     "step": 2,
+     "value": -0.7758952129770331
+    },
+    {
+     "step": 3,
+     "value": -0.26836520098409583
+    },
+    {
+     "step": 4,
+     "value": -0.8233954245406117
+    }
+   ],
+   "metrics": {
+    "total_return": -0.1825904031729465,
+    "cagr": -0.09157543298928317,
+    "sharpe": -0.8233954245406117,
+    "sortino": -1.0859698362231762,
+    "max_drawdown": -0.2846833865063232,
+    "calmar": -0.3216746650133346,
+    "volatility": 0.14052517745883525,
+    "turnover": 7.806477709783074,
+    "win_rate": 0.125,
+    "profit_factor": 0.07353403366553954,
+    "exposure": 0.5463137996219282,
+    "trades": 17,
+    "final_equity": 81740.95968270535
+   },
+   "feasible": true,
+   "violations": [],
+   "error": null,
+   "seed": 3,
+   "wall_seconds": 0.067473,
+   "cpu_seconds": 0.039476,
+   "sandbox_cpu_seconds": 0.037636,
+   "created_at": "2026-12-10T10:14:41.964842+00:00"
+  },
+  {
+   "number": 2,
+   "attempt": 1,
+   "params": {
+    "fast": 10,
+    "slow": 200
+   },
+   "params_sha256": "b82ca3bc17f556940bd7dd53f81a45ba0afc4735c2a8fbd1374b6ac432837ab6",
+   "status": "complete",
+   "value": -0.7350970803979335,
+   "intermediate": [
+    {
+     "step": 1,
+     "value": -0.30788976182630123
+    },
+    {
+     "step": 2,
+     "value": -0.6520847336727598
+    },
+    {
+     "step": 3,
+     "value": -0.22846930192157983
+    },
+    {
+     "step": 4,
+     "value": -0.7350970803979335
+    }
+   ],
+   "metrics": {
+    "total_return": -0.15289805778074472,
+    "cagr": -0.07600274313475874,
+    "sharpe": -0.7350970803979335,
+    "sortino": -0.9615903487474694,
+    "max_drawdown": -0.26198182485302757,
+    "calmar": -0.2901069308048238,
+    "volatility": 0.1352693237905783,
+    "turnover": 6.730718655059693,
+    "win_rate": 0.0,
+    "profit_factor": 0.0,
+    "exposure": 0.5122873345935728,
+    "trades": 15,
+    "final_equity": 84710.19422192553
+   },
+   "feasible": true,
+   "violations": [],
+   "error": null,
+   "seed": 3,
+   "wall_seconds": 0.058748,
+   "cpu_seconds": 0.03952,
+   "sandbox_cpu_seconds": 0.037653,
+   "created_at": "2026-12-10T10:14:41.967941+00:00"
+  }
+ ]
+}

@@ -1,0 +1,410 @@
+{
+ "id": "5da6da23-ad75-45de-8ee3-7b508ff2d8a3",
+ "experiment_id": "80c3b964-5de2-4947-91c6-b3f534854bfe",
+ "number": 1,
+ "kind": "run",
+ "rerun_of": null,
+ "status": "completed",
+ "stage": "completed",
+ "progress": {
+  "done": 24,
+  "total": 24
+ },
+ "summary": {
+  "risk": "HIGH",
+  "valid": true,
+  "configurations": 12,
+  "metrics": {
+   "cagr": -0.11861891470413388,
+   "sharpe": -1.2676973560596874,
+   "max_drawdown": -0.3902917612063077,
+   "turnover": 4.7213187855980605,
+   "total_return": -0.315314424479357
+  }
+ },
+ "reproduction": null,
+ "strategy": {
+  "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+  "name": "Trend rule",
+  "version": 1,
+  "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+ },
+ "error": null,
+ "created_at": "2026-12-10T10:14:12.885950+00:00",
+ "started_at": "2026-12-10T10:14:12.897986+00:00",
+ "finished_at": "2026-12-10T10:14:14.071653+00:00",
+ "duration_ms": 1172,
+ "job": {
+  "id": "a7cc5aa7-fe9b-4b2c-98cf-99d636c65715",
+  "state": "completed",
+  "attempts": 1,
+  "deadline_at": 1796898552.892666,
+  "heartbeat_at": 1796897652.892666,
+  "error": null,
+  "usage": {
+   "wall_seconds": 1.172,
+   "cpu_seconds": 0.898,
+   "orchestration_cpu_seconds": 0.217,
+   "sandbox_cpu_seconds": 0.681,
+   "sandbox_processes": 20,
+   "shared": false,
+   "peak_rss_mb": 336.1,
+   "sandbox_peak_rss_mb": 19.3
+  },
+  "created_at": "2026-12-10T10:14:12.886319+00:00",
+  "started_at": "2026-12-10T10:14:12.892795+00:00",
+  "finished_at": "2026-12-10T10:14:14.072276+00:00"
+ },
+ "spec": {
+  "experiment": {
+   "dataset": {
+    "kind": "synthetic",
+    "params": {
+     "model": "gbm",
+     "scenario": "custom",
+     "mu": 0.08,
+     "sigma": 0.2,
+     "years": 3,
+     "seed": 42,
+     "kappa": 2.0,
+     "theta": 0.04,
+     "xi": 0.3,
+     "rho": -0.7,
+     "jump_frequency": 1.0,
+     "window": 50,
+     "symbol": null
+    }
+   },
+   "strategy": {
+    "name": "Trend rule",
+    "parameters": [
+     {
+      "name": "fast",
+      "values": [
+       10,
+       20,
+       30,
+       50
+      ]
+     },
+     {
+      "name": "slow",
+      "values": [
+       100,
+       150,
+       200
+      ]
+     }
+    ],
+    "base": {
+     "fast": 20,
+     "slow": 150
+    }
+   },
+   "costs": {
+    "capital": 100000.0,
+    "commission_bps": 5.0,
+    "slippage_bps": 3.0
+   },
+   "validation": {
+    "split": 0.7,
+    "walk_forward": true,
+    "train_bars": 252,
+    "test_bars": 126,
+    "anchored": false,
+    "permutations": 200,
+    "seed_paths": 5
+   }
+  },
+  "prior_trials": 0,
+  "strategy": {
+   "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+   "name": "Trend rule",
+   "version": 1,
+   "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+  }
+ },
+ "provenance": {
+  "quanta_version": "0.1.0",
+  "engine": {
+   "name": "quanta-research",
+   "version": "1.0.0",
+   "sha256": "34c4d84251c0a9337c7db63b76384bd64ca2d9250babe35ac4b1773f90241cc7"
+  },
+  "environment": {
+   "lockfile_sha256": "230fb128c7e0137f744bdc093bf1e7758acc899286d0f7d95a1effa3f7d26b2d",
+   "engine_abi": 2,
+   "engine_lib_sha256": "b8405f18569d1dbc4c2d3711f50c93895b5748f34618caea6e1c0ad27fc6c20f",
+   "image": null,
+   "cpu_count": 10,
+   "python": "3.14.4",
+   "implementation": "CPython",
+   "numpy": "2.5.3",
+   "platform": "Darwin-arm64",
+   "sha256": "60613d9136564f293f15da5d693b6435f83891ee92f9b1383d24c98d1c401e8e"
+  },
+  "runtime": "guided",
+  "git_commit": "b8bfdb5",
+  "code_revision_source": "env",
+  "dataset": {
+   "kind": "synthetic",
+   "key": "synthetic:5e7224708a93e6b4",
+   "label": "Geometric Brownian motion (μ 8%, σ 20%) · seed 42 · 3y",
+   "source": "Quanta seeded generator; weekday calendar, 252 sessions a year",
+   "version": 1,
+   "version_id": "aaf63aec-e22a-4c51-bd2c-76dba5b4ce2f",
+   "version_sha256": "ebd0722565018496e135c6c563580ccfc12707f03833bc1ec66252754a3019e5",
+   "sha256": "ebd0722565018496e135c6c563580ccfc12707f03833bc1ec66252754a3019e5",
+   "bars": 756,
+   "start": "2020-01-02",
+   "end": "2022-11-24"
+  },
+  "strategy": {
+   "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+   "name": "Trend rule",
+   "version": 1,
+   "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+  },
+  "config_sha256": "0c1f15bc614a4b06c9e560eb550446fb9910bf39473537605ebb0db1f4fdad5b",
+  "seeds": {
+   "dataset": 42,
+   "random_timing": 4289599988,
+   "alternative_paths": [
+    43,
+    44,
+    45,
+    46,
+    47
+   ]
+  },
+  "configurations": 12,
+  "prior_trials": 0,
+  "result_sha256": "c3cde7fdd19e521c1e5c0f331ae1609981acb8317401f073fe0991d003c9d90f"
+ },
+ "results": {
+  "valid": true,
+  "seeds": {
+   "dataset": 42,
+   "random_timing": 4289599988,
+   "alternative_paths": [
+    43,
+    44,
+    45,
+    46,
+    47
+   ]
+  },
+  "lookahead": {
+   "status": "pass",
+   "checks": [
+    {
+     "bars": 252,
+     "time": "2020-12-18",
+     "match": true
+    },
+    {
+     "bars": 378,
+     "time": "2021-06-14",
+     "match": true
+    },
+    {
+     "bars": 567,
+     "time": "2022-03-04",
+     "match": true
+    }
+   ]
+  },
+  "dataset": {
+   "bars": 756,
+   "start": "2020-01-02",
+   "end": "2022-11-24",
+   "quality": {
+    "checks": [
+     {
+      "id": "duplicates",
+      "label": "No duplicate timestamps",
+      "status": "pass",
+      "detail": null
+     },
+     {
+      "id": "ordering",
+      "label": "Timestamps strictly increase",
+      "status": "pass",
+      "detail": null
+     }
+    ],
+    "issues": 0
+   }
+  },
+  "validation": {
+   "train_test": {
+    "status": "completed",
+    "split": 0.7,
+    "in_sample": {
+     "start": "2020-01-02",
+     "end": "2022-01-11",
+     "bars": 529
+    },
+    "out_of_sample": {
+     "start": "2022-01-12",
+     "end": "2022-11-24",
+     "bars": 227
+    },
+    "base": {
+     "index": 4,
+     "params": {
+      "fast": 20,
+      "slow": 150
+     },
+     "in_sample": {
+      "total_return": -0.27062407036540415,
+      "cagr": -0.139572858729046,
+      "sharpe": -1.2598387717874058,
+      "sortino": -1.6173201446751007,
+      "max_drawdown": -0.33363292684252777,
+      "calmar": -0.4183425780241509,
+      "volatility": 0.1354600053089651,
+      "turnover": 5.537954487386345,
+      "win_rate": 0.16666666666666666,
+      "profit_factor": 0.03302612537976504,
+      "exposure": 0.4896030245746692,
+      "trades": 12,
+      "final_equity": 72937.59296345958
+     },
+     "out_of_sample": {
+      "total_return": -0.06127204408341491,
+      "cagr": -0.06778626979162483,
+      "sharpe": -1.7364305139098053,
+      "sortino": -1.943915274086906,
+      "max_drawdown": -0.09711890651815391,
+      "calmar": -0.6979719214502679,
+      "volatility": 0.056517429784155554,
+      "turnover": 2.290605404898974,
+      "win_rate": 0.0,
+      "profit_factor": 0.0,
+      "exposure": 0.1013215859030837,
+      "trades": 2,
+      "final_equity": 93872.7955916585
+     },
+     "decay": null
+    },
+    "selected": {
+     "index": 11,
+     "params": {
+      "fast": 50,
+      "slow": 200
+     },
+     "in_sample": {
+      "total_return": -0.049583479072640047,
+      "cagr": -0.023934707981245418,
+      "sharpe": -0.34069856082792427,
+      "sortino": -0.46248879830469625,
+      "max_drawdown": -0.16128606181280492,
+      "calmar": -0.1483991097074774,
+      "volatility": 0.13221589233313966,
+      "turnover": 2.411913210078671,
+      "win_rate": 0.5,
+      "profit_factor": 0.5703970131662339,
+      "exposure": 0.46502835538752363,
+      "trades": 5,
+      "final_equity": 95041.652092736
+     },
+     "out_of_sample": {
+      "total_return": -0.07561568847603994,
+      "cagr": -0.08358574627356774,
+      "sharpe": -2.118291589011755,
+      "sortino": -2.3586424506397528,
+      "max_drawdown": -0.08916166824446492,
+      "calmar": -0.9374627900006421,
+      "volatility": 0.05445058549831888,
+      "turnover": 2.3019575835901076,
+      "win_rate": 0.0,
+      "profit_factor": 0.0,
+      "exposure": 0.07929515418502203,
+      "trades": 2,
+      "final_equity": 92438.431152396
+     },
+     "decay": null
+    }
+   },
+   "walk_forward": {
+    "status": "completed",
+    "mode": "rolling",
+    "train_bars": 252,
+    "test_bars": 126,
+    "folds": [
+     {
+      "fold": 1,
+      "train": {
+       "start": "2020-01-02",
+       "end": "2020-12-18",
+       "bars": 252
+      },
+      "test": {
+       "start": "2020-12-21",
+       "end": "2021-06-14",
+       "bars": 126
+      },
+      "chosen": 2,
+      "params": {
+       "fast": 10,
+       "slow": 200
+      },
+      "in_sample_sharpe": -0.6507225637128056,
+      "out_of_sample_sharpe": 0.6391496320641907,
+      "out_of_sample_return": 0.06167987737411873,
+      "base_out_of_sample_sharpe": 0.38839302971426426,
+      "base_out_of_sample_return": 0.04072048697778974
+     },
+     {
+      "fold": 2,
+      "train": {
+       "start": "2020-06-26",
+       "end": "2021-06-14",
+       "bars": 252
+      },
+      "test": {
+       "start": "2021-06-15",
+       "end": "2021-12-07",
+       "bars": 126
+      },
+      "chosen": 8,
+      "params": {
+       "fast": 30,
+       "slow": 200
+      },
+      "in_sample_sharpe": 1.0521918258966374,
+      "out_of_sample_sharpe": -1.4803379894473994,
+      "out_of_sample_return": -0.11459931990895234,
+      "base_out_of_sample_sharpe": -1.8165475789626857,
+      "base_out_of_sample_return": -0.11645179609209055
+     }
+    ],
+    "out_of_sample": {
+     "start": "2020-12-21",
+     "end": "2022-11-24",
+     "bars": 504
+    },
+    "untested_tail_bars": 0,
+    "aggregate": {
+     "mean_in_sample_sharpe": -0.05841690734424433,
+     "out_of_sample": {
+      "total_return": -0.08047399739789518,
+      "cagr": -0.041080815395736936,
+      "sharpe": -0.46439149270246527,
+      "sortino": -0.6192946780117836,
+      "max_drawdown": -0.17584160066404808,
+      "calmar": -0.23362398454404065,
+      "volatility": 0.13449169838709876,
+      "turnover": 2.9830426745099166,
+      "win_rate": 0.0,
+      "profit_factor": 0.0,
+      "exposure": 0.45436507936507936,
+      "trades": 6,
+      "final_equity": 91952.60026021049
+     }
+    }
+   }
+  }
+ }
+}

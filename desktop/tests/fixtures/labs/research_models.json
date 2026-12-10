@@ -1,0 +1,26 @@
+{
+ "models": [
+  {
+   "id": "21c7a314-5909-4ca9-8dde-8c005af079ff",
+   "name": "Trend rule 20/150",
+   "description": "Moving-average trend rule trained on a synthetic GBM path.",
+   "created_at": "2026-12-10T10:14:45.955646+00:00",
+   "versions": 1,
+   "latest": {
+    "version": 1,
+    "stage": "validation",
+    "created_at": "2026-12-10T10:14:45.956989+00:00"
+   },
+   "holders": {
+    "staging": null,
+    "production_ready": null
+   },
+   "synthetic": true
+  }
+ ],
+ "limits": {
+  "models": 50,
+  "versions": 50,
+  "min_oos_bars": 126
+ }
+}

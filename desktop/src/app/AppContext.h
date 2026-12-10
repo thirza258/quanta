@@ -25,6 +25,10 @@ namespace ai {
 class AiService;
 }
 
+namespace labs {
+class LabsService;
+}
+
 struct AppContext
 {
     Settings* settings = nullptr;
@@ -36,6 +40,7 @@ struct AppContext
     CourseService* courses = nullptr;
     SimulatorService* simulator = nullptr;
     ResearchService* research = nullptr;
+    labs::LabsService* labs = nullptr; // read-only lab views (M13)
     AssistantService* assistant = nullptr;
     ai::AiService* ai = nullptr;
     CertificateService* certificates = nullptr;

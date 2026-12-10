@@ -1,0 +1,173 @@
+{
+ "simulated": true,
+ "label": "Simulated market: synthetic agents trading on a simulated order book. Not market data, not a forecast and not actual performance.",
+ "market_model_version": 1,
+ "market": {
+  "trades": 2710,
+  "volume": 210751,
+  "volume_by_venue": {
+   "closing": 558,
+   "continuous": 209065,
+   "opening": 1128
+  },
+  "vwap": 9989.156302935691,
+  "high": 10009,
+  "low": 9947,
+  "continuous_trades": 2690,
+  "average_quoted_spread": 2.9133333333333336,
+  "average_quoted_spread_bps": 2.9164556423384282,
+  "session_volatility": 0.003922155677404199,
+  "auctions": [
+   {
+    "imbalance": 118,
+    "kind": "opening",
+    "orders": 54,
+    "price": 9998,
+    "reference": 10000,
+    "rule": "volume",
+    "time_ms": 60000,
+    "volume": 1128
+   },
+   {
+    "imbalance": -207,
+    "kind": "closing",
+    "orders": 50,
+    "price": 9950,
+    "reference": 9951,
+    "rule": "volume",
+    "time_ms": 1920000,
+    "volume": 558
+   }
+  ],
+  "interruptions": []
+ },
+ "participants": [
+  {
+   "agent": 0,
+   "bought": 8779,
+   "capital": 100000000,
+   "cash": -4218859,
+   "equity": 100039741,
+   "kind": "symmetric_maker",
+   "mark": 9950,
+   "name": "Symmetric maker",
+   "participant": 1,
+   "pnl": 39741,
+   "pnl_currency": 397.41,
+   "position": 428,
+   "sold": 8351,
+   "max_abs_inventory": 918,
+   "orders": 1507,
+   "submitted": 301400,
+   "fill_rate": 0.05683477106834771,
+   "outcomes": {
+    "cancelled:101": 2,
+    "cancelled:32": 1466
+   }
+  },
+  {
+   "agent": 1,
+   "bought": 12984,
+   "capital": 100000000,
+   "cash": -1708590,
+   "equity": 100032660,
+   "kind": "avellaneda_stoikov",
+   "mark": 9950,
+   "name": "Avellaneda-Stoikov maker",
+   "participant": 2,
+   "pnl": 32660,
+   "pnl_currency": 326.6,
+   "position": 175,
+   "sold": 12809,
+   "max_abs_inventory": 293,
+   "orders": 1567,
+   "submitted": 313400,
+   "fill_rate": 0.08230057434588385,
+   "outcomes": {
+    "cancelled:101": 2,
+    "cancelled:32": 1511
+   }
+  }
+ ],
+ "execution": [
+  {
+   "agent": 2,
+   "name": "TWAP seller",
+   "kind": "twap",
+   "side": "sell",
+   "quantity": 12000,
+   "filled": 12000,
+   "fill_rate": 1.0,
+   "arrival_time_ms": 120000,
+   "arrival_mid": 9994.0,
+   "average_price": 9990.355166666666,
+   "slippage_bps": 3.647021546261493,
+   "spread_cost_bps": 2.1294443332666266,
+   "participation": 0.06988323675858253,
+   "permanent_impact_bps": 22.513508104862918,
+   "temporary_impact_bps": -18.866486558601427,
+   "immediate_impact_bps": 0.7337735974918284,
+   "post_trade_mid": 9971.5,
+   "last_fill_ms": 1570000,
+   "fills": 110,
+   "square_root_reference_bps": 9.359025457979543
+  },
+  {
+   "agent": 3,
+   "name": "POV buyer",
+   "kind": "pov",
+   "side": "buy",
+   "quantity": 6000,
+   "filled": 6000,
+   "fill_rate": 1.0,
+   "arrival_time_ms": 300000,
+   "arrival_mid": 9986.5,
+   "average_price": 9996.945666666667,
+   "slippage_bps": 10.45978737962901,
+   "spread_cost_bps": 1.8205410637694222,
+   "participation": 0.04962532876780309,
+   "permanent_impact_bps": 7.510138687227757,
+   "temporary_impact_bps": 2.9496486924012526,
+   "immediate_impact_bps": 0.08286186351574627,
+   "post_trade_mid": 9994.0,
+   "last_fill_ms": 1285000,
+   "fills": 195,
+   "square_root_reference_bps": 6.617830366634869
+  }
+ ],
+ "square_root_reference": {
+  "formula": "cost_bps = Y * sigma * sqrt(Q / V) * 1e4",
+  "assumptions": {
+   "Y": 1.0,
+   "sigma": 0.003922155677404199,
+   "sigma_source": "standard deviation of log changes in the continuous-session snapshot mid, times the square root of their number",
+   "V": 210751,
+   "V_source": "the simulated session's total traded volume",
+   "note": "A reference curve with assumed parameters, not fitted to this simulation and not a forecast."
+  },
+  "curve": [
+   {
+    "participation": 0.001,
+    "cost_bps": 1.2402945278357873
+   },
+   {
+    "participation": 0.0025,
+    "cost_bps": 1.9610778387020995
+   },
+   {
+    "participation": 0.005,
+    "cost_bps": 2.773382876361826
+   }
+  ]
+ },
+ "definitions": {
+  "slippage_bps": "s * (average price - arrival mid) / arrival mid; cost is positive",
+  "spread_cost_bps": "sum q * s * (price - mid before the fill) / (filled * arrival mid)",
+  "permanent_impact_bps": "s * (mid 60 s after the last fill - arrival mid) / arrival mid",
+  "temporary_impact_bps": "slippage - permanent impact",
+  "immediate_impact_bps": "q-weighted s * (mid after - mid before) of aggressive fills",
+  "participation": "filled / market volume from arrival to the last fill",
+  "fill_rate": "filled / parent quantity (execution); filled / submitted (participants)"
+ },
+ "id": "9cd59feb-2414-4c8d-aacd-c487e5cab648"
+}

@@ -15,6 +15,10 @@ class AiService;
 class NetworkTransport;
 }
 
+namespace labs {
+class LabsService;
+}
+
 class ApiClient;
 class AppController;
 class AssistantService;
@@ -60,6 +64,7 @@ private:
     std::unique_ptr<CourseService> m_courses;
     std::unique_ptr<SimulatorService> m_simulator;
     std::unique_ptr<ResearchService> m_research;
+    std::unique_ptr<labs::LabsService> m_labs;
     std::unique_ptr<AssistantService> m_assistant;
     std::unique_ptr<ai::NetworkTransport> m_aiTransport;
     std::unique_ptr<ai::AiService> m_ai;

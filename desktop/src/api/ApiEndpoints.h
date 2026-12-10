@@ -92,6 +92,39 @@ inline QString report(const QString& id, const QString& format = QStringLiteral(
     return QStringLiteral("/research/experiments/%1/report?format=%2").arg(id, format);
 }
 
+// Read-only lab views (M13). Every lab route is owner-scoped on the server.
+inline QString researchStudyTrials(const QString& runId)
+{
+    return QStringLiteral("/research/runs/%1/trials").arg(runId);
+}
+inline QString researchModels() { return QStringLiteral("/research/models"); }
+inline QString researchModel(const QString& id) { return QStringLiteral("/research/models/%1").arg(id); }
+inline QString dataDatasets() { return QStringLiteral("/data/datasets"); }
+inline QString dataDataset(const QString& id) { return QStringLiteral("/data/datasets/%1").arg(id); }
+inline QString dataQuality(const QString& id) { return QStringLiteral("/data/datasets/%1/quality").arg(id); }
+inline QString dataSecurities(const QString& id)
+{
+    return QStringLiteral("/data/datasets/%1/securities").arg(id);
+}
+inline QString dataSeries(const QString& id, const QString& securityId,
+                          const QString& view = QStringLiteral("raw"))
+{
+    return QStringLiteral("/data/datasets/%1/securities/%2/series?view=%3").arg(id, securityId, view);
+}
+inline QString riskReports() { return QStringLiteral("/risk/reports"); }
+inline QString riskReport(const QString& id) { return QStringLiteral("/risk/reports/%1").arg(id); }
+inline QString riskPortfolios() { return QStringLiteral("/risk/portfolios"); }
+inline QString marketSimulations() { return QStringLiteral("/simulator/markets"); }
+inline QString marketSimulation(const QString& id) { return QStringLiteral("/simulator/markets/%1").arg(id); }
+inline QString marketAnalytics(const QString& id)
+{
+    return QStringLiteral("/simulator/markets/%1/analytics").arg(id);
+}
+inline QString marketTape(const QString& id, qint64 offset, int limit)
+{
+    return QStringLiteral("/simulator/markets/%1/tape?offset=%2&limit=%3").arg(id).arg(offset).arg(limit);
+}
+
 inline QString assistantStatus() { return QStringLiteral("/assistant/status"); }
 inline QString assistantChat() { return QStringLiteral("/assistant/chat"); }
 inline QString assistantBundle() { return QStringLiteral("/assistant/bundle"); }

@@ -120,6 +120,10 @@ set(QUANTA_CORE_SOURCES
     src/simulator/TradingEngineService.cpp
     src/research/ResearchService.cpp
     src/research/Backtester.cpp
+    src/labs/LabsModels.cpp
+    src/labs/LabsLabels.cpp
+    src/labs/LabsMarkdown.cpp
+    src/labs/LabsService.cpp
     src/assistant/AssistantService.cpp
     src/ai/AiJson.cpp
     src/ai/AiProvider.cpp
@@ -193,6 +197,7 @@ set(QUANTA_UI_SOURCES
     src/ui/SimulatorPage.cpp
     src/ui/StrategyLabPage.cpp
     src/ui/ResearchPage.cpp
+    src/ui/LabsPage.cpp
     src/ui/ProjectsPage.cpp
     src/ui/DatasetsPage.cpp
     src/ui/CertificatesPage.cpp
@@ -282,6 +287,23 @@ if(BUILD_TESTING)
     target_include_directories(quanta_desktop_ai_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     add_test(NAME quanta_desktop_ai_tests COMMAND quanta_desktop_ai_tests)
     set_tests_properties(quanta_desktop_ai_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 120
+    )
+
+    # The read-only lab views (M13): parsing of real backend responses, the
+    # labels each view shows and its "Open on the web" link. Fixtures under
+    # tests/fixtures/labs are trimmed copies of real API responses.
+    add_executable(quanta_desktop_labs_tests
+        tests/unit/test_labs.cpp
+    )
+    target_link_libraries(quanta_desktop_labs_tests PRIVATE quanta_desktop_core Qt6::Test)
+    target_include_directories(quanta_desktop_labs_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(quanta_desktop_labs_tests PRIVATE
+        QUANTA_LABS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/labs"
+    )
+    add_test(NAME quanta_desktop_labs_tests COMMAND quanta_desktop_labs_tests)
+    set_tests_properties(quanta_desktop_labs_tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 120
     )

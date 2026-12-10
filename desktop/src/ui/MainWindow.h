@@ -33,6 +33,7 @@ class StrategyLabPage;
 class CertificatesPage;
 class NewsroomPage;
 class AiControlCenterPage;
+class LabsPage;
 
 class MainWindow : public QMainWindow
 {
@@ -50,6 +51,7 @@ public:
         Certificates,
         Newsroom,
         AiControlCenter,
+        Labs, // read-only lab views (M13); kept last, the stack's indices follow this order
     };
 
     explicit MainWindow(const AppContext& context, QWidget* parent = nullptr);
@@ -139,6 +141,7 @@ private:
     CertificatesPage* m_certificates = nullptr;
     NewsroomPage* m_newsroom = nullptr;
     AiControlCenterPage* m_aiCentre = nullptr;
+    LabsPage* m_labs = nullptr;
     QWidget* m_toast = nullptr;
     QLabel* m_toastTitle = nullptr;
     QLabel* m_toastBody = nullptr;

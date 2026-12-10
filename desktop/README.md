@@ -17,6 +17,8 @@ browser wrapper.
   with drawdown, benchmark, metrics, trade list, and Markdown/JSON/CSV export.
 - **Research registry** — create hypotheses, queue parameter sweeps, follow run
   progress, export reports, and keep local experiments alongside server ones.
+- **Labs (read-only)** — the web labs' research objects, viewed on the desktop;
+  see [Labs (read-only)](#labs-read-only).
 - **Datasets** — streamed CSV import, Parquet import (metadata and preview through
   optional pyarrow), validation, SHA-256 fingerprints, previews, and export.
 - **Workspace and synchronization** — a local workspace with version-aware sync,
@@ -60,7 +62,35 @@ On a minimal Linux host, install `libgl1-mesa-dev`, `libxkbcommon-dev`,
 Tests cover API request/error handling, JSON utilities, log redaction, ZIP
 traversal rejection and round-trips, workspace persistence/migration, version-aware
 merge, SQLite offline queues, CSV parsing, deep links, file-schema validation,
-path safety, version comparison, an engine-backed backtest, and the theme.
+path safety, version comparison, an engine-backed backtest, the theme, and the
+read-only lab views (`quanta_desktop_labs_tests`).
+
+## Labs (read-only)
+
+The **Labs** page shows the research objects of the web labs, read-only, in five
+tabs. Each has a filterable, sortable list and a detail view:
+
+- **Research**: experiments with status, metrics, lineage and quality; runs with
+  provenance and in-sample/out-of-sample results; studies with their trial table.
+- **Model registry**: models, versions with their evaluation and lineage, and the
+  stage history.
+- **Data lab**: datasets, versions, lineage steps, quality results, and a security's
+  daily bars on the price chart.
+- **Risk**: report summary, VaR and ES by method, the scenario result, methodology.
+- **Market simulations**: summary, analytics, and a paged trade tape.
+
+The views show the web's labels: synthetic or user-supplied data, simulated or
+hypothetical results, and in-sample or out-of-sample figures. When the server
+omits a label, the cautious one is shown. Every detail view has an **Open on the
+web** action for the matching web page.
+
+The desktop does not create, edit, run or delete lab objects; those workflows stay
+on the web. `LabsService` (`src/labs/`) only sends GET requests to the owner-scoped
+lab APIs, and its parsers ignore unknown fields. A 401 offers sign-in; a 404,
+a network failure and an empty list each have their own state.
+
+The tests parse fixtures in `tests/fixtures/labs/`. These are trimmed copies of
+real responses from the backend at commit `b8bfdb5`.
 
 ## Design tokens
 
@@ -114,6 +144,7 @@ src/
   courses/      catalog, lessons, progress, exercises and exams
   simulator/    server simulator client + the single C++ engine boundary
   research/     server registry, local backtest engine, run queue
+  labs/         read-only lab views: GET-only service, tolerant parsers, labels, web links
   assistant/    AI provider abstraction and assistant service
   execution/    isolated QProcess execution, limits, monitoring, cancellation
   projects/     .qproject format, compiler detection, builds, diagnostics
@@ -150,7 +181,9 @@ work is asynchronous. User code is never evaluated in the main process.
 
 The client consumes the existing routes under `/api/v1`: `/auth`, `/courses`,
 `/workspace`, `/exercises`, `/exams`, `/certificates`, `/simulator`, `/data`,
-`/sandbox`, `/research`, `/assistant`, and `/analytics`. Workspace state keeps the
+`/sandbox`, `/research`, `/risk`, `/assistant`, and `/analytics`. The lab views
+only read `/research`, `/research/models`, `/data/datasets`, `/risk` and
+`/simulator/markets`. Workspace state keeps the
 web schema (`completed`, `lastLesson`, `drafts`, `notes`, `experiments`,
 `submissions`, `examDrafts`, `examAttempts`, `runs`) so progress can move between
 platforms. API compatibility is checked against major version 1.
@@ -164,3 +197,5 @@ platforms. API compatibility is checked against major version 1.
 - The assistant is a cloud request; offline AI is unavailable. The
   `AIProvider` boundary is ready for a future local model provider.
 - macOS archives are unsigned.
+- Lab objects are read-only on the desktop: creating, editing, running and deleting
+  them happens on the web.

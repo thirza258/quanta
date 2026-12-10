@@ -1,0 +1,18 @@
+{
+ "experiments": [
+  {
+   "id": "80c3b964-5de2-4947-91c6-b3f534854bfe",
+   "number": 1,
+   "title": "Trend rule on synthetic GBM",
+   "strategy": "Trend rule",
+   "dataset": "Geometric Brownian motion · seed 42 · 3y",
+   "status": "RUNNING",
+   "risk": null,
+   "metrics": null,
+   "run_count": 1,
+   "active": true,
+   "created_at": "2026-12-10T10:14:12.870374+00:00",
+   "updated_at": "2026-12-10T10:14:12.886428+00:00"
+  }
+ ]
+}

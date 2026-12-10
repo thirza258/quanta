@@ -1,0 +1,74 @@
+{
+ "simulated": true,
+ "label": "Simulated market: synthetic agents trading on a simulated order book. Not market data, not a forecast and not actual performance.",
+ "total": 2710,
+ "offset": 0,
+ "limit": 50,
+ "rows": [
+  {
+   "time_ms": 60000,
+   "price": 9998,
+   "quantity": 160,
+   "buyer": 6,
+   "seller": 6,
+   "aggressor": 0,
+   "venue": "opening",
+   "buy_order": 17,
+   "sell_order": 43,
+   "mid_before": null,
+   "mid_after": null
+  },
+  {
+   "time_ms": 60000,
+   "price": 9998,
+   "quantity": 124,
+   "buyer": 6,
+   "seller": 6,
+   "aggressor": 0,
+   "venue": "opening",
+   "buy_order": 17,
+   "sell_order": 56,
+   "mid_before": null,
+   "mid_after": null
+  },
+  {
+   "time_ms": 60000,
+   "price": 9998,
+   "quantity": 220,
+   "buyer": 6,
+   "seller": 6,
+   "aggressor": 0,
+   "venue": "opening",
+   "buy_order": 54,
+   "sell_order": 5,
+   "mid_before": null,
+   "mid_after": null
+  },
+  {
+   "time_ms": 60000,
+   "price": 9998,
+   "quantity": 50,
+   "buyer": 6,
+   "seller": 6,
+   "aggressor": 0,
+   "venue": "opening",
+   "buy_order": 66,
+   "sell_order": 5,
+   "mid_before": null,
+   "mid_after": null
+  },
+  {
+   "time_ms": 60000,
+   "price": 9998,
+   "quantity": 220,
+   "buyer": 6,
+   "seller": 6,
+   "aggressor": 0,
+   "venue": "opening",
+   "buy_order": 66,
+   "sell_order": 27,
+   "mid_before": null,
+   "mid_after": null
+  }
+ ]
+}

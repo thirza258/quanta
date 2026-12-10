@@ -10,6 +10,7 @@
 #include "certificates/CertificateService.h"
 #include "courses/CourseService.h"
 #include "datasets/DatasetManager.h"
+#include "labs/LabsService.h"
 #include "execution/ExecutionManager.h"
 #include "notifications/NotificationCenter.h"
 #include "projects/ProjectManager.h"
@@ -100,6 +101,7 @@ bool Application::start(const QStringList& arguments, QString* error)
     m_courses = std::make_unique<CourseService>(*m_api, *m_offline, *m_workspace);
     m_simulator = std::make_unique<SimulatorService>(*m_api, *m_settings);
     m_research = std::make_unique<ResearchService>(*m_api, *m_offline);
+    m_labs = std::make_unique<labs::LabsService>(*m_api);
     m_assistant = std::make_unique<AssistantService>(*m_api);
     m_aiTransport = std::make_unique<ai::NetworkTransport>();
     m_ai = std::make_unique<ai::AiService>(*m_settings);
@@ -127,6 +129,7 @@ bool Application::start(const QStringList& arguments, QString* error)
     m_context.courses = m_courses.get();
     m_context.simulator = m_simulator.get();
     m_context.research = m_research.get();
+    m_context.labs = m_labs.get();
     m_context.assistant = m_assistant.get();
     m_context.ai = m_ai.get();
     m_context.certificates = m_certificates.get();

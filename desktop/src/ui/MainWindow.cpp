@@ -26,6 +26,7 @@
 #include "ui/DatasetsPage.h"
 #include "ui/Dialogs.h"
 #include "ui/IconFactory.h"
+#include "ui/LabsPage.h"
 #include "ui/LessonPage.h"
 #include "ui/ProjectsPage.h"
 #include "ui/ResearchPage.h"
@@ -73,6 +74,25 @@ struct NavEntry
     QString label;
     AppIcon icon;
 };
+
+/// The sidebar, top to bottom. Building it and refreshing its icons read the same list.
+const QVector<NavEntry>& navEntries()
+{
+    static const QVector<NavEntry> entries = {
+        {MainWindow::Page::Dashboard, QStringLiteral("Dashboard"), AppIcon::Dashboard},
+        {MainWindow::Page::Curriculum, QStringLiteral("Curriculum"), AppIcon::Curriculum},
+        {MainWindow::Page::Simulator, QStringLiteral("Simulator"), AppIcon::Simulator},
+        {MainWindow::Page::StrategyLab, QStringLiteral("Strategy Lab"), AppIcon::StrategyLab},
+        {MainWindow::Page::Research, QStringLiteral("Research"), AppIcon::Research},
+        {MainWindow::Page::Labs, QStringLiteral("Labs"), AppIcon::Research},
+        {MainWindow::Page::Datasets, QStringLiteral("Datasets"), AppIcon::Datasets},
+        {MainWindow::Page::Projects, QStringLiteral("Projects"), AppIcon::Projects},
+        {MainWindow::Page::Certificates, QStringLiteral("Certificates"), AppIcon::Certificates},
+        {MainWindow::Page::Newsroom, QStringLiteral("Newsroom"), AppIcon::Newsroom},
+        {MainWindow::Page::AiControlCenter, QStringLiteral("AI control centre"), AppIcon::Ai},
+    };
+    return entries;
+}
 
 QColor mutedColor(const AppContext& context)
 {
@@ -258,6 +278,7 @@ void MainWindow::buildUi()
     m_certificates = new CertificatesPage(m_context);
     m_newsroom = new NewsroomPage(m_context);
     m_aiCentre = new AiControlCenterPage(m_context);
+    m_labs = new LabsPage(m_context);
     m_pages->addWidget(m_dashboard);
     m_pages->addWidget(m_curriculum);
     m_pages->addWidget(m_lesson);
@@ -269,6 +290,7 @@ void MainWindow::buildUi()
     m_pages->addWidget(m_certificates);
     m_pages->addWidget(m_newsroom);
     m_pages->addWidget(m_aiCentre);
+    m_pages->addWidget(m_labs); // Page::Labs is last, and so is its widget
     rightLayout->addWidget(m_pages, 1);
     root->addWidget(right, 1);
 
@@ -306,6 +328,7 @@ void MainWindow::buildUi()
         m_projects->applyAssistantFile(path, content);
     });
 
+    connect(m_labs, &LabsPage::loginRequested, this, &MainWindow::loginRequested);
     connect(m_dashboard, &DashboardPage::openLesson, this, &MainWindow::openLesson);
     connect(m_dashboard, &DashboardPage::openCourse, this, &MainWindow::openCourse);
     connect(m_dashboard, &DashboardPage::openSimulator, this, [this]() { navigate(Page::Simulator); });
@@ -441,19 +464,7 @@ void MainWindow::buildSidebar()
     m_nav->setObjectName(QStringLiteral("NavList"));
     m_nav->setIconSize(QSize(20, 20));
     m_nav->setSpacing(1);
-    const QVector<NavEntry> entries = {
-        {Page::Dashboard, QStringLiteral("Dashboard"), AppIcon::Dashboard},
-        {Page::Curriculum, QStringLiteral("Curriculum"), AppIcon::Curriculum},
-        {Page::Simulator, QStringLiteral("Simulator"), AppIcon::Simulator},
-        {Page::StrategyLab, QStringLiteral("Strategy Lab"), AppIcon::StrategyLab},
-        {Page::Research, QStringLiteral("Research"), AppIcon::Research},
-        {Page::Datasets, QStringLiteral("Datasets"), AppIcon::Datasets},
-        {Page::Projects, QStringLiteral("Projects"), AppIcon::Projects},
-        {Page::Certificates, QStringLiteral("Certificates"), AppIcon::Certificates},
-        {Page::Newsroom, QStringLiteral("Newsroom"), AppIcon::Newsroom},
-        {Page::AiControlCenter, QStringLiteral("AI control centre"), AppIcon::Ai},
-    };
-    for (const NavEntry& entry : entries) {
+    for (const NavEntry& entry : navEntries()) {
         auto* item = new QListWidgetItem(entry.label);
         item->setData(Qt::UserRole, static_cast<int>(entry.page));
         item->setToolTip(entry.label);
@@ -600,32 +611,13 @@ void MainWindow::refreshSidebarIcons()
     if (!m_nav)
         return;
     const QColor muted = mutedColor(m_context);
-    const QMap<int, AppIcon> icons = {
-        {static_cast<int>(Page::Dashboard), AppIcon::Dashboard},
-        {static_cast<int>(Page::Curriculum), AppIcon::Curriculum},
-        {static_cast<int>(Page::Simulator), AppIcon::Simulator},
-        {static_cast<int>(Page::StrategyLab), AppIcon::StrategyLab},
-        {static_cast<int>(Page::Research), AppIcon::Research},
-        {static_cast<int>(Page::Datasets), AppIcon::Datasets},
-        {static_cast<int>(Page::Projects), AppIcon::Projects},
-        {static_cast<int>(Page::Certificates), AppIcon::Certificates},
-    };
-    const QVector<NavEntry> labels = {
-        {Page::Dashboard, QStringLiteral("Dashboard"), AppIcon::Dashboard},
-        {Page::Curriculum, QStringLiteral("Curriculum"), AppIcon::Curriculum},
-        {Page::Simulator, QStringLiteral("Simulator"), AppIcon::Simulator},
-        {Page::StrategyLab, QStringLiteral("Strategy Lab"), AppIcon::StrategyLab},
-        {Page::Research, QStringLiteral("Research"), AppIcon::Research},
-        {Page::Datasets, QStringLiteral("Datasets"), AppIcon::Datasets},
-        {Page::Projects, QStringLiteral("Projects"), AppIcon::Projects},
-        {Page::Certificates, QStringLiteral("Certificates"), AppIcon::Certificates},
-    };
-    for (int row = 0; row < m_nav->count() && row < labels.size(); ++row) {
+    // Rows follow navEntries(), so every row, the last ones included, is refreshed.
+    const QVector<NavEntry>& entries = navEntries();
+    for (int row = 0; row < m_nav->count() && row < entries.size(); ++row) {
         QListWidgetItem* item = m_nav->item(row);
-        const AppIcon icon = icons.value(item->data(Qt::UserRole).toInt(), AppIcon::Dashboard);
-        item->setIcon(IconFactory::icon(icon, muted, 20));
-        item->setText(m_sidebarCollapsed ? QString() : labels.at(row).label);
-        item->setToolTip(labels.at(row).label);
+        item->setIcon(IconFactory::icon(entries.at(row).icon, muted, 20));
+        item->setText(m_sidebarCollapsed ? QString() : entries.at(row).label);
+        item->setToolTip(entries.at(row).label);
     }
     for (QPushButton* button : m_sidebar->findChildren<QPushButton*>()) {
         if (button->property("kind").toString() == QLatin1String("sidebarAction")) {
@@ -708,6 +700,7 @@ int MainWindow::pageIndex(Page page) const
     case Page::Certificates: return 8;
     case Page::Newsroom: return 9;
     case Page::AiControlCenter: return 10;
+    case Page::Labs: return 11;
     }
     return 0;
 }
@@ -726,6 +719,7 @@ QString MainWindow::pageLabel(Page page) const
     case Page::Certificates: return QStringLiteral("Certificates");
     case Page::Newsroom: return QStringLiteral("Newsroom");
     case Page::AiControlCenter: return QStringLiteral("AI control centre");
+    case Page::Labs: return QStringLiteral("Labs");
     }
     return {};
 }
@@ -830,6 +824,9 @@ void MainWindow::applyNavigation(Page page, const QString& id, bool push)
     case Page::AiControlCenter:
         m_aiCentre->refresh();
         break;
+    case Page::Labs:
+        m_labs->refresh();
+        break;
     }
     m_pages->setCurrentIndex(pageIndex(page));
     int navRow = -1;
@@ -902,6 +899,7 @@ void MainWindow::refreshCurrentPage()
     case Page::Certificates: m_certificates->refresh(); break;
     case Page::Newsroom: m_newsroom->refresh(); break;
     case Page::AiControlCenter: m_aiCentre->refresh(); break;
+    case Page::Labs: m_labs->refresh(); break;
     case Page::Lesson:
         if (!m_currentLessonId.isEmpty())
             m_lesson->loadLesson(m_currentLessonId);
@@ -922,6 +920,7 @@ void MainWindow::refreshAll()
     m_certificates->refresh();
     m_newsroom->refresh();
     m_aiCentre->refresh();
+    m_labs->refresh();
     updateAccount();
     updateSyncStatus();
     updateOnlineStatus();
@@ -937,6 +936,7 @@ void MainWindow::openCommandPalette()
         {QStringLiteral("research"), QStringLiteral("Open Research Registry"), QStringLiteral("Ctrl+4"), QStringLiteral("Research")},
         {QStringLiteral("projects"), QStringLiteral("Open Projects"), QStringLiteral("Ctrl+5"), QStringLiteral("Workspace")},
         {QStringLiteral("datasets"), QStringLiteral("Open Datasets"), QString(), QStringLiteral("Workspace")},
+        {QStringLiteral("labs"), QStringLiteral("Open Labs (read-only)"), QString(), QStringLiteral("Research")},
         {QStringLiteral("certificates"), QStringLiteral("Open Certificates"), QString(), QStringLiteral("Account")},
         {QStringLiteral("assistant"), QStringLiteral("Toggle AI Assistant"), QStringLiteral("Ctrl+Shift+A"), QStringLiteral("AI")},
         {QStringLiteral("search"), QStringLiteral("Search everything"), QStringLiteral("Ctrl+Shift+F"), QStringLiteral("Navigation")},
@@ -1006,6 +1006,7 @@ void MainWindow::executeCommand(const QString& id)
     else if (id == QLatin1String("research")) navigate(Page::Research);
     else if (id == QLatin1String("projects")) navigate(Page::Projects);
     else if (id == QLatin1String("datasets")) navigate(Page::Datasets);
+    else if (id == QLatin1String("labs")) navigate(Page::Labs);
     else if (id == QLatin1String("certificates")) navigate(Page::Certificates);
     else if (id == QLatin1String("assistant")) toggleAssistant();
     else if (id == QLatin1String("search")) openSearch();

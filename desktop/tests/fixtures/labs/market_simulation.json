@@ -1,0 +1,318 @@
+{
+ "id": "9cd59feb-2414-4c8d-aacd-c487e5cab648",
+ "created_at": "2026-12-10T10:14:37.952660+00:00",
+ "simulated": true,
+ "label": "Simulated market: synthetic agents trading on a simulated order book. Not market data, not a forecast and not actual performance.",
+ "seed": 0,
+ "market_model_version": 1,
+ "book_rules_version": 2,
+ "engine_abi": 2,
+ "config_sha256": "4ba5b9edc02fee068671b8ab7a70c6fe463d2ed1c688aabcb660c65f1f18c296",
+ "result_sha256": "4ef2a15af671b80b8aeb99bb6dacff942296b8644e52ba21ab5087c16d20a365",
+ "stored_sha256": "3db1e0e75239d96e3cd31db1361adfed19c0034c40e0311fdd685340ed517f53",
+ "size": 476233,
+ "stopped": null,
+ "headline": {
+  "events": 11069,
+  "trades": 2710,
+  "volume": 210751,
+  "vwap": 9989.156302935691,
+  "auctions": 2,
+  "agents": 7
+ },
+ "config": {
+  "seed": 0,
+  "market": {
+   "tick_size": 1,
+   "lot_size": 1,
+   "matching": "price_time",
+   "reference_price": 10000,
+   "price_scale": 100,
+   "static_band_bps": 1000,
+   "volatility_band_bps": 300,
+   "volatility_auction_s": 30,
+   "circuit_breaker_bps": null,
+   "halt_s": 120,
+   "reopen_auction_s": 30
+  },
+  "session": {
+   "pre_open_s": 60,
+   "continuous_s": 1800,
+   "closing_auction_s": 60,
+   "auctions": [],
+   "halts": []
+  },
+  "output": {
+   "snapshot_interval_ms": 1000,
+   "snapshot_depth": 5
+  },
+  "agents": [
+   {
+    "name": "Symmetric maker",
+    "capital": 1000000.0,
+    "max_inventory": 5000,
+    "interval_ms": 500,
+    "arrival": "fixed",
+    "information": "l1",
+    "data_delay_ms": 0,
+    "reaction_delay_ms": 0,
+    "execution": "passive",
+    "max_open_orders": 20,
+    "seed": null,
+    "kind": "symmetric_maker",
+    "half_spread_ticks": 3,
+    "size": 200
+   },
+   {
+    "name": "Avellaneda-Stoikov maker",
+    "capital": 1000000.0,
+    "max_inventory": 5000,
+    "interval_ms": 500,
+    "arrival": "fixed",
+    "information": "l1",
+    "data_delay_ms": 0,
+    "reaction_delay_ms": 0,
+    "execution": "passive",
+    "max_open_orders": 20,
+    "seed": null,
+    "kind": "avellaneda_stoikov",
+    "gamma": 2e-06,
+    "sigma": 2.0,
+    "k": 0.4,
+    "size": 200
+   }
+  ],
+  "max_events": 100000
+ },
+ "events": 11069,
+ "book_events": 10868,
+ "phases": [
+  {
+   "cause": "session",
+   "phase": "pre_open",
+   "time_ms": 0
+  },
+  {
+   "cause": "opening",
+   "phase": "continuous",
+   "time_ms": 60000
+  },
+  {
+   "cause": "session",
+   "phase": "closing_auction",
+   "time_ms": 1860000
+  },
+  {
+   "cause": "session",
+   "phase": "closed",
+   "time_ms": 1920000
+  }
+ ],
+ "auctions": [
+  {
+   "imbalance": 118,
+   "kind": "opening",
+   "orders": 54,
+   "price": 9998,
+   "reference": 10000,
+   "rule": "volume",
+   "time_ms": 60000,
+   "volume": 1128
+  },
+  {
+   "imbalance": -207,
+   "kind": "closing",
+   "orders": 50,
+   "price": 9950,
+   "reference": 9951,
+   "rule": "volume",
+   "time_ms": 1920000,
+   "volume": 558
+  }
+ ],
+ "arrivals": {
+  "2": {
+   "mid": 9994.0,
+   "time_ms": 120000
+  },
+  "3": {
+   "mid": 9986.5,
+   "time_ms": 300000
+  }
+ },
+ "accounts": [
+  {
+   "agent": 0,
+   "bought": 8779,
+   "capital": 100000000,
+   "cash": -4218859,
+   "equity": 100039741,
+   "kind": "symmetric_maker",
+   "mark": 9950,
+   "name": "Symmetric maker",
+   "participant": 1,
+   "pnl": 39741,
+   "pnl_currency": 397.41,
+   "position": 428,
+   "sold": 8351
+  },
+  {
+   "agent": 1,
+   "bought": 12984,
+   "capital": 100000000,
+   "cash": -1708590,
+   "equity": 100032660,
+   "kind": "avellaneda_stoikov",
+   "mark": 9950,
+   "name": "Avellaneda-Stoikov maker",
+   "participant": 2,
+   "pnl": 32660,
+   "pnl_currency": 326.6,
+   "position": 175,
+   "sold": 12809
+  },
+  {
+   "agent": 2,
+   "bought": 0,
+   "capital": 100000000,
+   "cash": 119884262,
+   "equity": 100484262,
+   "kind": "twap",
+   "mark": 9950,
+   "name": "TWAP seller",
+   "participant": 3,
+   "pnl": 484262,
+   "pnl_currency": 4842.62,
+   "position": -12000,
+   "sold": 12000
+  },
+  {
+   "agent": 3,
+   "bought": 6000,
+   "capital": 100000000,
+   "cash": -59981674,
+   "equity": 99718326,
+   "kind": "pov",
+   "mark": 9950,
+   "name": "POV buyer",
+   "participant": 4,
+   "pnl": -281674,
+   "pnl_currency": -2816.74,
+   "position": 6000,
+   "sold": 0
+  },
+  {
+   "agent": 4,
+   "bought": 3600,
+   "capital": 100000000,
+   "cash": 19927673,
+   "equity": 100027673,
+   "kind": "momentum",
+   "mark": 9950,
+   "name": "Momentum",
+   "participant": 5,
+   "pnl": 27673,
+   "pnl_currency": 276.73,
+   "position": -2000,
+   "sold": 5600
+  },
+  {
+   "agent": 5,
+   "bought": 0,
+   "capital": 100000000,
+   "cash": 999442,
+   "equity": 100004442,
+   "kind": "mean_reversion",
+   "mark": 9950,
+   "name": "Mean reversion",
+   "participant": 6,
+   "pnl": 4442,
+   "pnl_currency": 44.42,
+   "position": -100,
+   "sold": 100
+  },
+  {
+   "agent": 6,
+   "bought": 179388,
+   "capital": 100000000,
+   "cash": -74902254,
+   "equity": 99692896,
+   "kind": "retail",
+   "mark": 9950,
+   "name": "Retail flow",
+   "participant": 7,
+   "pnl": -307104,
+   "pnl_currency": -3071.04,
+   "position": 7497,
+   "sold": 171891
+  }
+ ],
+ "orders": [
+  {
+   "agent": 0,
+   "filled": 17130,
+   "open": 0,
+   "orders": 1507,
+   "outcomes": {
+    "cancelled:101": 2,
+    "cancelled:32": 1466
+   },
+   "submitted": 301400
+  },
+  {
+   "agent": 1,
+   "filled": 25793,
+   "open": 0,
+   "orders": 1567,
+   "outcomes": {
+    "cancelled:101": 2,
+    "cancelled:32": 1511
+   },
+   "submitted": 313400
+  },
+  {
+   "agent": 2,
+   "filled": 12000,
+   "open": 0,
+   "orders": 30,
+   "outcomes": {},
+   "submitted": 12000
+  },
+  {
+   "agent": 3,
+   "filled": 6000,
+   "open": 0,
+   "orders": 174,
+   "outcomes": {},
+   "submitted": 6000
+  },
+  {
+   "agent": 4,
+   "filled": 9200,
+   "open": 0,
+   "orders": 92,
+   "outcomes": {},
+   "submitted": 9200
+  },
+  {
+   "agent": 5,
+   "filled": 100,
+   "open": 0,
+   "orders": 1,
+   "outcomes": {},
+   "submitted": 100
+  },
+  {
+   "agent": 6,
+   "filled": 351279,
+   "open": 0,
+   "orders": 3473,
+   "outcomes": {
+    "cancelled:101": 35,
+    "cancelled:32": 1115,
+    "refused:114": 188
+   },
+   "submitted": 516872
+  }
+ ]
+}

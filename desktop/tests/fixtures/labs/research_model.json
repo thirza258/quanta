@@ -1,0 +1,341 @@
+{
+ "id": "21c7a314-5909-4ca9-8dde-8c005af079ff",
+ "name": "Trend rule 20/150",
+ "description": "Moving-average trend rule trained on a synthetic GBM path.",
+ "created_at": "2026-12-10T10:14:45.955646+00:00",
+ "versions": [
+  {
+   "id": "c17e8233-d73f-47e9-a8fe-57bb1b107301",
+   "version": 1,
+   "stage": "validation",
+   "allowed": [
+    "development",
+    "approved",
+    "archived"
+   ],
+   "note": "First registration",
+   "selection": "selected",
+   "parameters": {
+    "fast": 50,
+    "slow": 200
+   },
+   "synthetic": true,
+   "created_at": "2026-12-10T10:14:45.956989+00:00",
+   "experiment": {
+    "id": "80c3b964-5de2-4947-91c6-b3f534854bfe",
+    "number": 1,
+    "title": "Trend rule on synthetic GBM"
+   },
+   "run": {
+    "id": "5da6da23-ad75-45de-8ee3-7b508ff2d8a3",
+    "number": 1,
+    "kind": "run"
+   },
+   "trial": null,
+   "dataset": {
+    "id": "aaf63aec-e22a-4c51-bd2c-76dba5b4ce2f",
+    "key": "synthetic:5e7224708a93e6b4",
+    "version": 1,
+    "sha256": "ebd0722565018496e135c6c563580ccfc12707f03833bc1ec66252754a3019e5",
+    "label": "Geometric Brownian motion (μ 8%, σ 20%) · seed 42 · 3y",
+    "source": "Quanta seeded generator; weekday calendar, 252 sessions a year",
+    "synthetic": true
+   },
+   "strategy": {
+    "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+    "name": "Trend rule",
+    "version": 1,
+    "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+   },
+   "schema": {
+    "kind": "signal_rule",
+    "strategy": {
+     "id": "9d15f940-5de8-4748-9267-241edb3f132f",
+     "name": "Trend rule",
+     "version": 1,
+     "sha256": "17c7bb6c4d0c08987db02ced5b4cc583d5a15bd8552668c9ff5fb7503ea32cca"
+    },
+    "parameters": [
+     {
+      "name": "fast",
+      "values": [
+       10,
+       20,
+       30,
+       50
+      ]
+     },
+     {
+      "name": "slow",
+      "values": [
+       100,
+       150,
+       200
+      ]
+     }
+    ],
+    "base": {
+     "fast": 20,
+     "slow": 150
+    },
+    "search_space": null,
+    "dataset": {
+     "kind": "synthetic",
+     "params": {
+      "model": "gbm",
+      "scenario": "custom",
+      "mu": 0.08,
+      "sigma": 0.2,
+      "years": 3,
+      "seed": 42,
+      "kappa": 2.0,
+      "theta": 0.04,
+      "xi": 0.3,
+      "rho": -0.7,
+      "jump_frequency": 1.0,
+      "window": 50,
+      "symbol": null
+     }
+    },
+    "costs": {
+     "capital": 100000.0,
+     "commission_bps": 5.0,
+     "slippage_bps": 3.0
+    }
+   },
+   "signature": {
+    "input": {
+     "type": "bars",
+     "frequency": "daily",
+     "columns": [
+      "open",
+      "high",
+      "low",
+      "close",
+      "volume"
+     ],
+     "derived": [
+      "sma_50",
+      "sma_200",
+      "returns"
+     ]
+    },
+    "parameters": {
+     "fast": "integer",
+     "slow": "integer"
+    },
+    "output": {
+     "type": "signal",
+     "values": "One boolean per bar: true holds the asset (long), false holds cash.",
+     "execution": "A change of signal trades at the next bar's open, with the run's costs."
+    }
+   },
+   "code_revision": {
+    "commit": "b8bfdb5",
+    "source": "env"
+   },
+   "environment": {
+    "lockfile_sha256": "230fb128c7e0137f744bdc093bf1e7758acc899286d0f7d95a1effa3f7d26b2d",
+    "engine_abi": 2,
+    "engine_lib_sha256": "b8405f18569d1dbc4c2d3711f50c93895b5748f34618caea6e1c0ad27fc6c20f",
+    "image": null,
+    "cpu_count": 10,
+    "python": "3.14.4",
+    "implementation": "CPython",
+    "numpy": "2.5.3",
+    "platform": "Darwin-arm64",
+    "sha256": "60613d9136564f293f15da5d693b6435f83891ee92f9b1383d24c98d1c401e8e",
+    "engine": {
+     "name": "quanta-research",
+     "version": "1.0.0",
+     "sha256": "34c4d84251c0a9337c7db63b76384bd64ca2d9250babe35ac4b1773f90241cc7"
+    },
+    "runtime": "guided",
+    "quanta_version": "0.1.0"
+   },
+   "evaluation": {
+    "schema": 1,
+    "selection": "selected",
+    "parameters": {
+     "fast": 50,
+     "slow": 200
+    },
+    "out_of_sample": {
+     "source": "walk_forward",
+     "label": "Walk-forward: the stitched test windows",
+     "bars": 504,
+     "span": {
+      "start": "2020-12-21",
+      "end": "2022-11-24",
+      "bars": 504
+     },
+     "metrics": {
+      "total_return": -0.08047399739789518,
+      "cagr": -0.041080815395736936,
+      "sharpe": -0.46439149270246527,
+      "sortino": -0.6192946780117836,
+      "max_drawdown": -0.17584160066404808,
+      "calmar": -0.23362398454404065,
+      "volatility": 0.13449169838709876,
+      "turnover": 2.9830426745099166,
+      "win_rate": 0.0,
+      "profit_factor": 0.0,
+      "exposure": 0.45436507936507936,
+      "trades": 6,
+      "final_equity": 91952.60026021049
+     }
+    },
+    "sources": [
+     {
+      "source": "walk_forward",
+      "label": "Walk-forward: the stitched test windows",
+      "bars": 504,
+      "span": {
+       "start": "2020-12-21",
+       "end": "2022-11-24",
+       "bars": 504
+      },
+      "metrics": {
+       "total_return": -0.08047399739789518,
+       "cagr": -0.041080815395736936,
+       "sharpe": -0.46439149270246527,
+       "sortino": -0.6192946780117836,
+       "max_drawdown": -0.17584160066404808,
+       "calmar": -0.23362398454404065,
+       "volatility": 0.13449169838709876,
+       "turnover": 2.9830426745099166,
+       "win_rate": 0.0,
+       "profit_factor": 0.0,
+       "exposure": 0.45436507936507936,
+       "trades": 6,
+       "final_equity": 91952.60026021049
+      }
+     },
+     {
+      "source": "train_test",
+      "label": "Train/test split: the held-out test window",
+      "bars": 227,
+      "span": {
+       "start": "2022-01-12",
+       "end": "2022-11-24",
+       "bars": 227
+      },
+      "metrics": {
+       "total_return": -0.07561568847603994,
+       "cagr": -0.08358574627356774,
+       "sharpe": -2.118291589011755,
+       "sortino": -2.3586424506397528,
+       "max_drawdown": -0.08916166824446492,
+       "calmar": -0.9374627900006421,
+       "volatility": 0.05445058549831888,
+       "turnover": 2.3019575835901076,
+       "win_rate": 0.0,
+       "profit_factor": 0.0,
+       "exposure": 0.07929515418502203,
+       "trades": 2,
+       "final_equity": 92438.431152396
+      }
+     }
+    ],
+    "missing": null,
+    "in_sample": {
+     "total_return": -0.049583479072640047,
+     "cagr": -0.023934707981245418,
+     "sharpe": -0.34069856082792427,
+     "sortino": -0.46248879830469625,
+     "max_drawdown": -0.16128606181280492,
+     "calmar": -0.1483991097074774,
+     "volatility": 0.13221589233313966,
+     "turnover": 2.411913210078671,
+     "win_rate": 0.5,
+     "profit_factor": 0.5703970131662339,
+     "exposure": 0.46502835538752363,
+     "trades": 5,
+     "final_equity": 95041.652092736
+    },
+    "look_ahead": {
+     "test": "The strategy's signals did not change when later data was visible.",
+     "passed": true
+    },
+    "trials": {
+     "run": 12,
+     "prior_trials": 0,
+     "deflation_n": 12,
+     "at_registration": {
+      "runs": 12,
+      "study_trials": 5,
+      "total": 12
+     },
+     "undercounted": false
+    },
+    "deflated_sharpe": {
+     "dsr": 0.0013393241368276402,
+     "psr": 0.01278073025926482,
+     "sharpe": -1.2676973560596874,
+     "expected_max_sharpe": 0.43693811101318003,
+     "trials": 12
+    },
+    "pbo": 0.5507381507381507,
+    "risk": "HIGH",
+    "dataset": {
+     "id": "aaf63aec-e22a-4c51-bd2c-76dba5b4ce2f",
+     "key": "synthetic:5e7224708a93e6b4",
+     "version": 1,
+     "sha256": "ebd0722565018496e135c6c563580ccfc12707f03833bc1ec66252754a3019e5",
+     "label": "Geometric Brownian motion (μ 8%, σ 20%) · seed 42 · 3y",
+     "source": "Quanta seeded generator; weekday calendar, 252 sessions a year",
+     "synthetic": true
+    }
+   },
+   "evaluation_sha256": "5a3becdd5d04e21c1eb4df153ffca0c424b68abab94005f529443be5168d70bc",
+   "artifacts": [
+    {
+     "id": "d8ad1eae-b1b1-49d3-8c00-f8205e2fd12a",
+     "kind": "run_results",
+     "sha256": "c3cde7fdd19e521c1e5c0f331ae1609981acb8317401f073fe0991d003c9d90f",
+     "size": 117165,
+     "media_type": "application/json",
+     "storage_ref": "researchrun:5da6da23-ad75-45de-8ee3-7b508ff2d8a3#results"
+    }
+   ],
+   "approval": {
+    "ready": true,
+    "reasons": []
+   }
+  }
+ ],
+ "holders": {
+  "staging": null,
+  "production_ready": null
+ },
+ "rollback": {
+  "staging": null,
+  "production_ready": null
+ },
+ "history": [
+  {
+   "number": 2,
+   "version": 1,
+   "kind": "transition",
+   "from": "development",
+   "to": "validation",
+   "actor": "01704cdc-0f35-4bbb-9388-271b019dd0f4",
+   "reason": "Start out-of-sample review",
+   "created_at": "2026-12-10T10:14:49.919990+00:00"
+  },
+  {
+   "number": 1,
+   "version": 1,
+   "kind": "register",
+   "from": null,
+   "to": "development",
+   "actor": "01704cdc-0f35-4bbb-9388-271b019dd0f4",
+   "reason": "Registered from the selected configuration of run 1.",
+   "created_at": "2026-12-10T10:14:45.959969+00:00"
+  }
+ ],
+ "gate": {
+  "min_oos_bars": 126
+ },
+ "notice": "Staging and Production-ready are labels only. Quanta runs research and simulations: there is no live deployment, broker connection or real-money trading (PRD §4.2), so a Production-ready model is not deployed anywhere."
+}
