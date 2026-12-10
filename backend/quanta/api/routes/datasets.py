@@ -1,12 +1,19 @@
-"""Data lab API (M4): owner-scoped datasets, point-in-time reads and quality checks.
+"""Data lab API: owner-scoped datasets, point-in-time reads and quality checks (M4);
+ingestion jobs, version diffs, deletion and quotas (M5).
 
-Only the labelled synthetic fixture can be loaded so far; every response about it
-carries `synthetic: true` and a label saying it is not historical (docs/DATA_LAB.md).
+Every response about synthetic data carries `synthetic: true` and a label saying it is
+not historical; user-supplied data carries `origin: user_supplied` and its own label,
+never "historical, verified" (docs/DATA_LAB.md).
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+import json
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from pydantic import ValidationError
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
@@ -15,6 +22,7 @@ from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
 from quanta.domain.data.quality import QualityConfig
+from quanta.services import adapters, dataset_diff, ingestion
 from quanta.services import datasets as service
 
 router = APIRouter(prefix="/api/v1/data", tags=["Data lab"])
@@ -27,7 +35,7 @@ AsOf = Query(
 
 
 def _limit(request: Request, user: User | None):
-    # Loading a fixture or materializing a snapshot writes rows and files.
+    # Loading a fixture, materializing a snapshot, ingesting or deleting writes rows and files.
     limiter.check(key(request, "data", user), maximum=20, seconds=60)
 
 
@@ -78,12 +86,13 @@ def series(
     security_id: str,
     view: service.View = "raw",
     as_of: str | None = AsOf,
+    version: int | None = Query(None, ge=1, description="A version number; the latest by default."),
     account: str = Depends(owner),
     db: Session = Depends(get_session),
 ):
     """Bars under `view` (raw, split_adjusted, dividend_adjusted, total_return), computed
     on read from the raw records known at `as_of`, with the methodology and action ids."""
-    return service.series(db, account, dataset_id, security_id, view, as_of)
+    return service.series(db, account, dataset_id, security_id, view, as_of, version)
 
 
 @router.get("/datasets/{dataset_id}/universes/{universe}")
@@ -146,3 +155,226 @@ def quality_results(
     dataset_id: str, account: str = Depends(owner), db: Session = Depends(get_session)
 ):
     return service.quality_results(db, account, dataset_id)
+
+
+@router.get("/datasets/{dataset_id}/actions")
+def actions(
+    dataset_id: str,
+    as_of: str | None = AsOf,
+    security_id: str | None = Query(None, max_length=80),
+    type: str | None = Query(None, max_length=40),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """The raw corporate actions public and in effect at `as_of`, never adjusted."""
+    return service.actions(db, account, dataset_id, as_of, security_id, type)
+
+
+# ---------------------------------------------------------------- M5: versions and deletion
+
+
+@router.get("/datasets/{dataset_id}/diff")
+def diff(
+    dataset_id: str,
+    base: int = Query(ge=1),
+    target: int = Query(ge=1),
+    against: str | None = Query(None, max_length=80),
+    change: Literal["added", "removed", "changed"] | None = None,
+    security_id: str | None = Query(None, max_length=80),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=dataset_diff.MAX_LIMIT),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Added, removed and changed bars between version `base` and version `target`
+    (of `against`, when given), with a summary and one page of changes."""
+    return dataset_diff.diff(
+        db,
+        account,
+        dataset_id,
+        base,
+        target,
+        against=against,
+        change=change,
+        security_id=security_id,
+        offset=offset,
+        limit=limit,
+    )
+
+
+@router.delete("/datasets/{dataset_id}", status_code=204)
+def delete_dataset(
+    dataset_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete a dataset no run, portfolio or derived dataset uses (409 otherwise)."""
+    _limit(request, user)
+    service.delete_dataset(db, account, dataset_id)
+    return Response(status_code=204)
+
+
+@router.delete("/datasets/{dataset_id}/versions/{number}", status_code=204)
+def delete_version(
+    dataset_id: str,
+    number: int,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete one version that nothing uses, when the dataset has others."""
+    _limit(request, user)
+    service.delete_version(db, account, dataset_id, number)
+    return Response(status_code=204)
+
+
+@router.get("/usage")
+def usage(account: str = Depends(owner), db: Session = Depends(get_session)):
+    """Retained bytes against the quota, counts against their limits, ingestion caps."""
+    return ingestion.usage(db, account)
+
+
+# ---------------------------------------------------------------- M5: ingestion
+
+
+def _settings(model, **fields):
+    try:
+        return model(**{k: v for k, v in fields.items() if v is not None})
+    except ValidationError as error:
+        detail = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc']) or 'settings'}: {e['msg']}"
+            for e in error.errors(include_url=False, include_context=False, include_input=False)
+        )
+        raise HTTPException(422, detail) from None
+
+
+@router.post("/ingest", status_code=201)
+async def ingest(
+    request: Request,
+    format: Literal["csv", "parquet"] = "csv",
+    name: str | None = Query(None, max_length=120),
+    dataset_id: str | None = Query(None, max_length=80),
+    filename: str | None = Query(None, max_length=120),
+    symbol: str | None = Query(None, max_length=40),
+    timezone: str | None = Query(None, max_length=64),
+    currency: str | None = Query(None, max_length=3),
+    asset_class: str | None = Query(None, max_length=40),
+    delimiter: str | None = Query(None, max_length=1),
+    synthetic: bool = False,
+    page_rows: int | None = Query(None, ge=1, le=50_000),
+    columns: str | None = Query(None, max_length=2000, description="JSON: field -> column."),
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Ingest the request body, a CSV or Parquet file, as a new dataset (`name`) or a new
+    version of one (`dataset_id`). Runs in the request under the owner's caps and returns
+    the job: `completed`, `paused` (resume it) or `failed` (see `error`)."""
+    _limit(request, user)
+    caps = ingestion.limits(account)
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > caps["upload_bytes"]:
+        raise HTTPException(413, f"An upload is at most {caps['upload_bytes']} bytes.")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > caps["upload_bytes"]:
+            raise HTTPException(413, f"An upload is at most {caps['upload_bytes']} bytes.")
+    if not body:
+        raise HTTPException(422, "The request body is the file to ingest; it is empty.")
+    try:
+        mapping = json.loads(columns) if columns else None
+    except ValueError:
+        raise HTTPException(
+            422, "columns must be a JSON object of field names to columns."
+        ) from None
+    settings = _settings(
+        adapters.IngestSettings,
+        name=name,
+        dataset_id=dataset_id,
+        format=format,
+        symbol=symbol,
+        timezone=timezone,
+        currency=currency,
+        asset_class=asset_class,
+        delimiter=delimiter,
+        synthetic=synthetic,
+        page_rows=page_rows,
+        columns=mapping,
+    )
+    adapter = adapters.build(settings, bytes(body), None, filename or f"upload.{format}")
+    return await run_in_threadpool(ingestion.start, db, account, adapter, settings)
+
+
+@router.post("/ingest/rest", status_code=201)
+def ingest_rest(
+    payload: dict,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Ingest JSON pages from an allowed https REST source (signed-in owners only)."""
+    _limit(request, user)
+    if service.is_guest(account):
+        raise HTTPException(403, "Sign in to ingest from a REST source.")
+    request_ = _settings(adapters.RestIngest, **payload)
+    ingestion.check_rest(account, request_.url)
+    settings = adapters.IngestSettings(**request_.model_dump(exclude={"url"}))
+    adapter = adapters.RestAdapter(request_.url, settings)
+    return ingestion.start(db, account, adapter, adapter.settings)
+
+
+@router.get("/jobs")
+def jobs(account: str = Depends(owner), db: Session = Depends(get_session)):
+    return ingestion.jobs(db, account)
+
+
+@router.get("/jobs/{job_id}")
+def job(job_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
+    return ingestion.job(db, account, job_id)
+
+
+@router.post("/jobs/{job_id}/resume")
+def resume(
+    job_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Continue a paused or failed job from its last checkpoint, without duplicating rows."""
+    _limit(request, user)
+    found = ingestion.job(db, account, job_id)
+    if found["format"] == "rest":
+        ingestion.check_rest(account, found["source"]["url"] or "")
+    return ingestion.resume(db, account, job_id)
+
+
+@router.get("/jobs/{job_id}/dead-letters")
+def dead_letters(
+    job_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """The records a job rejected, by row, each with its reason."""
+    return ingestion.dead_letters(db, account, job_id, offset, limit)
+
+
+@router.delete("/jobs/{job_id}", status_code=204)
+def delete_job(
+    job_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete a job, its staged files and its dead letters; its dataset version stays."""
+    _limit(request, user)
+    ingestion.delete(db, account, job_id)
+    return Response(status_code=204)

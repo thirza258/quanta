@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   CircleHelp,
+  Database,
   FileText,
   FlaskConical,
   FolderOpen,
@@ -82,6 +83,12 @@ export const nav: NavItem[] = [
     path: "/experiments",
     label: "Saved experiments",
     icon: FolderOpen,
+    group: "research",
+  },
+  {
+    path: "/data-lab",
+    label: "Financial Data Lab",
+    icon: Database,
     group: "research",
   },
   {

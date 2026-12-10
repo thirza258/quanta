@@ -1,0 +1,208 @@
+// The data lab's API client (/api/v1/data). JSON calls go through the shared
+// client; uploads have their own helper, because the shared one sends JSON with
+// a 20 s timeout and an upload is a raw file body that may take longer.
+import { api, ApiError, post } from "@/shared/api/client";
+import type {
+  ActionList,
+  DatasetDetail,
+  DatasetList,
+  DeadLetters,
+  Diff,
+  ChangeKind,
+  IngestOptions,
+  IngestionJob,
+  ObservationList,
+  QualityList,
+  QualityResult,
+  SecurityList,
+  Series,
+  UniverseMembers,
+  Usage,
+  View,
+} from "@/features/data/model/types";
+
+const BASE = "/data";
+/** Long enough for a capped synchronous ingestion (the server stops at its budget). */
+export const UPLOAD_TIMEOUT_MS = 120_000;
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+/** `?a=1&b=2`, skipping empty values, or "" when nothing is set. */
+export function query(params: Query): string {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(name, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+const id = (value: string) => encodeURIComponent(value);
+
+/** The query string an upload's settings travel in. */
+export function ingestQuery(options: IngestOptions): string {
+  const { columns, ...rest } = options;
+  const mapped =
+    columns && Object.keys(columns).length
+      ? JSON.stringify(columns)
+      : undefined;
+  return query({
+    ...rest,
+    synthetic: rest.synthetic ? true : undefined,
+    columns: mapped,
+  });
+}
+
+/**
+ * POST a file as the raw request body. The server reads it as a stream, so no
+ * multipart encoding is needed; settings go in the query string.
+ */
+export async function uploadFile(
+  file: Blob,
+  options: IngestOptions,
+  timeoutMs = UPLOAD_TIMEOUT_MS,
+): Promise<IngestionJob> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${BASE}/ingest${ingestQuery(options)}`, {
+      method: "POST",
+      credentials: "same-origin",
+      body: file,
+      headers: { "Content-Type": "application/octet-stream" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new ApiError(
+      "The upload did not reach the API. Check the connection and that the backend is running.",
+      0,
+    );
+  }
+  const raw = await response.text();
+  let body: unknown = null;
+  try {
+    body = raw ? JSON.parse(raw) : null;
+  } catch {
+    throw new ApiError(
+      "The API answered with something other than JSON.",
+      response.status,
+    );
+  }
+  if (!response.ok) {
+    const detail = (body as { detail?: unknown } | null)?.detail;
+    throw new ApiError(
+      typeof detail === "string" ? detail : "The upload could not be ingested.",
+      response.status,
+    );
+  }
+  return body as IngestionJob;
+}
+
+export const dataApi = {
+  list: () => api<DatasetList>(`${BASE}/datasets`),
+  get: (datasetId: string) =>
+    api<DatasetDetail>(`${BASE}/datasets/${id(datasetId)}`),
+  loadFixture: (seed?: number) =>
+    post<DatasetDetail>(
+      `${BASE}/datasets/fixtures`,
+      seed === undefined ? {} : { seed },
+    ),
+  securities: (datasetId: string, asOf?: string, ticker?: string) =>
+    api<SecurityList>(
+      `${BASE}/datasets/${id(datasetId)}/securities${query({ as_of: asOf, ticker })}`,
+    ),
+  series: (
+    datasetId: string,
+    securityId: string,
+    view: View = "raw",
+    asOf?: string,
+    version?: number,
+  ) =>
+    api<Series>(
+      `${BASE}/datasets/${id(datasetId)}/securities/${id(securityId)}/series${query(
+        {
+          view,
+          as_of: asOf,
+          version,
+        },
+      )}`,
+    ),
+  actions: (
+    datasetId: string,
+    asOf?: string,
+    securityId?: string,
+    type?: string,
+  ) =>
+    api<ActionList>(
+      `${BASE}/datasets/${id(datasetId)}/actions${query({
+        as_of: asOf,
+        security_id: securityId,
+        type,
+      })}`,
+    ),
+  universe: (datasetId: string, universe: string, asOf?: string) =>
+    api<UniverseMembers>(
+      `${BASE}/datasets/${id(datasetId)}/universes/${id(universe)}${query({ as_of: asOf })}`,
+    ),
+  observations: (
+    datasetId: string,
+    asOf?: string,
+    securityId?: string,
+    field?: string,
+  ) =>
+    api<ObservationList>(
+      `${BASE}/datasets/${id(datasetId)}/observations${query({
+        as_of: asOf,
+        security_id: securityId,
+        field,
+      })}`,
+    ),
+  quality: (datasetId: string) =>
+    api<QualityList>(`${BASE}/datasets/${id(datasetId)}/quality`),
+  runQuality: (datasetId: string) =>
+    post<QualityResult>(`${BASE}/datasets/${id(datasetId)}/quality`, {}),
+  diff: (
+    datasetId: string,
+    base: number,
+    target: number,
+    page: {
+      offset?: number;
+      limit?: number;
+      change?: ChangeKind | null;
+      securityId?: string;
+      against?: string;
+    } = {},
+  ) =>
+    api<Diff>(
+      `${BASE}/datasets/${id(datasetId)}/diff${query({
+        base,
+        target,
+        offset: page.offset,
+        limit: page.limit,
+        change: page.change,
+        security_id: page.securityId,
+        against: page.against,
+      })}`,
+    ),
+  deleteDataset: (datasetId: string) =>
+    api<null>(`${BASE}/datasets/${id(datasetId)}`, { method: "DELETE" }),
+  deleteVersion: (datasetId: string, number: number) =>
+    api<null>(`${BASE}/datasets/${id(datasetId)}/versions/${number}`, {
+      method: "DELETE",
+    }),
+  usage: () => api<Usage>(`${BASE}/usage`),
+  jobs: () => api<{ jobs: IngestionJob[] }>(`${BASE}/jobs`),
+  job: (jobId: string) => api<IngestionJob>(`${BASE}/jobs/${id(jobId)}`),
+  resume: (jobId: string) =>
+    api<IngestionJob>(`${BASE}/jobs/${id(jobId)}/resume`, {
+      method: "POST",
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    }),
+  deleteJob: (jobId: string) =>
+    api<null>(`${BASE}/jobs/${id(jobId)}`, { method: "DELETE" }),
+  deadLetters: (jobId: string, offset = 0, limit = 100) =>
+    api<DeadLetters>(
+      `${BASE}/jobs/${id(jobId)}/dead-letters${query({ offset, limit })}`,
+    ),
+  upload: uploadFile,
+};

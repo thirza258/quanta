@@ -25,7 +25,7 @@ import numpy as np
 from fastapi import HTTPException
 
 from quanta import engine
-from quanta.db.models import TradingDataset
+from quanta.services import datasets
 from quanta.services.simulator_news import Newsroom, schedule
 from quanta.services.simulator_universe import (
     COMPANIES,
@@ -388,7 +388,8 @@ def markets(state, db):
             # Generation follows the replay clock, so the market never runs out.
             return simulated_market(config["seed"], state["cursor"])
         return legacy_synthetic(config["seed"])
-    dataset = db.get(TradingDataset, config["dataset_id"])
-    if not dataset:
+    # The dataset store's blob, or the TradingDataset row of a run stored before M5.
+    bars = datasets.trading_bars(db, config["dataset_id"])
+    if bars is None:
         raise HTTPException(503, "The run's historical data snapshot is unavailable.")
-    return _imported(config["dataset_id"], config["symbol"], dataset.bars)
+    return _imported(config["dataset_id"], config["symbol"], bars)

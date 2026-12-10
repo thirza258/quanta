@@ -13,7 +13,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from quanta.db.models import TradingDataset, TradingRun
+from quanta.db.models import TradingRun
 from quanta.domain.simulator import (
     HELD,
     OPEN,
@@ -36,7 +36,7 @@ from quanta.domain.simulator_models import (
     Preferences,
     RunCreate,
 )
-from quanta.services import data_store
+from quanta.services import data_store, datasets
 from quanta.services import simulator_crowd as crowd
 from quanta.services import simulator_desk as desk
 from quanta.services import simulator_tools as tools
@@ -173,13 +173,9 @@ def create_run(payload: RunCreate, account: str, db: Session):
             }
             for bar in bars
         ]
-        dataset_id = hashlib.sha256(json.dumps(bars, sort_keys=True).encode()).hexdigest()
-        if not db.get(TradingDataset, dataset_id):
-            db.add(TradingDataset(id=dataset_id, bars=bars))
-            try:
-                db.commit()
-            except IntegrityError:
-                db.rollback()
+        # Kept content-addressed in the dataset store (gap analysis risk 5); the id is
+        # still the SHA-256 of json.dumps(bars, sort_keys=True).
+        dataset_id = datasets.keep_trading_bars(db, payload.symbol, bars)
         config.update(
             dataset_id=dataset_id,
             base_interval="1D",

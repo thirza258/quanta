@@ -5,6 +5,9 @@ import os
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+# POST routes that read their body as a stream under their own size cap (data lab M5).
+STREAMED_UPLOADS = frozenset({"/api/v1/data/ingest"})
+
 
 async def request_guards(request: Request, call_next):
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
@@ -17,11 +20,14 @@ async def request_guards(request: Request, call_next):
         )
         if origin and origin not in allowed:
             return JSONResponse({"detail": "Origin is not allowed."}, status_code=403)
-        if int(request.headers.get("content-length", "0") or 0) > 1500000:
-            return JSONResponse({"detail": "Request is too large."}, status_code=413)
-        body = await request.body()
-        if len(body) > 1500000:
-            return JSONResponse({"detail": "Request is too large."}, status_code=413)
+        # A streamed upload route enforces its owner's own cap while it reads the body;
+        # buffering it here would cap it at 1.5 MB and hold it in memory twice.
+        if request.url.path not in STREAMED_UPLOADS:
+            if int(request.headers.get("content-length", "0") or 0) > 1500000:
+                return JSONResponse({"detail": "Request is too large."}, status_code=413)
+            body = await request.body()
+            if len(body) > 1500000:
+                return JSONResponse({"detail": "Request is too large."}, status_code=413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"

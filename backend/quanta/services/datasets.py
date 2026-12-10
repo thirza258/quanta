@@ -17,11 +17,27 @@ Storage (docs/DATA_LAB.md):
 
 Every read checks `Dataset.owner`: another owner's dataset is a 404. Synthetic datasets
 carry `synthetic: true` and a label saying they are not historical, in every response.
+
+M5 adds (docs/DATA_LAB.md):
+
+- **Ingested versions.** An upload or REST ingestion (services/ingestion.py) becomes a
+  new version of a user-supplied store: its bars in a new content-addressed Parquet
+  file, its securities and ticker intervals added to the store's rows (a union over
+  versions; rows are still never rewritten). Every version stays readable.
+- **Quotas, deletion and collection.** Retained bytes are capped per owner. A dataset or
+  a version that no run, portfolio or derived dataset references can be deleted; its
+  blobs are then deleted unless another version (of any owner) names the same hash.
+- **The simulator's bars** (gap analysis risk 5): kept in the same content-addressed
+  store as a `trading_bars` dataset version; runs stored with `TradingDataset` rows
+  stay readable.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import os
 import tempfile
 import uuid
 from collections import defaultdict
@@ -32,31 +48,37 @@ from typing import Literal
 import duckdb
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from quanta.db.models import (
+    Artifact,
     CorporateAction,
     DataQualityResult,
     Dataset,
     DatasetVersion,
     DatasetVersionLink,
     PitObservation,
+    Portfolio,
+    ResearchRun,
     Security,
     SymbolHistory,
+    TradingDataset,
     UniverseMembership,
 )
 from quanta.domain.data import corporate_actions, fixtures, pit, quality, timeline
 from quanta.domain.data import universe as identity
 from quanta.domain.research import provenance
-from quanta.services import artifacts
+from quanta.services import artifacts, blob_store
+
+log = logging.getLogger("quanta.data")
 
 SCHEMA_VERSION = 1
 STORE, SNAPSHOT = "security_store", "universe_snapshot"
 # Per owner and kind. Snapshots have their own budget because a run on a new instant or
-# view makes one: research runs must never use up the room fixtures need. Nothing
-# deletes datasets yet (M5), so an owner at a limit stays there.
+# view makes one: research runs must never use up the room fixtures need. An owner at a
+# limit deletes a dataset to make room (M5).
 MAX_DATASETS = 50
 MAX_SNAPSHOTS = 200
 LIMITS = {STORE: MAX_DATASETS, SNAPSHOT: MAX_SNAPSHOTS}
@@ -72,6 +94,15 @@ BAR_TYPES = {
 }
 # A snapshot's adjusted volumes are fractional (a volume times a split ratio).
 SNAPSHOT_TYPES = {"security_id": "VARCHAR", "ticker": "VARCHAR", **BAR_TYPES, "volume": "DOUBLE"}
+# Uploaded volumes may be fractional (crypto, FX), and are kept as given.
+INGESTED_TYPES = {**BAR_TYPES, "volume": "DOUBLE"}
+TRADING = "trading_bars"
+USER_SUPPLIED = "user_supplied"
+# Retained dataset bytes per owner (M5). Read at call time, so a deployment can change
+# them without a release; guests get a small allowance.
+QUOTA_ENV, GUEST_QUOTA_ENV = "QUANTA_DATA_QUOTA_BYTES", "QUANTA_DATA_GUEST_QUOTA_BYTES"
+DEFAULT_QUOTA, DEFAULT_GUEST_QUOTA = 1024**3, 64 * 1024**2
+INGESTION_JOB = "ingestion_job"
 REFERENCE = (
     ("securities", Security),
     ("symbol_history", SymbolHistory),
@@ -186,8 +217,21 @@ def snapshot_bars(data: bytes, security_id: str) -> list[dict]:
 # ---------------------------------------------------------------- views
 
 
+def origin(dataset: Dataset) -> str:
+    """What the data is: `synthetic`, or `user_supplied` (uploaded or fetched by an owner).
+
+    Nothing is `historical, verified`: Quanta cannot prove the provenance of data an
+    owner supplies, so such data is never labelled verified history."""
+    return "synthetic" if dataset.synthetic else USER_SUPPLIED
+
+
 def _labelled(dataset: Dataset, body: dict) -> dict:
-    return {**body, "synthetic": dataset.synthetic, "label": dataset.label}
+    return {
+        **body,
+        "synthetic": dataset.synthetic,
+        "label": dataset.label,
+        "origin": origin(dataset),
+    }
 
 
 def _version_ref(version: DatasetVersion) -> dict:
@@ -269,14 +313,30 @@ def _detail(db: Session, dataset: Dataset) -> dict:
 def _summary(db: Session, dataset: Dataset) -> dict:
     versions = _versions(db, dataset.id)
     latest = versions[-1][1] if versions else None
+    blobs = dict(_blob_of(version) for _, version in versions)
+    blobs.pop(None, None)
     return _labelled(
         dataset,
         {
             "id": dataset.id,
             "name": dataset.name,
             "kind": dataset.kind,
+            "source": dataset.source,
             "created_at": dataset.created_at,
             "version": _version_ref(latest) if latest else None,
+            "versions": len(versions),
+            "number": versions[-1][0].number if versions else None,
+            "size": sum(blobs.values()),
+            "start": latest.meta.get("start") if latest else None,
+            "end": latest.meta.get("end") if latest else None,
+            "quality": (latest.quality or {}).get("status") if latest else None,
+            "parents": sorted(
+                {
+                    p["dataset_id"]
+                    for link, _ in versions
+                    for p in (link.lineage or {}).get("parents") or []
+                }
+            ),
         },
     )
 
@@ -298,6 +358,17 @@ def _latest(db: Session, dataset: Dataset) -> DatasetVersion:
     if not versions:
         raise HTTPException(409, "This dataset has no version.")
     return versions[-1][1]
+
+
+def _version(db: Session, dataset: Dataset, number: int | None) -> DatasetVersion:
+    """Version `number` of a dataset, or its latest when `number` is None."""
+    if number is None:
+        return _latest(db, dataset)
+    link = db.get(DatasetVersionLink, (dataset.id, number))
+    version = db.get(DatasetVersion, link.version_id) if link else None
+    if version is None:
+        raise HTTPException(404, f"Version {number} of this dataset not found.")
+    return version
 
 
 def _capacity(db: Session, owner: str, kind: str) -> None:
@@ -391,7 +462,8 @@ def register_store(
     _check(tables)
     _capacity(db, owner, STORE)
     bars_bytes = _parquet(tables["bars"], BAR_TYPES)
-    bars_sha = artifacts.keep_dataset(bars_bytes)
+    bars_sha = hashlib.sha256(bars_bytes).hexdigest()
+    ensure_room(db, owner, len(bars_bytes), sha=bars_sha)
     reference = {name: tables[name] for name, _ in REFERENCE}
     content = {"schema_version": SCHEMA_VERSION, "bars_sha256": bars_sha, "reference": reference}
     dataset = Dataset(
@@ -457,11 +529,13 @@ def register_store(
     for table, model in REFERENCE:
         for row in tables[table]:
             db.add(_reference_row(model, dataset.id, row))
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise
+    with blob_store.BLOBS.guard():
+        blob_store.BLOBS.put(bars_bytes)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise
     db.refresh(dataset)
     return _detail(db, dataset)
 
@@ -552,13 +626,16 @@ def series(
     security_id: str,
     view: str = "raw",
     as_of: str | None = None,
+    number: int | None = None,
 ) -> dict:
-    """One security's bars under a view, as computable at `as_of`; raw data untouched."""
+    """One security's bars under a view, as computable at `as_of`; raw data untouched.
+
+    `number` reads an earlier version of the store; the latest by default."""
     dataset = _owned(db, owner, dataset_id, STORE)
     if db.get(Security, (dataset_id, security_id)) is None:
         raise HTTPException(404, "Security not found.")
     at = _instant(as_of)
-    version = _latest(db, dataset)
+    version = _version(db, dataset, number)
     bars = _read(version.meta["bars"]["sha256"], BAR_TYPES, security_id)
     actions = _rows(db, CorporateAction, dataset_id, security_id=security_id)
     try:
@@ -635,6 +712,38 @@ def observations(
         raise HTTPException(409, str(error)) from None
     return _labelled(
         dataset, {"dataset_id": dataset_id, "as_of": timeline.iso(at), "observations": found}
+    )
+
+
+def actions(
+    db: Session,
+    owner: str,
+    dataset_id: str,
+    as_of: str | None = None,
+    security_id: str | None = None,
+    kind: str | None = None,
+) -> dict:
+    """The raw corporate actions public and in effect at `as_of`, with the ticker each
+    security traded under then. Nothing here is adjusted."""
+    dataset = _owned(db, owner, dataset_id, STORE)
+    at = _instant(as_of)
+    if kind is not None and kind not in corporate_actions.TYPES:
+        raise HTTPException(422, f"type must be one of {', '.join(corporate_actions.TYPES)}.")
+    where = {k: v for k, v in (("security_id", security_id), ("type", kind)) if v}
+    rows = _rows(db, CorporateAction, dataset_id, **where)
+    history = _rows(db, SymbolHistory, dataset_id)
+    found = [
+        {**a, "ticker": identity.ticker_on(history, a["security_id"], at)}
+        for a in corporate_actions.visible_actions(rows, at)
+    ]
+    return _labelled(
+        dataset,
+        {
+            "dataset_id": dataset_id,
+            "as_of": timeline.iso(at),
+            "types": list(corporate_actions.TYPES),
+            "actions": found,
+        },
     )
 
 
@@ -719,7 +828,8 @@ def snapshot(
             }
         )
     data = _parquet(rows, SNAPSHOT_TYPES)
-    sha = artifacts.keep_dataset(data)
+    sha = hashlib.sha256(data).hexdigest()
+    ensure_room(db, owner, len(data), sha=sha)
     parent_ref = {
         "dataset_id": store.id,
         "version_id": parent.id,
@@ -794,10 +904,16 @@ def snapshot(
     db.add(dataset)
     db.add(version)
     db.add(link)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
+    with blob_store.BLOBS.guard():
+        blob_store.BLOBS.put(data)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = None
+        else:
+            existing = dataset
+    if existing is None:
         existing = _named(db, owner, title)
         if existing is None:
             raise HTTPException(503, "Could not register the snapshot. Try again.") from None
@@ -855,3 +971,529 @@ def describe_snapshot(version: DatasetVersion, pin: dict) -> dict:
         "store": pin["store"],
         "synthetic": bool(meta.get("synthetic")),
     }
+
+
+# ---------------------------------------------------------------- ingested versions (M5)
+
+ADAPTER_VERSION = 1
+SOURCES = {"csv": "a CSV upload", "parquet": "a Parquet upload", "rest": "a REST source"}
+
+
+def ingested_label(fmt: str, synthetic: bool) -> str:
+    """The label of user-supplied data: never "historical, verified" (PRD §12.3)."""
+    if synthetic:
+        return (
+            f"User-supplied synthetic data from {SOURCES[fmt]}: Synthetic, "
+            "not market data and not historical."
+        )
+    return f"User-supplied data from {SOURCES[fmt]}: provenance not verified by Quanta."
+
+
+def ingestion_target(db: Session, owner: str, name: str | None, dataset_id: str | None):
+    """Where an ingestion goes, checked before it starts: an existing user-supplied store
+    of this owner (a new version), or None for a new store with a free name."""
+    if dataset_id:
+        dataset = _owned(db, owner, dataset_id, STORE)
+        if not (dataset.lineage or {}).get("ingested"):
+            raise HTTPException(
+                409, "Only an ingested dataset takes new versions; a synthetic fixture does not."
+            )
+        return dataset
+    if _named(db, owner, name or "") is not None:
+        raise HTTPException(
+            409, f"A dataset named {name!r} exists; pass its dataset_id to add a version."
+        )
+    _capacity(db, owner, STORE)
+    return None
+
+
+def _ingested_reference(bars: list[dict], settings: dict) -> dict:
+    """Securities and ticker intervals implied by one version's bars.
+
+    The source names each security by its symbol (or a security_id column); a ticker is
+    taken as valid from the security's first session, published at the start of it."""
+    first: dict[str, tuple[str, str]] = {}
+    for bar in bars:
+        sid = bar["security_id"]
+        if sid not in first or bar["time"] < first[sid][0]:
+            first[sid] = (bar["time"], bar["ticker"])
+    securities, history = [], []
+    for sid, (day, ticker) in sorted(first.items()):
+        securities.append(
+            {
+                "security_id": sid,
+                "name": ticker,
+                "asset_class": settings.get("asset_class", "equity"),
+                "currency": settings.get("currency", "USD"),
+                "listed_on": day,
+            }
+        )
+        history.append(
+            {
+                "security_id": sid,
+                "valid_from": day,
+                "ticker": ticker,
+                "valid_to": None,
+                "published_at": timeline.iso(timeline.start_of_day(day)),
+            }
+        )
+    return {
+        "securities": securities,
+        "symbol_history": history,
+        "actions": [],
+        "observations": [],
+        "membership": [],
+    }
+
+
+def _add_reference_rows(db: Session, dataset_id: str, reference: dict) -> None:
+    """Add the securities and ticker intervals the store does not have yet.
+
+    Rows are never rewritten. A security first seen in this version is added; a version
+    that starts a security's bars earlier than any interval adds an interval for the
+    earlier days."""
+    known = {s["security_id"] for s in _rows(db, Security, dataset_id)}
+    starts: dict[str, str] = {}
+    for row in _rows(db, SymbolHistory, dataset_id):
+        sid = row["security_id"]
+        starts[sid] = min(starts.get(sid, row["valid_from"]), row["valid_from"])
+    for security in reference["securities"]:
+        if security["security_id"] not in known:
+            db.add(_reference_row(Security, dataset_id, security))
+    for interval in reference["symbol_history"]:
+        start = starts.get(interval["security_id"])
+        if start is None:
+            db.add(SymbolHistory(dataset_id=dataset_id, **interval))
+        elif interval["valid_from"] < start:
+            db.add(SymbolHistory(dataset_id=dataset_id, **{**interval, "valid_to": start}))
+
+
+def register_ingested(
+    db: Session,
+    owner: str,
+    *,
+    dataset_id: str | None,
+    name: str | None,
+    bars: list[dict],
+    settings: dict,
+    source: dict,
+    steps: list[dict],
+    job_id: str,
+) -> dict:
+    """Register ingested bars as a new immutable version of a user-supplied store.
+
+    `bars` are deduplicated and ordered (`domain/data/ingest.assemble`). Content equal to
+    an existing version of the dataset registers nothing and returns that version, with
+    `unchanged` true. Version numbers are never reused, even after a delete."""
+    dataset = ingestion_target(db, owner, name, dataset_id)
+    fmt, synthetic = settings["format"], bool(settings.get("synthetic"))
+    rows = [{field: bar[field] for field in INGESTED_TYPES} for bar in bars]
+    reference = _ingested_reference(bars, settings)
+    bars_bytes = _parquet(rows, INGESTED_TYPES)
+    bars_sha = hashlib.sha256(bars_bytes).hexdigest()
+    content = {"schema_version": SCHEMA_VERSION, "bars_sha256": bars_sha, "reference": reference}
+    version_sha = provenance.digest(content)
+    existing = _versions(db, dataset.id) if dataset is not None else []
+    for link, version in existing:
+        if version.sha256 == version_sha:
+            return {
+                "dataset_id": dataset.id,
+                "number": link.number,
+                "version_id": version.id,
+                "sha256": version.sha256,
+                "unchanged": True,
+            }
+    ensure_room(db, owner, len(bars_bytes), sha=bars_sha, exclude_job=job_id)
+    label = ingested_label(fmt, synthetic)
+    if dataset is None:
+        dataset = Dataset(
+            id=str(uuid.uuid4()),
+            owner=owner,
+            name=name,
+            kind=STORE,
+            synthetic=synthetic,
+            label=label,
+            source=source["name"],
+            schema_version=SCHEMA_VERSION,
+            lineage={"settings": settings, "ingested": True, "origin": USER_SUPPLIED},
+        )
+        db.add(dataset)
+    issued = max([dataset.lineage.get("last_version", 0), *(link.number for link, _ in existing)])
+    number = issued + 1
+    sessions = sorted({b["time"] for b in rows})
+    counts = {"bars": len(rows), **{k: len(v) for k, v in reference.items()}}
+    version = DatasetVersion(
+        id=str(uuid.uuid4()),
+        key=f"store:{dataset.id}",
+        version=number,
+        sha256=version_sha,
+        kind=STORE,
+        meta={
+            "label": label,
+            "source": source["name"],
+            "synthetic": synthetic,
+            "origin": USER_SUPPLIED,
+            "schema_version": SCHEMA_VERSION,
+            "settings": settings,
+            "bars": {"sha256": bars_sha, "rows": len(rows), "size": len(bars_bytes)},
+            "rows": counts,
+            "start": sessions[0] if sessions else None,
+            "end": sessions[-1] if sessions else None,
+            "universes": [],
+            "securities": [s["security_id"] for s in reference["securities"]],
+            "source_file": {k: source.get(k) for k in ("sha256", "size", "filename", "url")},
+            "ingestion": {"job_id": job_id, "format": fmt},
+        },
+    )
+    checked = quality.evaluate({**reference, "bars": rows})
+    version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
+    result = _store_quality(db, owner, dataset, version, checked, "ingestion")
+    previous = existing[-1][1] if existing else None
+    code, _ = provenance.code_revision()
+    link = DatasetVersionLink(
+        dataset_id=dataset.id,
+        number=number,
+        version_id=version.id,
+        lineage={
+            "source": source["name"],
+            "source_ids": source["ids"],
+            "provenance": "user-supplied",
+            "schema_version": SCHEMA_VERSION,
+            "parents": [],
+            "previous": _version_ref(previous) if previous else None,
+            "code_revision": code,
+            "adjustment": "None: raw records only. Adjusted views are computed on read.",
+            "adapter": {"kind": fmt, "version": ADAPTER_VERSION},
+            "settings": settings,
+            "checksum": {
+                "source_sha256": source["sha256"],
+                "bars_sha256": bars_sha,
+                "version_sha256": version_sha,
+            },
+            "ingestion": {"job_id": job_id},
+            "steps": [
+                *steps,
+                {"step": "store_raw", "bars_sha256": bars_sha, "rows": counts},
+                {"step": "quality", "result_id": result.id, "status": checked["status"]},
+            ],
+        },
+    )
+    dataset.lineage = {**dataset.lineage, "last_version": number}
+    db.add(version)
+    db.add(link)
+    _add_reference_rows(db, dataset.id, reference)
+    with blob_store.BLOBS.guard():
+        blob_store.BLOBS.put(bars_bytes)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                409, "The dataset changed while this version was registered. Resume the job."
+            ) from None
+    return {
+        "dataset_id": dataset.id,
+        "number": number,
+        "version_id": version.id,
+        "sha256": version_sha,
+        "unchanged": False,
+        "quality": checked["status"],
+    }
+
+
+# ---------------------------------------------------------------- usage and quotas (M5)
+
+
+def is_guest(owner: str) -> bool:
+    """Guests own data through the signed guest cookie (api/dependencies.owner)."""
+    return owner.startswith("guest:")
+
+
+def quota(owner: str) -> int:
+    """The bytes an owner may retain: datasets, snapshots and staged ingestion files."""
+    name, default = (
+        (GUEST_QUOTA_ENV, DEFAULT_GUEST_QUOTA)
+        if is_guest(owner)
+        else (
+            QUOTA_ENV,
+            DEFAULT_QUOTA,
+        )
+    )
+    try:
+        return max(0, int(os.getenv(name, str(default))))
+    except ValueError:
+        return default
+
+
+def _blob_of(version: DatasetVersion) -> tuple[str | None, int]:
+    """The content-addressed file a version keeps, and its size."""
+    meta = version.meta or {}
+    if version.kind == STORE:
+        bars = meta.get("bars") if isinstance(meta.get("bars"), dict) else {}
+        return bars.get("sha256"), int(bars.get("size") or 0)
+    if version.kind == SNAPSHOT:
+        return version.sha256, int(meta.get("size") or 0)
+    return None, 0
+
+
+def ingestion_jobs(db: Session, owner: str) -> list[Artifact]:
+    return db.exec(
+        select(Artifact)
+        .where(Artifact.owner == owner, Artifact.kind == INGESTION_JOB)
+        .order_by(Artifact.created_at.desc())
+    ).all()
+
+
+def _owner_blobs(db: Session, owner: str) -> dict[str, int]:
+    versions = db.exec(
+        select(DatasetVersion)
+        .join(DatasetVersionLink, DatasetVersionLink.version_id == DatasetVersion.id)
+        .join(Dataset, Dataset.id == DatasetVersionLink.dataset_id)
+        .where(Dataset.owner == owner)
+    ).all()
+    blobs: dict[str, int] = {}
+    for version in versions:
+        sha, size = _blob_of(version)
+        if sha:
+            blobs[sha] = size
+    return blobs
+
+
+def usage(db: Session, owner: str, exclude_job: str | None = None) -> dict:
+    """Retained bytes, each blob counted once, plus staged ingestion files."""
+    blobs = _owner_blobs(db, owner)
+    staging = sum(
+        blob_store.SCRATCH.size(job.id)
+        for job in ingestion_jobs(db, owner)
+        if job.id != exclude_job
+    )
+    counts = dict(
+        db.exec(
+            select(Dataset.kind, func.count()).where(Dataset.owner == owner).group_by(Dataset.kind)
+        ).all()
+    )
+    stored = sum(blobs.values())
+    cap = quota(owner)
+    return {
+        "datasets": stored,
+        "staging": staging,
+        "used": stored + staging,
+        "cap": cap,
+        "free": max(0, cap - stored - staging),
+        "blobs": len(blobs),
+        "stores": counts.get(STORE, 0),
+        "snapshots": counts.get(SNAPSHOT, 0),
+        "_hashes": blobs,
+    }
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / 1024**2:.1f} MB"
+
+
+def ensure_room(
+    db: Session, owner: str, size: int, *, sha: str | None = None, exclude_job: str | None = None
+) -> None:
+    """Refuse (409) bytes that would take the owner past its quota.
+
+    A blob the owner already keeps costs nothing more."""
+    current = usage(db, owner, exclude_job)
+    if sha is not None and sha in current["_hashes"]:
+        return
+    if current["used"] + size > current["cap"]:
+        raise HTTPException(
+            409,
+            f"This owner's data uses {_megabytes(current['used'])} of its "
+            f"{_megabytes(current['cap'])} quota, and {_megabytes(size)} more does not fit. "
+            "Delete datasets, versions or ingestion jobs to make room.",
+        )
+
+
+# ---------------------------------------------------------------- deletion and collection (M5)
+
+
+def references(db: Session, owner: str, dataset: Dataset, version_ids: set[str]) -> list[str]:
+    """What still reads these versions of `dataset`: research runs, risk portfolios and
+    datasets derived from them. Read in Python: JSON queries differ between databases."""
+    found = []
+    runs = db.exec(
+        select(ResearchRun.id, ResearchRun.spec, ResearchRun.provenance).where(
+            ResearchRun.owner == owner
+        )
+    ).all()
+    for run_id, spec, prov in runs:
+        pin = (spec or {}).get("dataset_version") or {}
+        read = (prov or {}).get("dataset") or {}
+        store = {**(read.get("store") or {}), **(pin.get("store") or {})}
+        if (
+            pin.get("id") in version_ids
+            or read.get("version_id") in version_ids
+            or dataset.id in (store.get("dataset_id"), store.get("snapshot_dataset_id"))
+        ):
+            found.append(f"research run {run_id}")
+    portfolios = db.exec(
+        select(Portfolio.id).where(
+            Portfolio.owner == owner,
+            or_(Portfolio.dataset_id == dataset.id, Portfolio.dataset_version_id.in_(version_ids)),
+        )
+    ).all()
+    found += [f"risk portfolio {pid}" for pid in portfolios]
+    children = db.exec(
+        select(Dataset, DatasetVersionLink)
+        .join(DatasetVersionLink, DatasetVersionLink.dataset_id == Dataset.id)
+        .where(Dataset.owner == owner, Dataset.id != dataset.id)
+    ).all()
+    for child, link in children:
+        parents = (link.lineage or {}).get("parents") or []
+        if any(p.get("version_id") in version_ids for p in parents):
+            found.append(f"dataset {child.name!r} ({child.id})")
+    return sorted(set(found))
+
+
+def _refuse_if_referenced(db: Session, owner: str, dataset: Dataset, ids: set[str], what: str):
+    found = references(db, owner, dataset, ids)
+    if found:
+        more = f" and {len(found) - 5} more" if len(found) > 5 else ""
+        raise HTTPException(
+            409,
+            f"{what} cannot be deleted: it is used by {', '.join(found[:5])}{more}. "
+            "Delete those first.",
+        )
+
+
+def _blob_referenced(db: Session, sha: str) -> bool:
+    """Whether any dataset version, of any owner or kind, still names this blob."""
+    if db.exec(select(DatasetVersion.id).where(DatasetVersion.sha256 == sha)).first():
+        return True
+    metas = db.exec(
+        select(DatasetVersion).where(cast(DatasetVersion.meta, String).contains(sha))
+    ).all()
+    return any(_blob_of(version)[0] == sha for version in metas)
+
+
+def collect(db: Session, candidates: set[str]) -> dict:
+    """Delete the candidate blobs no version names any longer; keep shared ones."""
+    deleted, kept = [], []
+    with blob_store.BLOBS.guard():
+        for sha in sorted(c for c in candidates if c):
+            if _blob_referenced(db, sha):
+                kept.append(sha)
+            elif blob_store.BLOBS.delete(sha):
+                deleted.append(sha)
+    if deleted:
+        log.info("collected %d dataset blob(s); kept %d shared", len(deleted), len(kept))
+    return {"deleted": deleted, "kept": kept}
+
+
+def delete_dataset(db: Session, owner: str, dataset_id: str) -> dict:
+    """Delete a dataset, all its versions, rows and quality results, then its unshared blobs.
+
+    Refused (409) while a research run, a risk portfolio or a derived dataset uses it."""
+    dataset = _owned(db, owner, dataset_id)
+    versions = _versions(db, dataset.id)
+    _refuse_if_referenced(db, owner, dataset, {v.id for _, v in versions}, "This dataset")
+    candidates = {_blob_of(version)[0] for _, version in versions}
+    for _, model in REFERENCE:
+        for row in db.exec(select(model).where(model.dataset_id == dataset.id)).all():
+            db.delete(row)
+    for row in db.exec(
+        select(DataQualityResult).where(DataQualityResult.dataset_id == dataset.id)
+    ).all():
+        db.delete(row)
+    for link, version in versions:
+        db.delete(link)
+        db.delete(version)
+    db.delete(dataset)
+    db.commit()
+    return {"dataset_id": dataset_id, "versions": len(versions), **collect(db, candidates)}
+
+
+def delete_version(db: Session, owner: str, dataset_id: str, number: int) -> dict:
+    """Delete one version of a dataset that has others, then its unshared blob.
+
+    The store's securities and ticker intervals stay: they are shared by its versions."""
+    dataset = _owned(db, owner, dataset_id)
+    version = _version(db, dataset, number)
+    if len(_versions(db, dataset.id)) == 1:
+        raise HTTPException(409, "This is the dataset's only version: delete the dataset instead.")
+    _refuse_if_referenced(db, owner, dataset, {version.id}, f"Version {number}")
+    for row in db.exec(
+        select(DataQualityResult).where(DataQualityResult.version_id == version.id)
+    ).all():
+        db.delete(row)
+    db.delete(db.get(DatasetVersionLink, (dataset.id, number)))
+    candidate = _blob_of(version)[0]
+    db.delete(version)
+    db.commit()
+    return {"dataset_id": dataset_id, "number": number, **collect(db, {candidate})}
+
+
+# ---------------------------------------------------------------- the simulator's bars (M5)
+#
+# Gap analysis risk 5: the simulator kept imported bars in its own table, TradingDataset.
+# New runs keep them in the content-addressed dataset store instead, registered as a
+# `trading_bars` dataset version. The run's `dataset_id` was always the SHA-256 of
+# json.dumps(bars, sort_keys=True), which is exactly the blob's address, so stored runs
+# need no change. A run stored before M5 still reads its TradingDataset row.
+
+
+def keep_trading_bars(db: Session, symbol: str, bars: list[dict]) -> str:
+    """Keep a simulator run's imported bars and return their id (their SHA-256)."""
+    data = json.dumps(bars, sort_keys=True).encode()
+    sha = hashlib.sha256(data).hexdigest()
+    key = f"trading:{symbol}"
+    with blob_store.BLOBS.guard():
+        blob_store.BLOBS.put(data)
+        for _ in range(5):
+            if db.exec(
+                select(DatasetVersion.id).where(
+                    DatasetVersion.key == key, DatasetVersion.sha256 == sha
+                )
+            ).first():
+                return sha
+            latest = (
+                db.exec(
+                    select(func.max(DatasetVersion.version)).where(DatasetVersion.key == key)
+                ).one()
+                or 0
+            )
+            db.add(
+                DatasetVersion(
+                    id=str(uuid.uuid4()),
+                    key=key,
+                    version=latest + 1,
+                    sha256=sha,
+                    kind=TRADING,
+                    meta={
+                        "label": f"{symbol} · imported OHLCV for the trading simulator",
+                        "source": "Locally imported OHLCV (DATA_DIR); prices used as supplied",
+                        "symbol": symbol,
+                        "format": "json",
+                        "bars": len(bars),
+                        "size": len(data),
+                        "start": bars[0]["time"] if bars else None,
+                        "end": bars[-1]["time"] if bars else None,
+                    },
+                )
+            )
+            try:
+                db.commit()
+                return sha
+            except IntegrityError:
+                db.rollback()
+    raise HTTPException(503, "Could not register the run's data. Try again.")
+
+
+def trading_bars(db: Session, dataset_id: str) -> list | None:
+    """A simulator run's imported bars: the verified blob, else the TradingDataset row a
+    run stored before M5 kept them in, else None."""
+    try:
+        return json.loads(blob_store.BLOBS.get(dataset_id))
+    except artifacts.ContentNotRetained:
+        pass
+    except artifacts.ContentMismatch as error:
+        log.warning("%s", error)
+    except ValueError:
+        pass  # not a SHA-256: a row id only
+    row = db.get(TradingDataset, dataset_id)
+    return row.bars if row else None

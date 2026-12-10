@@ -2,6 +2,8 @@
 
 Milestone M4 of [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) §8 (PRD [§8.2](ADVANCED_LABS_PRD.md) A–C, F and G). It adds an owner-scoped security store with point-in-time reads, raw corporate actions, adjusted views computed on read, as-of universes, a configurable quality rule engine and dataset lineage. A research run can read one member of an as-of universe from it.
 
+Milestone M5 (gap analysis §8 M5, PRD §8.2 D, E basics and H, §8.3) adds ingestion adapters for user-supplied CSV, Parquet and REST data, version numbers and a version diff, deletion with blob collection and a per-owner byte quota, unifies the simulator's `TradingDataset` reads behind the dataset store (risk 5), and the Financial Data Lab web pages. See [Ingestion](#ingestion-m5) and the sections after it.
+
 **Synthetic fixtures only.** Following the user's decision on gap analysis §5, M4 ships no real market data, uses no vendor and makes no network call. The only data that can be loaded is a deterministic synthetic fixture generated in code. Every dataset row carries `synthetic` and a `label`, and every API response about synthetic data carries `"synthetic": true` and a label that says it is not historical. Nothing presents it as historical.
 
 | Path | Role |
@@ -16,6 +18,13 @@ Milestone M4 of [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) �
 | `backend/quanta/api/routes/datasets.py` | `/api/v1/data/…` |
 | `backend/quanta/db/migrations/versions/0004_add_data_lab_tables.py` | The eight new tables |
 | `backend/tests/test_data_lab.py` | The M4 tests |
+| `backend/quanta/domain/data/ingest.py` | M5. Pure ingestion rules: columns, numbers, timestamps to UTC, dead-letter reasons, dedup and ordering |
+| `backend/quanta/services/adapters.py` | M5. The adapter interface (a `MarketDataProvider`), CSV, Parquet and REST adapters, retry with backoff |
+| `backend/quanta/services/ingestion.py` | M5. Ingestion jobs: caps, pages, checkpoints, resume, dead letters, usage |
+| `backend/quanta/services/dataset_diff.py` | M5. The diff of two dataset versions |
+| `backend/quanta/services/blob_store.py` | M5. The storage interface: content-addressed blobs and the ingestion scratch area |
+| `backend/tests/test_data_ingestion.py` | The M5 tests |
+| `frontend/src/features/data/` | M5. The Financial Data Lab pages, API client and page logic |
 
 ## Storage model
 
@@ -295,8 +304,23 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 | GET | `/datasets/{id}/observations?as_of=&security_id=&field=` | 200 | The latest revision of each fact visible at the instant |
 | POST | `/datasets/{id}/quality` | 201 | Run the rules (optional configuration) and store the result |
 | GET | `/datasets/{id}/quality` | 200 | The stored results, newest first |
+| GET | `/datasets/{id}/securities/{security_id}/series?version=` | 200 | M5: `version` reads an earlier version's bars (default the latest) |
+| GET | `/datasets/{id}/actions?as_of=&security_id=&type=` | 200 | M5. The corporate actions known at the instant, with the ticker on the ex-date, and the types present |
+| GET | `/datasets/{id}/diff?base=&target=&against=&change=&security_id=&offset=&limit=` | 200 | M5. Summary, changed fields and securities, source comparison and one page (at most 500) of changes. `against` compares with another dataset of the owner's |
+| DELETE | `/datasets/{id}` | 204 | M5. Delete a dataset no run, portfolio or derived dataset uses; 409 names what uses it |
+| DELETE | `/datasets/{id}/versions/{number}` | 204 | M5. Delete one unused version; 409 when it is the only one (delete the dataset) or in use |
+| GET | `/usage` | 200 | M5. Retained and staged bytes against the cap, counts against limits, the ingestion caps |
+| POST | `/ingest?format=&name=` or `&dataset_id=` | 201 | M5. The request body is the file (CSV or Parquet). Settings in the query: `filename`, `symbol`, `timezone`, `currency`, `asset_class`, `delimiter`, `synthetic`, `page_rows`, `columns` (JSON). Returns the job. 413 over the upload cap, 409 over the quota or for a taken name |
+| POST | `/ingest/rest` | 201 | M5. JSON body: the same settings and `url`, plus `records_key`, `next_key`, `page_param`. Signed-in owners and allowlisted https hosts only |
+| GET | `/jobs` | 200 | M5. The owner's ingestion jobs, newest first |
+| GET | `/jobs/{job_id}` | 200 | M5. One job: state, statistics, checkpoint, result |
+| POST | `/jobs/{job_id}/resume` | 200 | M5. Continue a `paused` or resumable `failed` job from its checkpoint. 409 for a completed or non-resumable job |
+| GET | `/jobs/{job_id}/dead-letters?offset=&limit=` | 200 | M5. The rejected rows, by row number, with reasons and counts per reason |
+| DELETE | `/jobs/{job_id}` | 204 | M5. Delete a job record and its staged files (not the dataset it made) |
 
 Invalid views, dates and naive times return 422. The series, universe, observation, snapshot and quality endpoints need a `security_store` (409 for a snapshot); detail and quality results work for both kinds.
+
+Uploads, REST ingestion, resumes and deletes share the `data` budget of 20 a minute with fixtures and snapshots. Every new route is owner-scoped: another owner's dataset, version or job returns 404, as do uploads naming another owner's `dataset_id`. The read routes are what a later read-only desktop view (M13) needs; M5 adds no desktop code.
 
 ## The synthetic fixture
 
@@ -320,15 +344,119 @@ Invalid views, dates and naive times return 422. The series, universe, observati
 
 Prices are stored to four decimals. The test fixture `Fixture.facts` names every planted event, with its dates and action ids.
 
+## Ingestion (M5)
+
+### Adapters
+
+`services/adapters.py` defines `SourceAdapter`, which satisfies the `MarketDataProvider` protocol of `services/market_data.py` (`kind`, `symbols`, `describe`, `bars`) and adds what ingestion needs: `source()` (name, checksum, size, source ids), `columns()` and `page(cursor, first_row)`, which returns one page of raw records and the next cursor. There are three adapters:
+
+| Adapter | Reads | Cursor |
+| --- | --- | --- |
+| `CsvAdapter` | A UTF-8 file (BOM allowed), any one-character delimiter, header row required. Rows are numbered by their line in the file | Row offset |
+| `ParquetAdapter` | A Parquet file through DuckDB (no new dependency). Zoned timestamps are read as epoch milliseconds, so the zone is kept | Row offset, in file order |
+| `RestAdapter` | JSON pages from an https endpoint: records under `records_key` (`data`), the next cursor under `next_key` (`next`), sent back as `page_param` (`page`) | The server's cursor |
+
+The REST adapter uses `httpx` with a 10 s timeout, no redirects, a 16 MiB response cap and at most 50,000 records a page. Transport errors, 429 and 5xx answers are transient and retried; other answers fail the page. Tests inject an `httpx.MockTransport` (`adapters.TRANSPORT`); no test makes a network call, and Quanta ships no real data.
+
+### Retry and resume
+
+`adapters.retry` retries a transient failure with exponential backoff (4 attempts; 0.5 s, 1 s, 2 s, capped at 8 s) and counts retries in the job statistics. When retries run out the job fails **resumable**.
+
+An ingestion is read page by page (`page_rows`, default 5,000 for files). After each page the job writes the page's accepted and rejected records to its scratch area (`api_storage/ingestion/<job_id>/page-NNNNNN.jsonl`, `dead-NNNNNN.jsonl`) and only then commits the checkpoint (`pages_done`, `cursor`, `rows_read`). A crash between the two redoes that page and overwrites its file, so a resumed job never duplicates a row; deduplication at assembly is a second guard. `POST /jobs/{id}/resume` rebuilds the adapter from the staged source (files) or the URL (REST) and continues from the checkpoint. A job holds a lock file while it runs; a lock older than 10 minutes is taken as stale.
+
+### Synchronous, with hard caps
+
+Ingestion runs **in the request**, not as an M3 worker job. M3's `ResearchJob` is one active job per owner and per research run (`active_owner` and `run_id` are unique), so an ingestion there would block the owner's research and would need a migration to describe. Instead each request works under hard caps and pauses when its time budget is spent; the answer is the job, `paused`, and a resume continues it:
+
+| Cap | Signed-in | Guest |
+| --- | --- | --- |
+| Upload size | 64 MiB | 4 MiB |
+| Rows read | 1,000,000 | 50,000 |
+| Pages | 5,000 | 500 |
+| Time per request | 60 s | 10 s |
+| REST sources | Allowlisted hosts | No (403) |
+
+Guests are owners whose id starts with `guest:`, as in M3. A job over the row or page cap fails, not resumable.
+
+The upload route streams the body and stops at the cap. The app's 1.5 MB guard on request bodies (`core/http.py`) and the 1500k nginx limit (`frontend/deploy/nginx.conf`) exempt `/api/v1/data/ingest` for that reason; every other route keeps them, and the origin check still applies.
+
+Job records need no new table: each job is an `artifact` row (kind `ingestion_job`, producer `data_ingestion`) whose `provenance` holds its state, settings, statistics, checkpoint and result.
+
+### Validation and normalisation
+
+`domain/data/ingest.py` is pure and has no I/O.
+
+- **Schema.** The required fields are `time`, `open`, `high`, `low`, `close` and `volume`, plus `symbol` or `security_id` unless a single `symbol` setting names the security. Headers match case-insensitively, with aliases (`date`, `timestamp`, `datetime`, `day`; `ticker`; `vol`) and an explicit `columns` mapping. A missing column fails the job before any row is read, not resumable.
+- **Timestamps.** A `YYYY-MM-DD` value is the session date as given. Otherwise the value is epoch seconds (milliseconds above 10^11) or ISO-8601. An ISO time without a zone is rejected (`naive_timestamp`) unless the `timezone` setting (an IANA name) says which zone it is in. Every instant is normalised to UTC; the session date is the date in the `timezone` setting, else in UTC. The `normalize_timestamps` step counts conversions.
+- **Dead letters.** A rejected row is kept with its row number, reason and the raw record: `missing_field`, `bad_number`, `non_finite`, `bad_timestamp`, `naive_timestamp`, `out_of_range` (before 1900 or after 2100), `bad_symbol`, `duplicate_conflict`. At most 10,000 are kept per job; the count is exact.
+- **Duplicates.** An exact duplicate of a (security, session) record is dropped and counted. A record that disagrees with an earlier one is a dead letter (`duplicate_conflict`, naming the kept row); the first record wins.
+- **Order.** Records may arrive in any order. Those that arrive before a session already seen are counted as `out_of_order`, and the stored bars are sorted by security and session.
+
+### Versions, labels and lineage
+
+A completed ingestion registers an immutable M4 `security_store` version: one Parquet blob of the bars (volume as DOUBLE) and security and ticker rows. `name` makes a new dataset; `dataset_id` adds a version to one of the owner's ingested datasets. Version numbers are never reused, even after a deletion (the counter is in the dataset's lineage JSON). Content identical to the latest version registers nothing and the job reports `unchanged`.
+
+Ingested data is labelled **user-supplied**: `origin` is `user_supplied`, `synthetic` is false and the label says "provenance not verified by Quanta". Nothing user-supplied is called historical or verified. An upload may set `synthetic=true`, which labels it synthetic.
+
+Each version's lineage records `source_ids` (`upload:sha256:<sha>` or `rest:<url>`), `provenance: "user-supplied"`, the previous version, the adapter and its version, the settings, the schema version, the checksums (`source_sha256`, `bars_sha256`, `version_sha256`), the job id and the steps `fetch`, `validate_schema`, `normalize_timestamps`, `deduplicate`, `order`, `dead_letters`, `store_raw` and `quality`. The quality rules run on every ingestion (`trigger: "ingestion"`).
+
+Ingested data has no corporate actions, observations or universe membership, so it can be explored, diffed and quality-checked, but no research store run can read it yet.
+
+### REST sources
+
+A server-side fetch is a request-forgery risk, so REST ingestion is off by default. `QUANTA_INGEST_REST_HOSTS` lists the allowed host names (comma-separated); when it is empty every REST request returns 403. The URL must be https, on a listed host, without credentials. Guests cannot use it.
+
+## Version diff (M5)
+
+`services/dataset_diff.py` joins two versions' bars in DuckDB on (security, session) and classes each record as added, removed, changed (any field `IS DISTINCT FROM` the other) or unchanged. The answer has:
+
+- the summary counts;
+- the number of changed records per field;
+- the securities added, removed and changed;
+- the source comparison: `modified` when the two versions' source checksums differ, `content_modified` when the bars differ;
+- each side's version, checksum and source ids;
+- one page of changes (`offset`, `limit` up to 500, filters `change` and `security_id`), ordered by security and session, each with the changed fields and the values before and after.
+
+`against` compares with a version of another of the owner's datasets. A version whose blob is missing returns 409.
+
+## Deletion, quota and blob collection (M5)
+
+- **Delete.** `DELETE /datasets/{id}` removes a dataset, its versions, reference rows and quality results. `DELETE /datasets/{id}/versions/{n}` removes one version when the dataset has another. Both refuse (409, naming the users) while a research run (pinned version, read version or store), a risk portfolio or a derived dataset (a snapshot's parents) uses it. A job's record is deleted separately and never deletes data.
+- **Blob collection.** Blobs are content-addressed and can be shared between versions and owners. After a deletion only the deleted versions' blobs are candidates, and a candidate is removed only when no remaining version names its hash. Registration and collection hold the same lock (a thread lock plus `flock` on `api_storage/datasets/.guard`), so a blob being registered is never collected.
+- **Quota.** Each owner's retained bytes (each unique blob once, plus staged ingestion files) are capped: `QUANTA_DATA_QUOTA_BYTES` (default 1 GiB) for signed-in owners and `QUANTA_DATA_GUEST_QUOTA_BYTES` (default 64 MiB) for guests. A fixture load, snapshot or ingestion that would exceed it returns 409 with a message naming the quota; deleting frees room. `GET /usage` reports the bytes and limits.
+- **Storage interface.** `services/blob_store.py` defines `BlobStore` (put, get, exists, size, delete, local path, guard) and `ScratchStore`, with local implementations over the `api_storage` volume. Object storage can be added behind them later.
+
+## Simulator datasets (M5, risk 5)
+
+A new historical simulator run keeps its bars in the dataset store: one blob addressed by the SHA-256 of `json.dumps(bars, sort_keys=True)` (the same id the run's `dataset_id` always had) and a `trading_bars` version keyed `trading:<symbol>`. `simulator_market` reads bars through `datasets.trading_bars`, which reads that blob and falls back to the `TradingDataset` row, so runs stored before M5 still open. No `TradingDataset` row is written any more; the table stays for old runs. Like those rows, trading versions belong to no owner and are shared by content: they count toward no quota, are never deleted, and their blobs are never collected.
+
+## Pages (M5)
+
+The Financial Data Lab (`/data-lab`, in the Quantitative research navigation group) has eight pages sharing a dataset choice (`?dataset=`):
+
+| Page | Path | What it shows |
+| --- | --- | --- |
+| Catalog | `/data-lab` | Datasets with origin badge, kind, versions, size, sessions, quality; load the fixture; delete; storage usage |
+| Explorer | `/data-lab/explorer` | A security's series chart (recharts) and bars, views raw, split-adjusted, dividend-adjusted and total return (raw drawn behind for comparison), an as-of picker (UTC) and a version picker; methodology, actions and delisting |
+| Ingestion | `/data-lab/ingestion` | Upload CSV or Parquet with column mapping, symbol, time zone and delimiter; jobs with state and statistics; resume; dead letters with reasons, paged |
+| Versions and diff | `/data-lab/versions` | Versions with source, checksum and quality; delete a version; diff any two with filters, paging and before/after cells |
+| Lineage | `/data-lab/lineage` | Sources and parent datasets, derived datasets, and each version's steps with the recorded fields |
+| Quality | `/data-lab/quality` | Rule results per run, with counts and examples; run the rules again |
+| Corporate actions | `/data-lab/actions` | Actions known at an instant, filtered by type and security |
+| Point in time | `/data-lab/point-in-time` | Securities and tickers, universe members and the latest fundamentals revision known at an instant |
+
+Synthetic data carries a "Synthetic — not historical" badge everywhere it appears, and a page notice when any dataset is synthetic; user-supplied data carries "User-supplied — unverified". The badge always has words and a symbol, never colour alone. The client is `features/data/api/client.ts`; uploads send the raw file with a 120 s timeout. The page logic (diff rows, pager, badge, lineage, as-of) is tested in `features/data/**/*.test.ts`.
+
 ## Limits
 
-- **Synthetic data only.** There is no ingestion API, no CSV or vendor adapter, and no upload. Ingestion adapters with retry, a catalogue, version diffs and the lineage viewer are M5.
-- **One version per dataset.** A store is registered once. Appending or correcting data as a new version is M5. The rows' publication and ingestion times already support it: the store is append-only by design.
+- **Bars only from ingestion.** Adapters ingest daily bars. Corporate actions, fundamentals and universe membership come only from the synthetic fixture, so a research store run cannot read ingested data yet. There is no vendor adapter and no real data.
+- **Streaming basics only.** Ingestion is paged and resumable, not a stream: there is no subscription, no event-time watermark and no Streaming Monitor. The Pipeline Designer (PRD §8.3) is not built either.
+- **Synchronous ingestion.** A request works for at most 60 s (10 s for a guest) and then pauses; a client resumes it. There is no background worker for ingestion.
 - **Deferred actions.** Mergers, acquisitions, spin-offs and rights issues are not modelled. Cross-source reconciliation, drift, calendar and session validation are not implemented.
 - **Daily bars, one session close.** The 21:00 UTC close is a convention for the fixture, not an exchange calendar.
-- **Nothing is deleted.** Snapshots, datasets and their bytes are kept; there is no delete endpoint yet. An owner can keep 50 stores and, separately, 200 snapshots: a store run on a new instant or view makes a snapshot, and must not use up the room fixtures need. An owner at a limit stays there until deletion exists (M5). A failed registration can leave an orphan blob in the content-addressed store, which is harmless.
+- **Counts and bytes.** An owner can keep 50 stores and, separately, 200 snapshots, and a byte quota (above). An owner at a limit deletes unused datasets or versions to make room. A failed registration can still leave an orphan blob, which counts toward no one's quota and is collected only if a version naming it is later deleted.
 - **Experiment summaries name the specification's dataset.** An experiment's list and detail views label it from its specification (for example "Geometric Brownian motion · seed 42"), even when its runs read a store. Each run's provenance and the research note name the snapshot.
 - **Single-asset runs.** A research run reads one member of a universe, because the strategy contract is single-asset (gap analysis risk 7). Portfolio runs over a whole universe are later work.
 - **Engine fingerprint.** The data-lab modules are not in `provenance.ENGINE_SOURCES`, so adding them did not mark old runs' reruns as "Research engine" changed. A later change to an adjustment formula does not reach existing snapshots either: a snapshot is materialized once per (store, universe, instant, view) and reused, so a rerun reads the snapshot its original read. Only a new request uses the new formula. The snapshot's lineage records the methodology it was built with.
-- **No frontend.** The pages of PRD §8.3 (catalogue, explorer, corporate actions explorer, PIT explorer, quality dashboard, lineage viewer) are M5. The research UI does not offer a store run yet.
+- **Research UI.** The Data Lab pages read and manage datasets; the research UI does not offer a store run yet.
 - **Idempotency keys.** A repeated `Idempotency-Key` on a run start returns the first run even if the second request named a different store source, as for any other body.
