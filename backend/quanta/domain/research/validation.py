@@ -28,12 +28,23 @@ def segment(bars, signals, start, end, costs):
 
 
 def best_index(metrics_list) -> int:
-    """Highest Sharpe; undefined Sharpe never wins; ties go to the earlier configuration."""
-    best = 0
+    """Highest Sharpe; undefined Sharpe never wins; ties go to the earlier configuration.
+
+    A failed configuration (None: it has no signals) is never chosen."""
+    best = None
     for i, metrics in enumerate(metrics_list):
-        if sharpe_of(metrics) > sharpe_of(metrics_list[best]):
+        if metrics is None:
+            continue
+        if best is None or sharpe_of(metrics) > sharpe_of(metrics_list[best]):
             best = i
     return best
+
+
+def _in_sample(bars, signal_sets, start, end, costs) -> list[dict | None]:
+    return [
+        segment(bars, s, start, end, costs)["metrics"] if s is not None else None
+        for s in signal_sets
+    ]
 
 
 def decay(in_sample, out_of_sample):
@@ -63,7 +74,7 @@ def train_test(bars, signal_sets, configs, base_index, costs, split):
             "reason": f"A {split:.0%} split of {n} bars leaves fewer than {MIN_TRAIN} "
             f"training or {MIN_TEST} test bars.",
         }
-    in_sample = [segment(bars, s, 0, cut, costs)["metrics"] for s in signal_sets]
+    in_sample = _in_sample(bars, signal_sets, 0, cut, costs)
     chosen = best_index(in_sample)
     base_oos = segment(bars, signal_sets[base_index], cut, n, costs)["metrics"]
     chosen_oos = (
@@ -117,7 +128,7 @@ def walk_forward(bars, signal_sets, configs, base_index, costs, validation):
         }
     rows, choices = [], []
     for k, (a, b, c, d) in enumerate(windows):
-        in_sample = [segment(bars, s, a, b, costs)["metrics"] for s in signal_sets]
+        in_sample = _in_sample(bars, signal_sets, a, b, costs)
         chosen = best_index(in_sample)
         choices.append(chosen)
         oos = segment(bars, signal_sets[chosen], c, d, costs)["metrics"]

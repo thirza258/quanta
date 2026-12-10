@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
@@ -11,6 +11,7 @@ from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
 from quanta.services import experiments as service
+from quanta.services import jobs
 
 router = APIRouter(prefix="/api/v1/research", tags=["Research registry"])
 
@@ -18,6 +19,17 @@ router = APIRouter(prefix="/api/v1/research", tags=["Research registry"])
 def _limit_runs(request: Request, user: User | None):
     # A run forks dozens of sandbox processes, so it has a stricter budget than `compute`.
     limiter.check(key(request, "research", user), maximum=6, seconds=60)
+
+
+# Optional on every request that starts a run: repeating a key returns the run (and
+# job) the first request started, instead of starting another.
+IdempotencyKey = Header(
+    None,
+    alias="Idempotency-Key",
+    min_length=1,
+    max_length=jobs.KEY_MAX,
+    pattern=r"^[\x21-\x7e]+$",
+)
 
 
 @router.get("/options")
@@ -37,10 +49,11 @@ def create(
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
     if payload.run:
         _limit_runs(request, user)
-    return service.create(db, account, payload)
+    return service.create(db, account, payload, idempotency_key)
 
 
 @router.get("/experiments/{experiment_id}")
@@ -72,9 +85,10 @@ def start(
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
     _limit_runs(request, user)
-    return service.start_run(db, account, experiment_id)
+    return service.start_run(db, account, experiment_id, idempotency_key)
 
 
 @router.get("/runs/{run_id}")
@@ -89,9 +103,16 @@ def rerun(
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
     _limit_runs(request, user)
-    return service.rerun(db, account, run_id)
+    return service.rerun(db, account, run_id, idempotency_key)
+
+
+@router.post("/runs/{run_id}/cancel", status_code=202)
+def cancel(run_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
+    """Cancel a queued or running run. Idempotent; another owner's run is a 404."""
+    return service.cancel_run(db, account, run_id)
 
 
 @router.get("/experiments/{experiment_id}/report")

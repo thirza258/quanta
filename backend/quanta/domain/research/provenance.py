@@ -39,6 +39,8 @@ ENGINE_SOURCES = (
     "execution/sandbox_worker.py",
 )
 TOLERANCE = 1e-9
+# The pinned dependency set: in the checkout, and where the API image copies it.
+LOCKFILES = (PROJECT / "backend" / "requirements.lock", PROJECT / "requirements.lock")
 
 
 def canonical(value) -> bytes:
@@ -76,13 +78,17 @@ ENVIRONMENT = _environment()
 
 
 @lru_cache(maxsize=1)
-def git_commit() -> str | None:
-    """The deployed commit, from QUANTA_GIT_COMMIT or the checkout; None when unknowable."""
+def code_revision() -> tuple[str | None, str]:
+    """The deployed commit and where it came from.
+
+    The source is `env` (QUANTA_GIT_COMMIT), `git` (the checkout) or `unknown`, in
+    which case the commit is None.
+    """
     configured = os.getenv("QUANTA_GIT_COMMIT", "").strip()
     if configured:
-        return configured[:64]
+        return configured[:64], "env"
     if not (PROJECT / ".git").exists():
-        return None
+        return None, "unknown"
     try:
         result = subprocess.run(
             ["git", "-C", str(PROJECT), "rev-parse", "HEAD"],
@@ -91,9 +97,59 @@ def git_commit() -> str | None:
             timeout=2,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return None
+        return None, "unknown"
     commit = result.stdout.strip()
-    return commit if result.returncode == 0 and len(commit) == 40 else None
+    if result.returncode == 0 and len(commit) == 40:
+        return commit, "git"
+    return None, "unknown"
+
+
+def git_commit() -> str | None:
+    """The deployed commit, from QUANTA_GIT_COMMIT or the checkout; None when unknowable."""
+    return code_revision()[0]
+
+
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _engine_library() -> tuple[int | None, str | None]:
+    """The C++ engine's ABI and library digest; None for whatever cannot be read."""
+    try:
+        from quanta import engine as native
+
+        path = Path(os.environ.get("QUANTA_ENGINE_LIB") or native.LIBRARY)
+    except Exception:
+        return None, None
+    library_sha = _file_sha256(path)
+    try:
+        abi = int(native.library().qs_abi_version())
+    except Exception:
+        abi = None
+    return abi, library_sha
+
+
+@lru_cache(maxsize=1)
+def lineage_environment() -> dict:
+    """Environment facts recorded for lineage, beside ENVIRONMENT.
+
+    They are deliberately not part of ENVIRONMENT["sha256"], and `compare` never reads
+    them, so runs stored before they existed keep their verdicts. Read once per process,
+    on the first run, so the engine library is not loaded at import. Nothing here may
+    fail a run: an unreadable fact is None.
+    """
+    abi, library_sha = _engine_library()
+    image = os.getenv("QUANTA_IMAGE", "").strip()
+    return {
+        "lockfile_sha256": next(filter(None, map(_file_sha256, LOCKFILES)), None),
+        "engine_abi": abi,
+        "engine_lib_sha256": library_sha,
+        "image": image[:256] or None,
+        "cpu_count": os.cpu_count(),
+    }
 
 
 def compare(original: dict, rerun: dict) -> dict:

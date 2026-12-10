@@ -97,9 +97,14 @@ def execute(
     ]
     signal_sets: list[list[bool] | None] = [None] * len(configs)
     signal_sets[base_index] = base["signals"]
+    # A configuration the strategy fails on is a failed trial, not a failed run: it keeps
+    # its place in the grid with no signals and no metrics, still counts as a trial, and
+    # is never selected. Only the base configuration must run.
+    failed = []
     for i, output in zip(others, outputs[len(cuts) : len(cuts) + len(others)]):
         if "error" in output:
-            raise StrategyFailure(f"Configuration {configs[i]} failed: {output['error']}")
+            failed.append({"index": i, "params": configs[i], "error": output["error"]})
+            continue
         signal_sets[i] = output["signals"]
     path_signals = outputs[len(cuts) + len(others) :]
     for (seed, _), output in zip(alternates, path_signals):
@@ -125,10 +130,14 @@ def execute(
 
     progress("robustness", done[0], total)
     evaluations = [
-        headline if i == base_index else evaluate(bars, signal_sets[i], costs)
+        headline
+        if i == base_index
+        else None
+        if signal_sets[i] is None
+        else evaluate(bars, signal_sets[i], costs)
         for i in range(len(configs))
     ]
-    grid = [e["metrics"] for e in evaluations]
+    grid = [e["metrics"] if e is not None else {} for e in evaluations]
     surface = robustness.surface(configs, grid, spec.strategy.parameters, base_index)
     stress = robustness.cost_stress(bars, base["signals"], costs)
     seeds = {
@@ -160,8 +169,10 @@ def execute(
     done[0] += 1
 
     progress("diagnostics", done[0], total)
-    trial_sharpes = [per_period_sharpe(e["returns"]) for e in evaluations]
-    returns = [e["returns"] for e in evaluations]
+    trial_sharpes = [
+        per_period_sharpe(e["returns"]) if e is not None else None for e in evaluations
+    ]
+    returns = [e["returns"] for e in evaluations if e is not None]
     matrix = [list(row) for row in zip(*returns)]
     years = yearly_pnl(headline["result"], costs.capital)
     diagnostic = {
@@ -223,6 +234,10 @@ def execute(
         "robustness": {"surface": surface, "costs": stress, "seeds": seeds},
         "diagnostics": diagnostic,
     }
+    if failed:
+        # Only when one failed: a key every result carried would change the digest of
+        # every run, and make each rerun of a stored run "different".
+        results["failed_configurations"] = failed
     checks = redteam.checks(results)
     results["redteam"] = {"checks": checks, "risk": redteam.risk(checks)}
     done[0] += 1

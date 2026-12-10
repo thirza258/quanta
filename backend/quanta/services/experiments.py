@@ -1,12 +1,13 @@
 """Experiment registry: ownership, versions, the run queue and reproduction.
 
 An experiment holds a hypothesis, a specification and a write-up. Each run
-freezes the specification, executes in a background job (the sandbox calls in
-parallel, results in submission order) and stores results with provenance.
-Status, progress and a heartbeat live in the database, so any request can
-follow a run, and a run whose process died is reported as interrupted instead
-of spinning for ever. Every query is scoped to the owner: a signed-in account
-or the signed guest cookie the simulator already uses.
+freezes the specification and gets a job (services.jobs) that a worker claims and
+executes (the sandbox calls in parallel, results in submission order); the run
+stores results with provenance. Status, progress and a heartbeat live in the
+database, so any request can follow a run, and a run whose worker died is
+recovered or reported as interrupted instead of spinning for ever. Every query is
+scoped to the owner: a signed-in account or the signed guest cookie the simulator
+already uses.
 """
 
 from __future__ import annotations
@@ -31,8 +32,16 @@ from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 import quanta
-from quanta.db.models import DatasetVersion, ResearchExperiment, ResearchRun, StrategyVersion
+from quanta.core.config import DATA_DIR
+from quanta.db.models import (
+    DatasetVersion,
+    ResearchExperiment,
+    ResearchJob,
+    ResearchRun,
+    StrategyVersion,
+)
 from quanta.db.session import engine
+from quanta.domain.analytics import DatasetParams
 from quanta.domain.research import pipeline, provenance, redteam, report
 from quanta.domain.research.diagnostics import data_quality
 from quanta.domain.research.spec import (
@@ -44,8 +53,9 @@ from quanta.domain.research.spec import (
     ExperimentSpec,
     expand_grid,
 )
+from quanta.execution import control as job_control
 from quanta.execution import runner
-from quanta.services import market_data
+from quanta.services import artifacts, jobs, market_data
 
 log = logging.getLogger("quanta.research")
 if not log.handlers:
@@ -56,19 +66,20 @@ if not log.handlers:
     log.propagate = False
 
 WORKERS = max(1, int(os.getenv("QUANTA_RESEARCH_WORKERS", str(min(4, os.cpu_count() or 2)))))
+# Embedded mode runs jobs here (services.jobs); the external worker has its own pool.
 JOBS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="quanta-research")
 SANDBOX = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="quanta-research-sandbox")
-MAX_PENDING = 8
+# Active jobs (queued, running, cancelling) across every process before starts are refused.
+MAX_PENDING = int(os.getenv("QUANTA_RESEARCH_QUEUE", "8"))
 MAX_EXPERIMENTS = 200
 STALE_RUNNING = 90
 STALE_QUEUED = 600
 ACTIVE = ("queued", "running")
 TITLE_MAX, HYPOTHESIS_MIN, HYPOTHESIS_MAX, NOTEBOOK_MAX = 120, 12, 2000, 8000
-_pending = 0
-_pending_lock = threading.Lock()
 _version_lock = threading.Lock()
-# Serializes the active-run check with the insert, so one owner cannot queue two runs at once.
-_enqueue_lock = threading.Lock()
+# Jobs this process submitted to JOBS (embedded mode) that have not returned yet.
+_dispatched: set[str] = set()
+_dispatch_lock = threading.Lock()
 SUMMARY_METRICS = ("cagr", "sharpe", "max_drawdown", "turnover", "total_return")
 
 
@@ -158,17 +169,20 @@ def _stale(run: ResearchRun) -> bool:
 
 
 def _settle(db: Session, runs: list[ResearchRun]) -> None:
-    """Report runs whose worker vanished (restart, reload, crash) as interrupted."""
-    changed = False
-    for run in runs:
-        if _stale(run):
-            run.status = "interrupted"
-            run.error = "The server stopped before this run finished. Start it again."
-            run.finished_at = _now()
-            db.add(run)
-            changed = True
-    if changed:
-        db.commit()
+    """Report runs whose worker vanished (restart, reload, crash) as interrupted.
+
+    Their jobs end with them, in the same transaction, which frees the owner's slot.
+    A live worker keeps its run's heartbeat fresh, so only a dead one gets here."""
+    stale = [run for run in runs if _stale(run)]
+    if not stale:
+        return
+    for run in stale:
+        run.status = "interrupted"
+        run.error = jobs.INTERRUPTED
+        run.finished_at = _now()
+        db.add(run)
+    jobs.close_for_runs(db, [run.id for run in stale], "failed", jobs.INTERRUPTED)
+    db.commit()
 
 
 def _runs(db: Session, experiment_id: str, full: bool = False) -> list[ResearchRun]:
@@ -241,7 +255,7 @@ def _dataset_label(spec: dict) -> str:
     return f"{name} · seed {params['seed']} · {params['years']}y"
 
 
-def _run_view(run: ResearchRun, full: bool = False) -> dict:
+def _run_view(run: ResearchRun, full: bool = False, job: ResearchJob | None = None) -> dict:
     view = {
         "id": run.id,
         "experiment_id": run.experiment_id,
@@ -259,6 +273,8 @@ def _run_view(run: ResearchRun, full: bool = False) -> dict:
         "started_at": run.started_at,
         "finished_at": run.finished_at,
         "duration_ms": run.duration_ms,
+        # How the run executes: state, attempts, deadline and usage (None before M3).
+        "job": jobs.view(job),
     }
     if full:
         view.update(spec=run.spec, provenance=run.provenance, results=run.results)
@@ -286,6 +302,7 @@ def _summary(exp: ResearchExperiment, runs: list[ResearchRun]) -> dict:
 
 def _detail(db: Session, exp: ResearchExperiment) -> dict:
     runs = _runs(db, exp.id)
+    job_of = jobs.for_runs(db, [run.id for run in runs])
     current = _current(runs)
     full = db.get(ResearchRun, current.id) if current else None
     reproduction = _reproduction(runs, current)
@@ -315,9 +332,9 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
         "strategy_versions": [
             {"version": v.version, "sha256": v.sha256, "created_at": v.created_at} for v in versions
         ],
-        "runs": [_run_view(r) for r in runs],
-        "active_run": _run_view(active) if active else None,
-        "current": _run_view(full, full=True) if full else None,
+        "runs": [_run_view(r, job=job_of.get(r.id)) for r in runs],
+        "active_run": _run_view(active, job=job_of.get(active.id)) if active else None,
+        "current": _run_view(full, full=True, job=job_of.get(full.id)) if full else None,
         "reproduction": reproduction,
     }
 
@@ -355,7 +372,11 @@ def get_experiment(db: Session, owner: str, experiment_id: str) -> dict:
     return _detail(db, _owned(db, owner, experiment_id))
 
 
-def create(db: Session, owner: str, payload: ExperimentCreate) -> dict:
+def create(db: Session, owner: str, payload: ExperimentCreate, key: str | None = None) -> dict:
+    if payload.run and key:
+        replayed = _replay(db, owner, key, "run")
+        if replayed is not None:
+            return _detail(db, _owned(db, owner, replayed[0].experiment_id))
     count = db.exec(
         select(func.count())
         .select_from(ResearchExperiment)
@@ -391,13 +412,18 @@ def create(db: Session, owner: str, payload: ExperimentCreate) -> dict:
     db.refresh(exp)
     if payload.run:
         try:
-            _enqueue(db, owner, exp, payload.spec, "run")
+            run, _ = _enqueue(db, owner, exp, payload.spec, "run", key=key, same_experiment=False)
         except HTTPException:
             # The queue refused the run before inserting it (full, or another run won the
             # race): register nothing, so retrying the request cannot leave a duplicate.
             db.delete(exp)
             db.commit()
             raise
+        if run.experiment_id != exp.id:
+            # The same request, sent twice at once: the other copy registered it.
+            db.delete(exp)
+            db.commit()
+            return _detail(db, _owned(db, owner, run.experiment_id))
     return _detail(db, exp)
 
 
@@ -431,6 +457,8 @@ def delete(db: Session, owner: str, experiment_id: str) -> dict:
     runs = _runs(db, exp.id)
     if any(r.status in ACTIVE for r in runs):
         raise HTTPException(409, "Wait for the run in progress to finish before deleting.")
+    artifacts.delete_for_experiment(db, owner, exp.id, [run.id for run in runs])
+    jobs.delete_for_runs(db, [run.id for run in runs])
     for run in runs:
         db.delete(run)
     db.flush()
@@ -494,74 +522,133 @@ def _strategy_version(db: Session, owner: str, name: str, code: str) -> Strategy
     raise HTTPException(503, "Could not register the strategy version. Try again.")
 
 
-def _enqueue(db, owner, exp, spec: ExperimentSpec, kind: str, rerun_of: str | None = None) -> dict:
-    with _enqueue_lock:
-        return _enqueue_locked(db, owner, exp, spec, kind, rerun_of)
+def _replay(
+    db: Session,
+    owner: str,
+    key: str,
+    kind: str,
+    experiment_id: str | None = None,
+    rerun_of: str | None = None,
+) -> tuple[ResearchRun, ResearchJob] | None:
+    """The run an earlier request with this Idempotency-Key started, if any.
+
+    The same key for a different request (another experiment, kind or original) is a
+    client error: it is refused rather than answered with an unrelated run."""
+    job = jobs.by_key(db, owner, key)
+    if job is None:
+        return None
+    run = db.get(ResearchRun, job.run_id)
+    if (
+        run is None
+        or run.kind != kind
+        or (experiment_id is not None and run.experiment_id != experiment_id)
+        or (rerun_of is not None and run.rerun_of != rerun_of)
+    ):
+        raise HTTPException(409, "This Idempotency-Key was already used for another request.")
+    _settle(db, [run])
+    return run, job
 
 
-def _enqueue_locked(db, owner, exp, spec, kind, rerun_of) -> dict:
-    global _pending
+def _enqueue(
+    db,
+    owner,
+    exp,
+    spec: ExperimentSpec,
+    kind: str,
+    rerun_of: str | None = None,
+    key: str | None = None,
+    same_experiment: bool = True,
+) -> tuple[ResearchRun, ResearchJob]:
+    """Register a run and its job in one transaction, then hand the job to a worker.
+
+    Admission lives in the job table, so it holds across API processes: the queue cap
+    counts active jobs, and a second active job for the owner violates the
+    `active_owner` unique constraint. `same_experiment` is False for a create-and-run,
+    whose duplicate registered its own experiment."""
     _guard_active(db, owner)
-    with _pending_lock:
-        if _pending >= MAX_PENDING:
-            raise HTTPException(503, "The research queue is full. Try again in a minute.")
-        _pending += 1
-    try:
-        strategy = _strategy_version(db, owner, spec.strategy.name, spec.strategy.code)
-        # The trial count is history, not specification: freeze it with the run so
-        # that a rerun repeats the original's multiple-testing context exactly.
-        if kind == "rerun":
-            prior = db.get(ResearchRun, rerun_of).spec.get("prior_trials", 0)
-        else:
-            prior = _prior_trials(owner, spec, strategy.sha256)
-        number = (
-            db.exec(
-                select(func.max(ResearchRun.number)).where(ResearchRun.experiment_id == exp.id)
-            ).one()
-            or 0
-        ) + 1
-        run = ResearchRun(
-            id=str(uuid.uuid4()),
-            experiment_id=exp.id,
-            owner=owner,
-            number=number,
-            kind=kind,
-            rerun_of=rerun_of,
-            status="queued",
-            stage="queued",
-            progress={"done": 0, "total": None},
-            spec={
-                "experiment": spec.model_dump(mode="json"),
-                "prior_trials": prior,
-                "strategy": {
-                    "id": strategy.id,
-                    "name": strategy.name,
-                    "version": strategy.version,
-                    "sha256": strategy.sha256,
-                },
+    if jobs.active_count(db) >= MAX_PENDING:
+        raise HTTPException(503, "The research queue is full. Try again in a minute.")
+    strategy = _strategy_version(db, owner, spec.strategy.name, spec.strategy.code)
+    # The trial count is history, not specification: freeze it with the run so
+    # that a rerun repeats the original's multiple-testing context exactly.
+    if kind == "rerun":
+        prior = db.get(ResearchRun, rerun_of).spec.get("prior_trials", 0)
+    else:
+        prior = _prior_trials(owner, spec, strategy.sha256)
+    number = (
+        db.exec(
+            select(func.max(ResearchRun.number)).where(ResearchRun.experiment_id == exp.id)
+        ).one()
+        or 0
+    ) + 1
+    run = ResearchRun(
+        id=str(uuid.uuid4()),
+        experiment_id=exp.id,
+        owner=owner,
+        number=number,
+        kind=kind,
+        rerun_of=rerun_of,
+        status="queued",
+        stage="queued",
+        progress={"done": 0, "total": None},
+        spec={
+            "experiment": spec.model_dump(mode="json"),
+            "prior_trials": prior,
+            "strategy": {
+                "id": strategy.id,
+                "name": strategy.name,
+                "version": strategy.version,
+                "sha256": strategy.sha256,
             },
-            heartbeat_at=time.time(),
-        )
-        db.add(run)
-        exp.updated_at = _now()
-        db.add(exp)
+        },
+        heartbeat_at=time.time(),
+    )
+    job = jobs.new(owner, run.id, key)
+    exp_id = exp.id
+    db.add(run)
+    db.add(job)
+    exp.updated_at = _now()
+    db.add(exp)
+    try:
         db.commit()
-        db.refresh(run)
-        view = _run_view(run)
-        JOBS.submit(_execute, run.id)
-    except BaseException:
-        with _pending_lock:
-            _pending -= 1
-        raise
-    return view
+    except IntegrityError:
+        # Another request won the race: the same Idempotency-Key, or another run of
+        # this owner's that became active meanwhile (possibly in another process).
+        db.rollback()
+        replayed = (
+            _replay(
+                db,
+                owner,
+                key,
+                kind,
+                experiment_id=exp_id if same_experiment else None,
+                rerun_of=rerun_of,
+            )
+            if key
+            else None
+        )
+        if replayed is not None:
+            return replayed
+        raise HTTPException(
+            409, "A research run is already in progress. Wait for it to finish."
+        ) from None
+    db.refresh(run)
+    db.refresh(job)
+    if jobs.mode() == "embedded":
+        _dispatch(job.id)
+    return run, job
 
 
-def start_run(db: Session, owner: str, experiment_id: str) -> dict:
+def start_run(db: Session, owner: str, experiment_id: str, key: str | None = None) -> dict:
     exp = _owned(db, owner, experiment_id)
-    return _enqueue(db, owner, exp, ExperimentSpec.model_validate(exp.spec), "run")
+    replayed = key and _replay(db, owner, key, "run", experiment_id=exp.id)
+    if not replayed:
+        replayed = _enqueue(db, owner, exp, ExperimentSpec.model_validate(exp.spec), "run", key=key)
+    run, job = replayed
+    return _run_view(run, job=job)
 
 
-def rerun(db: Session, owner: str, run_id: str) -> dict:
+def rerun(db: Session, owner: str, run_id: str, key: str | None = None) -> dict:
     original = db.get(ResearchRun, run_id)
     if original is None or original.owner != owner:
         raise HTTPException(404, "Run not found.")
@@ -570,28 +657,52 @@ def rerun(db: Session, owner: str, run_id: str) -> dict:
     if original is None or original.status != "completed":
         raise HTTPException(409, "Only a completed run can be reproduced.")
     exp = _owned(db, owner, original.experiment_id)
-    spec = ExperimentSpec.model_validate(original.spec["experiment"])
-    return _enqueue(db, owner, exp, spec, "rerun", rerun_of=original.id)
+    replayed = key and _replay(db, owner, key, "rerun", rerun_of=original.id)
+    if not replayed:
+        spec = ExperimentSpec.model_validate(original.spec["experiment"])
+        replayed = _enqueue(db, owner, exp, spec, "rerun", rerun_of=original.id, key=key)
+    run, job = replayed
+    return _run_view(run, job=job)
 
 
-def get_run(db: Session, owner: str, run_id: str) -> dict:
+def _owned_run(db: Session, owner: str, run_id: str) -> ResearchRun:
     run = db.get(ResearchRun, run_id)
     if run is None or run.owner != owner:
         raise HTTPException(404, "Run not found.")
+    return run
+
+
+def get_run(db: Session, owner: str, run_id: str) -> dict:
+    run = _owned_run(db, owner, run_id)
     _settle(db, [run])
-    return _run_view(run, full=True)
+    return _run_view(run, full=True, job=jobs.for_runs(db, [run.id]).get(run.id))
+
+
+def cancel_run(db: Session, owner: str, run_id: str) -> dict:
+    """Cancel a queued or running run. Repeating it, or cancelling an ended run, changes
+    nothing and answers with the run as it is."""
+    run = _owned_run(db, owner, run_id)
+    _settle(db, [run])
+    job = jobs.cancel(db, run)
+    return _run_view(run, job=job)
 
 
 # ---------------------------------------------------------------- the job
 
 
 class _Progress:
-    """Throttled, thread-safe progress and heartbeat writes from a running job."""
+    """Throttled, thread-safe progress and heartbeat writes from a running job.
 
-    def __init__(self, run_id: str):
+    Each report is also where a stopped job (cancelled, past its deadline, released)
+    leaves the pipeline: `control.check()` raises Stopped."""
+
+    def __init__(self, run_id: str, control: job_control.Control | None = None):
         self.run_id, self.lock, self.stage, self.last = run_id, threading.Lock(), None, 0.0
+        self.control = control
 
     def __call__(self, stage: str, done: int, total: int) -> None:
+        if self.control is not None:
+            self.control.check()
         with self.lock:
             now = time.time()
             if stage == self.stage and now - self.last < 0.4 and done < total:
@@ -610,28 +721,38 @@ class _Progress:
                 db.commit()
 
 
-def _run_many(code: str):
-    def run_many(jobs, on_done):
-        def one(job):
-            data, params = job
+def _run_many(code: str, control: job_control.Control | None = None):
+    def run_many(calls, on_done):
+        def one(call):
+            if control is not None:
+                control.check()  # a stopped job starts no further sandbox process
+            data, params = call
             try:
-                output = runner.run(code, data, params)
+                output = runner.run(code, data, params, control=control)
             except runner.ExecutionError as error:
                 output = {"error": str(error)}
             on_done()
             return output
 
-        return list(SANDBOX.map(one, jobs))
+        return list(SANDBOX.map(one, calls))
 
     return run_many
 
 
 def _dataset_version(described: dict, kind: str, bars: list[dict], bars_sha: str) -> DatasetVersion:
-    """Register the dataset's content as a version, reusing it when the content is unchanged."""
+    """Register the dataset's content as a version, reusing it when the content is unchanged.
+
+    A historical version's file bytes are kept under its SHA-256, so the version can be
+    read back after the file changes. That covers a new version and, when the file still
+    hashes to it, a version registered before bytes were kept (a backfill).
+    """
     if kind == "historical":
         source = market_data.provider("historical")
         version_sha = described["file_sha256"]
         full = None
+        artifacts.retain_dataset(
+            DATA_DIR / f"{described['settings']['symbol']}.parquet", version_sha
+        )
     else:
         version_sha, full = bars_sha, bars
     key = described["key"]
@@ -683,6 +804,44 @@ def _dataset_row(key, version, version_sha, kind, described, full) -> DatasetVer
     )
 
 
+def load_version(version: DatasetVersion) -> bytes:
+    """The bytes a dataset version was registered with, verified against its SHA-256.
+
+    For an import: the Parquet file as it was kept. For generated data, which keeps no
+    bytes: the canonical JSON of the bars regenerated from the version's settings, the
+    same bytes its SHA-256 was taken over. Raises artifacts.ContentNotRetained when an
+    import's bytes were never kept, and artifacts.ContentMismatch when the bytes no
+    longer hash to the version.
+    """
+    if version.kind == "historical":
+        return artifacts.read_dataset(version.sha256)
+    params = DatasetParams(**version.meta["settings"])
+    data = provenance.canonical(market_data.provider("synthetic").bars(params))
+    if hashlib.sha256(data).hexdigest() != version.sha256:
+        raise artifacts.ContentMismatch(
+            f"Dataset version {version.key}@v{version.version}: the regenerated bars do "
+            "not match its SHA-256 and were refused."
+        )
+    return data
+
+
+def _configuration(spec_json: dict) -> dict:
+    """What `config_sha256` covers: data, grid and base, costs and validation, not code.
+
+    Stored runs were fingerprinted with exactly this shape; changing it turns every
+    rerun of a stored run "different".
+    """
+    return {
+        "dataset": spec_json["dataset"],
+        "strategy": {
+            "parameters": spec_json["strategy"]["parameters"],
+            "base": spec_json["strategy"]["base"],
+        },
+        "costs": spec_json["costs"],
+        "validation": spec_json["validation"],
+    }
+
+
 def _trial_keys(experiment: dict, strategy_sha: str) -> set[str]:
     """One key per configuration a run evaluates: the code, the data it saw and its params.
 
@@ -716,28 +875,103 @@ def _prior_trials(owner: str, spec: ExperimentSpec, strategy_sha: str) -> int:
     return len(earlier - _trial_keys(spec.model_dump(mode="json"), strategy_sha))
 
 
-def _finish(run_id: str, **changes) -> None:
+def _finish(
+    run_id: str,
+    held: jobs.Claim | None = None,
+    artifact=None,
+    job_state: str = "completed",
+    job_error: str | None = None,
+    usage: dict | None = None,
+    **changes,
+) -> None:
+    """Write a running run's final state, with its job's; `artifact`, if given, too.
+
+    Fenced: with `held`, nothing is written unless this attempt still holds the job (its
+    lease may have run out and another worker taken the run)."""
     with Session(engine) as db:
+        job = jobs.owned(db, held) if held is not None else None
+        if held is not None and job is None:
+            return
         run = db.get(ResearchRun, run_id)
         # A reader may have declared the run interrupted (its heartbeat went quiet) and let
         # the owner start another; never bring it back, or two runs would be live at once.
         if run is None or run.status != "running":
+            if job is not None:
+                jobs.close(job, "failed", "The run ended before its job finished.", usage)
+                db.add(job)
+                db.commit()
             return
         for key, value in changes.items():
             setattr(run, key, value)
         run.heartbeat_at = time.time()
         db.add(run)
+        if job is not None:
+            jobs.close(job, job_state, job_error, usage)
+            db.add(job)
+        if artifact is not None:
+            db.add(artifact)
         db.commit()
 
 
-def _execute(run_id: str) -> None:
-    global _pending
+def _usage(held: jobs.Claim | None) -> dict | None:
+    return held.control.usage(shared=held.shared) if held is not None else None
+
+
+def _stopped(run_id: str, held: jobs.Claim | None, reason: str, started: float) -> None:
+    """End a job its worker stopped: cancelled, past its deadline, released or lost."""
+    duration = round((time.perf_counter() - started) * 1000)
+    if reason == "cancelled":
+        _finish(
+            run_id,
+            held,
+            job_state="cancelled",
+            job_error=jobs.CANCELLED_RUNNING,
+            usage=_usage(held),
+            status="failed",
+            stage="cancelled",
+            error=jobs.CANCELLED_RUNNING,
+            finished_at=_now(),
+            duration_ms=duration,
+        )
+    elif reason == "deadline":
+        seconds = held.deadline_seconds if held is not None else jobs.RUN_DEADLINE
+        message = f"The run exceeded its {seconds:g}-second deadline and was stopped."
+        _finish(
+            run_id,
+            held,
+            job_state="failed",
+            job_error=message,
+            usage=_usage(held),
+            status="failed",
+            stage="failed",
+            error=message,
+            finished_at=_now(),
+            duration_ms=duration,
+        )
+    elif reason == "released" and held is not None:
+        jobs.release(engine, held)
+    # "lost": another worker, or a reader, owns the run now. Write nothing.
+
+
+def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
+    """Run one research run: data, pipeline, provenance, then the final write.
+
+    A worker calls it with the job it claimed (`held`); its control stops the run when
+    the owner cancels it, the deadline passes or the worker shuts down."""
+    control = held.control if held is not None else None
+    if control is not None:
+        control.begin()
     started = time.perf_counter()
     record = {"event": "research_run", "run_id": run_id}
+    if held is not None:
+        record.update(job_id=held.job_id, attempt=held.attempts)
     try:
         with Session(engine) as db:
             run = db.get(ResearchRun, run_id)
             if run is None or run.status != "queued":
+                if held is not None:
+                    jobs.abandon(engine, held, "The run was no longer queued when its job started.")
+                record.update(status="skipped")
                 return
             run.status, run.stage, run.started_at = "running", "data", _now()
             run.heartbeat_at = time.time()
@@ -746,10 +980,13 @@ def _execute(run_id: str) -> None:
             spec = ExperimentSpec.model_validate(run.spec["experiment"])
             strategy = run.spec["strategy"]
             kind, rerun_of = run.kind, run.rerun_of
+            owner, experiment_id, number = run.owner, run.experiment_id, run.number
             prior = run.spec.get("prior_trials", 0)
             record.update(
                 experiment_id=run.experiment_id, kind=kind, strategy_version=strategy["version"]
             )
+        if held is not None:
+            held.executing = True
         source = market_data.provider(spec.dataset.kind)
         described = source.describe(spec.dataset.params)
         bars = source.bars(spec.dataset.params)
@@ -757,30 +994,26 @@ def _execute(run_id: str) -> None:
         version = _dataset_version(described, spec.dataset.kind, bars, bars_sha)
         record["dataset_version"] = f"{version.key}@v{version.version}"
         results = pipeline.execute(
-            spec, bars, _run_many(spec.strategy.code), _Progress(run_id), prior
+            spec, bars, _run_many(spec.strategy.code, control), _Progress(run_id, control), prior
         )
-        spec_json = spec.model_dump(mode="json")
-        configuration = {
-            "dataset": spec_json["dataset"],
-            "strategy": {
-                "parameters": spec_json["strategy"]["parameters"],
-                "base": spec_json["strategy"]["base"],
-            },
-            "costs": spec_json["costs"],
-            "validation": spec_json["validation"],
-        }
+        configuration = _configuration(spec.model_dump(mode="json"))
+        commit, revision_source = provenance.code_revision()
         prov = {
             "quanta_version": quanta.__version__,
             "engine": provenance.ENGINE,
-            "environment": provenance.ENVIRONMENT,
+            # Lineage facts sit beside the fingerprinted ones; ENVIRONMENT goes last so its
+            # sha256, the value reruns compare, can never be overwritten.
+            "environment": {**provenance.lineage_environment(), **provenance.ENVIRONMENT},
             "runtime": os.getenv("QUANTA_SANDBOX", "guided"),
-            "git_commit": provenance.git_commit(),
+            "git_commit": commit,
+            "code_revision_source": revision_source,
             "dataset": {
                 "kind": spec.dataset.kind,
                 "key": version.key,
                 "label": described["label"],
                 "source": described["source"],
                 "version": version.version,
+                "version_id": version.id,
                 "version_sha256": version.sha256,
                 "sha256": bars_sha,
                 "bars": len(bars),
@@ -808,6 +1041,18 @@ def _execute(run_id: str) -> None:
         duration = round((time.perf_counter() - started) * 1000)
         _finish(
             run_id,
+            held,
+            usage=_usage(held),
+            artifact=artifacts.results_artifact(
+                run_id=run_id,
+                owner=owner,
+                experiment_id=experiment_id,
+                number=number,
+                kind=kind,
+                rerun_of=rerun_of,
+                results=results,
+                prov=prov,
+            ),
             status="completed",
             stage="completed",
             results=results,
@@ -831,10 +1076,17 @@ def _execute(run_id: str) -> None:
             result_sha256=prov["result_sha256"],
             verdict=(reproduction or {}).get("verdict"),
         )
+    except job_control.Stopped as stopped:
+        _stopped(run_id, held, stopped.reason, started)
+        record.update(status=stopped.reason)
     except (pipeline.StrategyFailure, ValueError, ArithmeticError) as error:
         message = str(error)[:1000] or type(error).__name__
         _finish(
             run_id,
+            held,
+            job_state="failed",
+            job_error=message,
+            usage=_usage(held),
             status="failed",
             stage="failed",
             error=message,
@@ -844,28 +1096,71 @@ def _execute(run_id: str) -> None:
         record.update(status="failed", error=message)
     except Exception:
         log.exception("research run %s failed", run_id)
+        unexpected = "The research run failed unexpectedly. Try again; report it if it persists."
         _finish(
             run_id,
+            held,
+            job_state="failed",
+            job_error=unexpected,
+            usage=_usage(held),
             status="failed",
             stage="failed",
-            error="The research run failed unexpectedly. Try again; report it if it persists.",
+            error=unexpected,
             finished_at=_now(),
             duration_ms=round((time.perf_counter() - started) * 1000),
         )
         record.update(status="error")
     finally:
-        with _pending_lock:
-            _pending -= 1
         record.update(duration_ms=round((time.perf_counter() - started) * 1000), workers=WORKERS)
         log.info(json.dumps(record, default=str))
 
 
+# ---------------------------------------------------------------- embedded worker
+
+
+def start_workers() -> None:
+    """At API start-up: host the embedded worker, unless an external one runs the jobs."""
+    if jobs.mode() == "embedded":
+        from quanta.execution import worker
+
+        worker.embedded()
+
+
+def _dispatch(job_id: str) -> None:
+    """Embedded mode: have this process's worker claim and run `job_id` on JOBS.
+
+    Submitting is not claiming: until a JOBS thread claims it, the job stays queued and
+    any worker may take it. A job already submitted here is not submitted twice."""
+    with _dispatch_lock:
+        if job_id in _dispatched:
+            return
+        _dispatched.add(job_id)
+    try:
+        JOBS.submit(_work, job_id)
+    except BaseException:
+        with _dispatch_lock:
+            _dispatched.discard(job_id)
+        raise
+
+
+def _work(job_id: str) -> None:
+    from quanta.execution import worker
+
+    try:
+        worker.embedded().run_job(job_id)
+    except Exception:
+        log.exception("research job %s failed", job_id)
+    finally:
+        with _dispatch_lock:
+            _dispatched.discard(job_id)
+
+
 def idle(timeout: float = 60.0) -> bool:
-    """Wait until no research job is queued or running in this process (used by tests)."""
+    """Wait until no job this process submitted is pending or running (used by tests)."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        with _pending_lock:
-            if _pending == 0:
+        with _dispatch_lock:
+            if not _dispatched:
                 return True
         time.sleep(0.05)
     return False
@@ -879,6 +1174,20 @@ def report_file(db: Session, owner: str, experiment_id: str, fmt: str) -> tuple[
     if detail["current"] is None:
         raise HTTPException(409, "Run the experiment before exporting its research note.")
     stem = f"quanta-experiment-{detail['number']}"
+    current = detail["current"]
     if fmt == "html":
-        return report.page(detail, detail["current"]), "text/html; charset=utf-8", f"{stem}.html"
-    return report.markdown(detail, detail["current"]), "text/markdown; charset=utf-8", f"{stem}.md"
+        exported = report.page(detail, current), "text/html; charset=utf-8", f"{stem}.html"
+    else:
+        exported = report.markdown(detail, current), "text/markdown; charset=utf-8", f"{stem}.md"
+    content, media_type, filename = exported
+    artifacts.record_note(
+        db,
+        owner=owner,
+        experiment_id=experiment_id,
+        run=current,
+        content=content,
+        media_type=media_type,
+        filename=filename,
+        fmt=fmt,
+    )
+    return exported

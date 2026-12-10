@@ -21,11 +21,14 @@ from quanta.api.routes import (
 from quanta.core.http import request_guards
 from quanta.db.session import initialize
 from quanta.domain.errors import DomainError
+from quanta.services.experiments import start_workers
 
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    # Embedded mode only: an external worker (QUANTA_WORKER=external) runs the jobs.
+    start_workers()
     yield
 
 

@@ -78,7 +78,7 @@ Domain modules perform deterministic analytics, exam grading, and paper-account 
 The research registry follows the same layers:
 
 - `api/routes/experiments.py` declares the `/api/v1/research` routes, the owner dependency and the `research` rate limit.
-- `services/experiments.py` owns experiments, runs, strategy and dataset versions, the in-process background job queue and reproduction.
+- `services/experiments.py` owns experiments, runs, strategy and dataset versions, and reproduction. `services/jobs.py` is the run queue, a database table; `execution/worker.py` claims and runs its jobs, inside the API process (`QUANTA_WORKER=embedded`) or as `python -m quanta.execution.worker` (`external`).
 - `services/market_data.py` puts generated and imported bars behind one provider interface.
 - `domain/research/` holds the pure computation: specification, metrics, validation, robustness, diagnostics, the red team, provenance and the research note. Every backtest it runs goes through `domain/analytics.py`.
 

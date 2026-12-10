@@ -1,4 +1,15 @@
 name: quanta
+# What the API and the research worker share: a run's provenance records the sandbox
+# runtime and the commit of whichever process executes it, so both must agree.
+x-research-env: &research-env
+  DATABASE_URL: postgresql+psycopg://quanta:${POSTGRES_PASSWORD:-quanta-local-change-me}@postgres:5432/quanta
+  QUANTA_SANDBOX: guided
+  QUANTA_RESEARCH_WORKERS: 2
+  QUANTA_GIT_COMMIT: ${QUANTA_GIT_COMMIT:-}
+  QUANTA_STORAGE: /app/storage
+  QUANTA_DATA_DIR: /app/data
+  # Research runs execute in the worker service, never in the API process.
+  QUANTA_WORKER: external
 services:
   web:
     build:
@@ -18,11 +29,11 @@ services:
     mem_limit: 128m
     networks: [frontend]
   api:
-    build:
+    build: &backend-build
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      DATABASE_URL: postgresql+psycopg://quanta:${POSTGRES_PASSWORD:-quanta-local-change-me}@postgres:5432/quanta
+      <<: *research-env
       REDIS_URL: redis://redis:6379/0
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
@@ -36,11 +47,6 @@ services:
       FIREBASE_LOCATION: ${FIREBASE_LOCATION:-}
       FIREBASE_APP_CHECK_TOKEN: ${FIREBASE_APP_CHECK_TOKEN:-}
       FIREBASE_ID_TOKEN: ${FIREBASE_ID_TOKEN:-}
-      QUANTA_SANDBOX: guided
-      QUANTA_RESEARCH_WORKERS: 2
-      QUANTA_GIT_COMMIT: ${QUANTA_GIT_COMMIT:-}
-      QUANTA_STORAGE: /app/storage
-      QUANTA_DATA_DIR: /app/data
     volumes:
       - api_storage:/app/storage
       - market_data:/app/data
@@ -59,6 +65,50 @@ services:
     cpus: 2
     restart: unless-stopped
     networks: [frontend, backend]
+  # Claims queued research jobs from the database and runs them (docs/RESEARCH_PLATFORM.md,
+  # "M3 jobs and workers"). Same image and limits as the API; no ports, no frontend network.
+  worker:
+    build: *backend-build
+    working_dir: /app/backend
+    command: [python, -m, quanta.execution.worker]
+    environment:
+      <<: *research-env
+      QUANTA_WORKER_CONCURRENCY: 2
+      QUANTA_WORKER_GRACE: 20
+      QUANTA_WORKER_HEALTH_FILE: /tmp/quanta-worker.health
+    volumes:
+      - api_storage:/app/storage
+      - market_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 96
+    mem_limit: 1g
+    cpus: 2
+    # Longer than QUANTA_WORKER_GRACE, so running jobs finish or are released first.
+    stop_grace_period: 30s
+    healthcheck:
+      # The image's own check polls the API port; the worker touches a file each poll.
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/quanta-worker.health') > 60)",
+        ]
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    networks: [backend]
   postgres:
     image: postgres:17-alpine
     environment:

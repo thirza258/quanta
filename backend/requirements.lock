@@ -1,3 +1,4 @@
+alembic==1.20.1
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.15.1
@@ -20,6 +21,8 @@ idna==3.19
 iniconfig==2.3.0
 interface_meta==2.0.1
 jiter==0.17.0
+Mako==1.4.3
+MarkupSafe==3.0.4
 narwhals==2.26.0
 numpy==2.5.3
 openai==2.54.0

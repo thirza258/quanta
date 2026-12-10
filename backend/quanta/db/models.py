@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Column, UniqueConstraint
+from sqlalchemy import JSON, Column, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -105,6 +105,44 @@ class ResearchRun(SQLModel, table=True):
     duration_ms: int | None = None
 
 
+class ResearchJob(SQLModel, table=True):
+    """How one research run executes: its state, lease, attempts, deadline and usage.
+
+    One job per run. A worker claims a queued job atomically, holds it under a lease it
+    renews, and writes the job's final state in the same transaction as the run's.
+    `state` is queued, running, cancelling, cancelled, failed or completed.
+
+    `active_owner` holds the owner while the job is queued, running or cancelling and is
+    null once it ends. Its unique constraint is the one-active-run-per-owner admission
+    rule, held by the database across processes (nulls are distinct). Times compared
+    with the clock (`deadline_at`, `lease_until`, `heartbeat_at`) are epoch seconds.
+    Self-contained like `artifact`: no foreign key, so deleting runs deletes their jobs
+    explicitly (services.experiments.delete).
+    """
+
+    __table_args__ = (
+        UniqueConstraint("owner", "idempotency_key", name="uq_researchjob_owner_idempotency_key"),
+        UniqueConstraint("active_owner", name="uq_researchjob_active_owner"),
+        Index("ix_researchjob_state_created_at", "state", "created_at"),
+    )
+    id: str = Field(primary_key=True)
+    run_id: str = Field(unique=True, index=True)
+    owner: str
+    active_owner: str | None = None
+    state: str = "queued"
+    attempts: int = 0
+    deadline_at: float | None = None
+    lease_until: float | None = None
+    worker_id: str | None = None
+    heartbeat_at: float | None = None
+    idempotency_key: str | None = None
+    error: str | None = None
+    usage: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
 class StrategyVersion(SQLModel, table=True):
     """Content-addressed strategy source, numbered per owner and strategy name."""
 
@@ -135,6 +173,34 @@ class DatasetVersion(SQLModel, table=True):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+class Artifact(SQLModel, table=True):
+    """An output with its checksum and its producer: a run's results, an exported note.
+
+    Self-contained on purpose: no foreign key and no column on an existing table, so
+    create_all adds it to a database made before it, and a later migration baseline can
+    take it as it is. `producer_kind` names what `producer_id` points at
+    (`research_run`, `research_experiment`). `storage_ref` says where the bytes are kept,
+    or is null when they are not kept and the digest is a receipt only.
+    """
+
+    __table_args__ = (
+        UniqueConstraint(
+            "producer_kind", "producer_id", "kind", "sha256", name="uq_artifact_producer_content"
+        ),
+    )
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    kind: str
+    sha256: str = Field(index=True)
+    size: int
+    media_type: str
+    storage_ref: str | None = None
+    producer_kind: str
+    producer_id: str = Field(index=True)
+    provenance: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class AnalyticsEvent(SQLModel, table=True):
     """CS-8 Analytics event persistence."""
 
@@ -159,4 +225,3 @@ class CapstoneSubmission(SQLModel, table=True):
     rubric_feedback: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     submission_data: str
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-

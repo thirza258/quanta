@@ -32,15 +32,17 @@ The frontend has three routes. **Experiment registry** in the sidebar's Research
 
 The work happens in this order.
 
-1. **Admission.** Starting a run (creating an experiment with `run: true`, `POST …/runs`, or a rerun) passes the `research` rate limit, the owner's one-active-run check and the process queue cap.
-2. **Versioning.** The strategy source is registered as a strategy version. The prior-trial count is taken from the owner's earlier completed runs of the same strategy name, or copied from the original run for a rerun. The run is stored as `queued` with a frozen copy of the specification, and the request returns 202.
+1. **Admission.** Starting a run (creating an experiment with `run: true`, `POST …/runs`, or a rerun) passes the `research` rate limit, the owner's one-active-run check and the queue cap. Both checks read the job table, so they hold across processes (see [M3 jobs and workers](#m3-jobs-and-workers)).
+2. **Versioning.** The strategy source is registered as a strategy version. The prior-trial count is taken from the owner's earlier completed runs of the same strategy name, or copied from the original run for a rerun. The run is stored as `queued` with a frozen copy of the specification, together with its job, and the request returns 202. A worker claims the job and runs steps 3 to 10.
 3. **Data** (stage `data`). The market-data provider describes and loads the bars. The bars are hashed, and the dataset version is registered or reused.
 4. **Strategies** (stage `strategies`). The base configuration runs first, on its own. If it fails, the run fails with the sandbox's message. If the grid declares parameters but the code declares `strategy(data)`, the run fails with: `strategy(data) ignores the parameter grid. Declare strategy(data, params) and read values such as params["fast"].` The remaining jobs then run in parallel, in this order:
    - the base configuration on histories cut short, for the look-ahead test;
    - every other configuration on the full history;
    - the base configuration on each alternative synthetic path.
 
-   An error in a configuration or on a path fails the run. An error on a shortened history counts as a look-ahead failure instead.
+   An error in another configuration is a failed trial: the run continues without it (see below). An error on an alternative path fails the run. An error on a shortened history counts as a look-ahead failure instead.
+
+   A **failed configuration** keeps its place in the grid, with no signals and no metrics. It still counts as a trial in the deflated Sharpe ratio (with an undefined Sharpe ratio). It is never selected by the train/test split or by walk-forward, it is left out of the probability of backtest overfitting, and its point on the parameter surface has null metrics. The results then carry `failed_configurations`, a list of `{index, params, error}`. The key is present only when a configuration failed, so the results of every other run, and the digests of stored runs, are unchanged.
 5. **Headline.** The look-ahead comparison runs first. Then the base configuration is backtested, with buy-and-hold and a trend baseline beside it.
 6. **Validation** (stage `validation`). The train/test split runs, then walk-forward selection unless it is switched off.
 7. **Robustness** (stage `robustness`). This stage covers the parameter surface and stability score, transaction-cost stress, and alternative market paths.
@@ -466,7 +468,9 @@ The experiment's lifecycle also lists five steps, each done or not: **Hypothesis
 
 - `queued`, then `data`;
 - the pipeline stages `strategies`, `validation`, `robustness`, `diagnostics` and `red team`;
-- finally `completed` or `failed`.
+- finally `completed`, `failed`, or `cancelled` (with status `failed`) when its owner cancelled it.
+
+A cancelled run therefore counts as failed in the lifecycle. Its job's state, `cancelled`, is what tells the two apart.
 
 Once a run has completed, the hypothesis is locked: `PATCH` with a different hypothesis returns 409. The title and the specification stay editable. `spec_changed` is true when the experiment's current specification differs from the one its current run used. Starting a run uses the current specification; a rerun uses the frozen one.
 
@@ -483,10 +487,10 @@ Each run records SHA-256 digests. A digest of a structure is taken over canonica
 | `strategy.sha256` | The strategy source text (UTF-8), the same digest as its strategy version |
 | `config_sha256` | The dataset kind and parameters, the grid and base, costs and validation settings. It excludes the strategy name and code, which `strategy.sha256` covers. |
 | `engine.sha256` | Twelve source files, read in this order: `domain/analytics.py`, `domain/research/{__init__, diagnostics, metrics, pipeline, redteam, robustness, spec, validation}.py`, `execution/native_worker.py`, `execution/runner.py`, `execution/sandbox_worker.py`. Each file is hashed as its path, then its bytes, each followed by a NUL. |
-| `environment.sha256` | The Python version and implementation, the NumPy version, and the operating system and machine |
+| `environment.sha256` | The Python version and implementation, the NumPy version, and the operating system and machine. Only these four: the lineage facts recorded beside them are not covered (see [Lineage and artifacts](#lineage-and-artifacts-m1)). |
 | `result_sha256` | The whole results document |
 
-The engine and environment digests are computed once, when the API process loads the research modules, so they describe the code that produced the result. The provenance also records:
+The engine and environment digests are computed once, when the process that executes runs (the API in embedded mode, the worker in external mode) loads the research modules, so they describe the code that produced the result. The provenance also records:
 
 - the engine name and version (`quanta-research` 1.0.0);
 - the API version (`quanta.__version__`, currently 0.1.0);
@@ -573,18 +577,204 @@ The HTML page is standalone:
 
 Both formats end with the disclaimer quoted under [Research quality](#research-quality). The files are named `quanta-experiment-<number>.md` and `.html`.
 
+## Lineage and artifacts (M1)
+
+Milestone M1 of the Advanced Practical Laboratories (`docs/ADVANCED_LABS_GAP_ANALYSIS.md` §8) records more about each run. It does not change how runs are fingerprinted or compared. It adds one table and no column to an existing table, so a database created before it starts unchanged.
+
+**Schema migrations (M1b).** The schema is versioned with Alembic. Start-up applies pending revisions. A database created before migrations is adopted: it gains the tables it lacks, `artifact` among them, and is stamped at the baseline revision. From now on, every model change needs a revision. See [`docs/DATABASE_MIGRATIONS.md`](DATABASE_MIGRATIONS.md).
+
+**Retained dataset bytes.** When a run reads an imported dataset, the file's bytes are copied to `STORAGE/datasets/<first two hex characters>/<sha256>`, keyed by the version's existing SHA-256.
+
+- The bytes are hashed again before they are kept, so a file that changed between reads is never stored under the wrong version.
+- A version registered before M1 is backfilled the next time a run reads it, if the file still hashes to that version.
+- `services/experiments.py::load_version(version)` returns a version's bytes and verifies them on every read. Bytes that no longer match raise `ContentMismatch`. A version whose bytes were never kept raises `ContentNotRetained` ("content not retained").
+- Generated datasets keep no bytes. `load_version` regenerates them from the version's settings, as the canonical JSON that the SHA-256 covers, and verifies that digest the same way.
+- Keeping bytes is best-effort: a storage error is logged and never fails a run.
+
+**Artifacts.** The `Artifact` table holds one row per output:
+
+- each completed run or rerun: its results document, `kind` `run_results`, whose `sha256` is the run's `result_sha256`. The document stays inline on the run (`storage_ref` `researchrun:<id>#results`).
+- each distinct research note exported from an experiment: `kind` `research_note`. Repeated downloads of the same note add nothing. The note's bytes are not kept (`storage_ref` is null), so its digest is a receipt: it proves which note left the registry, and from which run.
+
+Each row records the owner, size, media type, producer (`research_run` or `research_experiment`, with its id) and a lineage summary. Failed and interrupted runs register nothing. Deleting an experiment deletes its runs' and its notes' artifacts in the same transaction. The table has no foreign key and a named unique constraint. The baseline migration (`0001`) creates it as it is.
+
+**Lineage keys.** Each new run's provenance also records:
+
+| Key | Value |
+| --- | --- |
+| `dataset.version_id` | The `DatasetVersion` row id |
+| `environment.lockfile_sha256` | SHA-256 of `backend/requirements.lock`, or of `requirements.lock` at the project root, where the API image copies it |
+| `environment.engine_abi` | The ABI reported by the loaded C++ engine library |
+| `environment.engine_lib_sha256` | SHA-256 of the engine library file (`QUANTA_ENGINE_LIB` when set) |
+| `environment.image` | `QUANTA_IMAGE`, when set |
+| `environment.cpu_count` | The host's logical CPU count (`os.cpu_count()`), not a container's CPU limit |
+| `code_revision_source` | `env` (from `QUANTA_GIT_COMMIT`), `git` (from the checkout) or `unknown` (the commit is null) |
+
+These keys are recorded but never compared:
+
+- `environment.sha256` still covers only the four facts listed under [Fingerprints](#fingerprints).
+- The rerun comparison reads none of the new keys, so a rerun of a run stored before M1 keeps its verdict.
+- Runs stored before M1 lack the keys. Readers must treat a missing key as "not recorded".
+- The engine facts are read once per process, on the first run. A fact that cannot be read is null.
+
+**Limits.**
+
+- No API field or screen shows the artifacts or the new keys yet. The keys appear in `GET /runs/{run_id}` under `provenance`.
+- A rerun still reads the current file. Reproducing a run from its retained bytes is the next milestone (M2).
+- Bytes are kept only for imports that a run reads after M1. A version whose file changed before that run cannot be backfilled.
+- Retained bytes are never deleted. They are shared across experiments, as dataset versions are global.
+- Compose passes an empty `QUANTA_GIT_COMMIT` and no `QUANTA_IMAGE`. A Compose deployment therefore records neither the commit nor the image until both are set. The lockfile digest has not been tested inside the API image.
+
+**Point in time.** `quanta.domain.data.pit.as_of(records, key, at)` returns the latest revision of a fact that was knowable at instant `at`, or null.
+
+- A record is visible when it is published at or before `at`, and also in effect by then when it has an effective time.
+- A restatement replaces the original only from its own publication.
+- At the same publication instant, the later ingestion wins. A record whose ingestion time is unknown loses to one whose ingestion time is known.
+- Two different records that tie on every time are refused.
+- Times must carry a time zone.
+
+It is a pure function, with no storage and no API yet.
+
+## M3 jobs and workers
+
+Milestone M3 (`docs/ADVANCED_LABS_GAP_ANALYSIS.md` §8) moves research runs onto a job table that a worker polls. There is no message broker: Redis still serves only the rate limiter. It adds one table, `researchjob` (revision `0002`), and no column to an existing table. Runs registered before it have no job and behave as before.
+
+### The job record
+
+Each run gets one job when it is enqueued.
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `queued`, `running`, `cancelling`, `cancelled`, `failed` or `completed` |
+| `attempts` | Claims so far. A release on shutdown gives its attempt back |
+| `deadline_at` | When the current attempt must stop: claim time plus `QUANTA_RUN_DEADLINE` |
+| `lease_until`, `worker_id`, `heartbeat_at` | The lease of the worker holding the job, and its last renewal |
+| `idempotency_key` | The client's `Idempotency-Key`; unique per owner |
+| `error` | Why the job did not complete |
+| `usage` | Resource use, written when the job ends (below) |
+| `active_owner` | The owner while the job is queued, running or cancelling, otherwise null; unique |
+| `created_at`, `started_at`, `finished_at` | ISO-8601 UTC |
+
+A worker writes the job's final state in the same transaction as the run's final state. Every write by a worker is fenced: it applies only while the job still records that worker and that attempt. A worker whose lease ran out therefore cannot overwrite a run that another worker has taken over.
+
+**Admission** is read from this table, so it holds across API processes. The queue cap (`QUANTA_RESEARCH_QUEUE`, default 8) counts active jobs across all processes. One active run per owner is enforced by the unique constraint on `active_owner`. A second active job for the same owner fails to insert, and the request gets 409.
+
+**Usage** has these keys:
+
+- `wall_seconds`;
+- `cpu_seconds`, the sum of `orchestration_cpu_seconds` (the CPU time of the thread that ran the pipeline) and `sandbox_cpu_seconds` (the CPU time of the sandbox processes reaped meanwhile);
+- `sandbox_processes`;
+- `peak_rss_mb` and `sandbox_peak_rss_mb`, high-water marks of the worker process and of its largest sandbox process so far;
+- `shared`, true when another job ran in the same worker at the same time.
+
+The operating system reports child-process usage per process, not per job, so when `shared` is true the sandbox figures include other jobs. The CPU and memory keys are omitted where the `resource` module is missing (Windows).
+
+### Modes
+
+`QUANTA_WORKER` chooses where runs execute:
+
+- **`embedded`** (the default, used for local development and the tests). The API process hosts the worker. Enqueueing a run submits "claim this job and run it" to the API's two-thread `quanta-research` pool. A control thread also polls every `QUANTA_WORKER_POLL` seconds for expired leases and for queued jobs that nobody in the process has taken, such as jobs left by a restart.
+- **`external`** (Compose). The API only enqueues: no registry run executes in the API process. `python -m quanta.execution.worker` claims and runs the jobs. Other computation still runs in the API: the Strategy lab's one-off executions (`POST /api/v1/sandbox/execute`, `services/research.py`, which start sandbox subprocesses from the API), the analytics endpoints and the simulator engine.
+
+The two modes share the claim, the orchestration (`services.experiments._execute`), the lease, cancellation, deadlines and recovery. They differ only in how a job reaches the worker. The external worker polls for the oldest queued job. The embedded API hands it the job it has just enqueued.
+
+### Running the worker
+
+From `backend/`, against the API's database (`DATABASE_URL`, `QUANTA_STORAGE`, `QUANTA_DATA_DIR` and `QUANTA_SANDBOX` must match the API's):
+
+```bash
+QUANTA_WORKER=external .venv/bin/uvicorn quanta.main:app        # the API, enqueue only
+.venv/bin/python -m quanta.execution.worker                     # the worker
+.venv/bin/python -m quanta.execution.worker --once              # run what is queued, then exit
+.venv/bin/python -m quanta.execution.worker --concurrency 4     # jobs at once (default 2)
+```
+
+The worker applies pending migrations at start, under the migration lock, so it can start before or after the API. It writes one JSON line when it starts and one when it stops, and each run still writes its `research_run` line, now with `job_id` and `attempt`.
+
+Several workers may poll one database. A claim is atomic. On Postgres it selects the oldest queued row with `FOR UPDATE SKIP LOCKED`. On SQLite, which has no row locks, the claim is an `UPDATE … WHERE state = 'queued'`, and only the worker whose update changed a row has the job.
+
+Compose runs one `worker` service. It uses the API image with `working_dir: /app/backend`, a read-only root, 1 GB of memory, 2 CPUs and 96 pids. It has no ports and is on the backend network only. It mounts the API's storage and data volumes. It shares the API's research settings through `x-research-env`, because provenance records the runtime and commit of the process that executes a run. Its health check fails when the file in `QUANTA_WORKER_HEALTH_FILE`, touched on every poll, is more than 60 seconds old. Scale it with `docker compose up -d --scale worker=2`.
+
+### Cancellation
+
+`POST /api/v1/research/runs/{run_id}/cancel` (owner only; 202):
+
+- **A queued job** is cancelled at once. The run becomes `failed` with stage `cancelled` and the error "Cancelled by its owner before it started."
+- **A running job** becomes `cancelling`, and the response says so. Within about a second (`CONTROL_SECONDS`), the worker's control thread notices. The job then starts no further sandbox process, the sandbox processes it is running are killed (SIGKILL), and the pipeline stops at its next progress report. The job ends `cancelled`, and the run ends `failed` with stage `cancelled`.
+- **An ended job**, or a repeated request, is left as it is. The response is the run as it stands.
+
+A run that completes before the worker notices the request completes normally: cancellation is best-effort. The validation, robustness and diagnostics stages report progress only between steps. Within a step, such as a long random-timing test, a stop takes effect only when the step ends.
+
+### Deadlines
+
+Each attempt has `QUANTA_RUN_DEADLINE` seconds (default 900) from its claim. When the deadline passes, the job is stopped as for a cancellation. The run fails with "The run exceeded its 900-second deadline and was stopped." and the job fails with the same error. The per-process sandbox limits (2 seconds for guided, 15 for Docker) still apply inside that budget.
+
+### Leases and recovery
+
+- **Renewal.** A worker holds each claimed job under a lease of `QUANTA_JOB_LEASE` seconds (default 30) and renews it every third of that. Each renewal also refreshes the run's heartbeat. A long silent stage is therefore no longer reported interrupted while its worker lives.
+- **Recovery.** Any worker that polls (the external worker on every poll, the embedded one every `QUANTA_WORKER_POLL` seconds) recovers jobs whose lease has expired:
+  - with attempts left (`QUANTA_JOB_ATTEMPTS`, default 2), the job and its run return to `queued`, and the run starts again from the beginning;
+  - out of attempts, the job fails and the run is reported `interrupted`, with the same message as before;
+  - a job being cancelled is cancelled.
+- **A stale worker.** A worker that comes back after losing its lease finds at its next check that it no longer holds the job. It stops, and writes nothing.
+- **No worker at all.** If no worker runs (an external worker that is down), readers still apply the heartbeat rule: a run is reported `interrupted` after 90 seconds without a heartbeat while running, or 600 seconds while queued, and its job fails with it.
+
+### Shutdown
+
+On SIGTERM or SIGINT the worker stops claiming. It gives its running jobs `QUANTA_WORKER_GRACE` seconds (default 20) to finish. Then it releases the rest: their sandbox processes are killed, and each job returns to `queued` with its attempt given back, as does its run, for any worker to take. A job still computing outside a sandbox call after a further 5 seconds is released in the database by the stopping worker itself. Its thread can no longer write, but the process only exits when that thread reaches the end of its current pipeline step, because Python waits for pool threads at exit. Compose's `stop_grace_period` (30 seconds) ends the wait with SIGKILL; the job is already released by then. A worker killed outright (SIGKILL, out of memory) before releasing is recovered through its expired leases.
+
+The embedded worker does not release on shutdown. Its jobs are recovered from their leases by the next process to poll.
+
+### Idempotent submission
+
+`POST /experiments` (with `run: true`), `POST /experiments/{id}/runs` and `POST /runs/{id}/rerun` accept an optional `Idempotency-Key` header: 1 to 200 printable ASCII characters, with no spaces.
+
+- Repeating a key returns the run, and its job, that the first request started, whatever state it has reached since. A repeated create returns the same experiment.
+- Two identical requests sent at once register one run.
+- The same key on a different request (another experiment, another original, or a run instead of a rerun) returns 409.
+- Keys are scoped to the owner and kept as long as the run.
+
+### Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `QUANTA_WORKER` | `embedded` | `embedded` or `external` |
+| `QUANTA_RUN_DEADLINE` | 900 | Seconds per attempt |
+| `QUANTA_JOB_LEASE` | 30 | Lease length in seconds; renewed every third |
+| `QUANTA_JOB_ATTEMPTS` | 2 | Claims before an expired lease fails the job |
+| `QUANTA_WORKER_POLL` | 1 | Seconds between polls |
+| `QUANTA_WORKER_CONCURRENCY` | 2 | Jobs per external worker |
+| `QUANTA_WORKER_GRACE` | 20 | Seconds a stopping worker waits before it releases its jobs |
+| `QUANTA_WORKER_HEALTH_FILE` | unset | File the worker touches on every poll |
+| `QUANTA_RESEARCH_QUEUE` | 8 | Active jobs across all processes before starts get 503 |
+
+### Limits that remain
+
+- **Isolation.** In external mode a registry run's orchestration (pipeline, metrics, diagnostics) runs in the worker container, not the API. Strategy code still runs in guided subprocesses of the worker, under the same limits as before. Under Compose the worker has no Docker runtime either, so full scientific Python has no stronger isolation boundary yet (gap analysis open question 4).
+- **Other computation in the API.** The Strategy lab's `POST /api/v1/sandbox/execute`, the analytics endpoints and the simulator still compute in the API process. M3 moved registry runs only.
+- **Retries.** A retry starts the run again from the beginning. There is no checkpoint, and a recovered run repeats its sandbox calls.
+- **Cancellation inside a step.** A stop waits for the current pipeline step to end, as described above.
+- **Usage accuracy.** With several jobs in one worker, the sandbox CPU and memory figures are process-wide (`shared`).
+- **Embedded shutdown.** The embedded worker relies on lease recovery, not release, when the API stops.
+- **Rate limit on replays.** The `research` rate limit is checked before the idempotency key. A replayed request spends the budget like a new one.
+- **Pre-M3 runs.** A run that was queued or running when M3 was deployed has no job. It is never executed, and readers report it interrupted.
+- **Postgres.** The claim with `SKIP LOCKED` and the constraints were tested on SQLite only. The migration tests run on Postgres when `QUANTA_TEST_POSTGRES_URL` is set; the worker tests do not.
+- **Statuses.** The run status keeps its five values. A cancelled run is `failed` with stage `cancelled`; the job state is the authoritative record. The frontend shows no cancel button yet.
+
 ## Data model
 
-Four SQLModel tables are created by the normal startup initialization, alongside the existing tables. Timestamps are ISO-8601 UTC strings.
+Six SQLModel tables are created by the start-up migrations, alongside the existing tables. Timestamps are ISO-8601 UTC strings.
 
 | Table | Fields | Notes |
 | --- | --- | --- |
 | `ResearchExperiment` | `id`, `owner`, `number`, `title`, `hypothesis`, `hypothesis_registered_at`, `spec` (JSON), `notebook` (JSON: conclusion, limitations, decision), `created_at`, `updated_at` | Numbered per owner; at most 200 per owner |
 | `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run` or `rerun`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials` and the strategy version reference), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms` | Numbered per experiment. List queries skip `results`. |
 | `StrategyVersion` | `id`, `owner`, `name`, `version`, `sha256`, `code`, `created_at` | Unique on (owner, name, sha256) |
-| `DatasetVersion` | `id`, `key`, `version`, `sha256`, `kind`, `meta` (JSON), `quality` (JSON), `created_at` | Unique on (key, sha256); global |
+| `DatasetVersion` | `id`, `key`, `version`, `sha256`, `kind`, `meta` (JSON), `quality` (JSON), `created_at` | Unique on (key, sha256); global. An import's bytes are kept outside the database, under `STORAGE/datasets/`. |
+| `Artifact` | `id`, `owner`, `kind`, `sha256`, `size`, `media_type`, `storage_ref`, `producer_kind`, `producer_id`, `provenance` (JSON), `created_at` | Unique on (producer_kind, producer_id, kind, sha256); no foreign key |
+| `ResearchJob` | `id`, `run_id`, `owner`, `active_owner`, `state`, `attempts`, `deadline_at`, `lease_until`, `worker_id`, `heartbeat_at` (Unix seconds), `idempotency_key`, `error`, `usage` (JSON), `created_at`, `started_at`, `finished_at` | One per run (unique `run_id`); unique on (owner, idempotency_key) and on `active_owner`; no foreign key |
 
-Deleting an experiment deletes its runs. Strategy and dataset versions remain.
+Deleting an experiment deletes its runs, their jobs and their artifacts, and the artifacts of its exported notes. Strategy and dataset versions, and retained dataset bytes, remain.
 
 ## HTTP API
 
@@ -593,6 +783,8 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 **Ownership.** Experiments and runs belong to the signed-in account or, for a guest, to the signed `quanta_trading_guest` cookie the simulator already uses. The cookie is issued when absent and is valid for 30 days. An experiment or run that belongs to someone else returns 404.
 
 **Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, and rerunning.
+
+**Jobs.** Every run view (in `runs`, `active_run`, `current`, `GET /runs/{run_id}` and the responses that start or cancel a run) carries `job`: `{id, state, attempts, deadline_at, heartbeat_at, error, usage, created_at, started_at, finished_at}`, or null for a run registered before M3. The three work-starting requests accept an `Idempotency-Key` header ([Idempotent submission](#idempotent-submission)).
 
 | Method | Path | Success | Purpose and errors |
 | --- | --- | --- | --- |
@@ -605,6 +797,7 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. Returns 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results |
 | POST | `/runs/{run_id}/rerun` | 202 | Reproduce a completed run. Returns 409 when it has not completed or another run is active, 503 when the queue is full, and 429 |
+| POST | `/runs/{run_id}/cancel` | 202 | Cancel a queued or running run ([Cancellation](#cancellation)). Idempotent: an ended run is returned as it is |
 | GET | `/experiments/{experiment_id}/report?format=markdown` or `html` | 200 | Download the research note. Returns 409 before the first completed run |
 
 Invalid bodies return 422. The existing request guards still apply to writes: an unlisted `Origin` returns 403, and a body over 1,500,000 bytes returns 413. Every response under `/api/v1/research` carries `Cache-Control: no-store`.
@@ -615,11 +808,12 @@ A report is sent as an attachment, with `Content-Type: text/markdown; charset=ut
 
 | Setting | Value |
 | --- | --- |
-| Runs executing at once | 2 per API process (the `quanta-research` thread pool) |
-| Sandbox threads | `QUANTA_RESEARCH_WORKERS`, which defaults to the smaller of 4 and the CPU count (2 if the CPU count is unknown), with a minimum of 1. Compose sets 2. The threads are shared by every run in the process. |
-| Queue cap | 8 runs queued or running per process; the next request gets 503 "The research queue is full. Try again in a minute." |
-| Active runs per owner | 1; another start gets 409 |
-| Stale running run | No heartbeat for 90 seconds: reported `interrupted` |
+| Runs executing at once | 2 per embedded API process (the `quanta-research` thread pool), or `QUANTA_WORKER_CONCURRENCY` per external worker |
+| Sandbox threads | `QUANTA_RESEARCH_WORKERS`, which defaults to the smaller of 4 and the CPU count (2 if the CPU count is unknown), with a minimum of 1. Compose sets 2. The threads are shared by every run in the process that executes them. |
+| Queue cap | `QUANTA_RESEARCH_QUEUE` (8) jobs queued, running or cancelling across all processes; the next request gets 503 "The research queue is full. Try again in a minute." |
+| Active runs per owner | 1, enforced by the job table; another start gets 409 |
+| Run deadline | `QUANTA_RUN_DEADLINE` (900) seconds per attempt |
+| Stale running run | No heartbeat for 90 seconds: reported `interrupted` (a live worker renews it) |
 | Stale queued run | Queued for 600 seconds: reported `interrupted` |
 
 Each strategy job is one sandbox subprocess under the same limits as the Strategy lab. A guided job has a 2-second process deadline, and an optional Docker job has a 15-second outer limit. A run makes one job per configuration, cut point and alternative path, 20 jobs with the defaults.
@@ -628,22 +822,22 @@ Each strategy job is one sandbox subprocess under the same limits as the Strateg
 
 - **When heartbeats are written.** Progress writes refresh the heartbeat as each sandbox job finishes, at most once every 0.4 seconds within a stage, and at every stage change.
 - **How staleness is applied.** It is applied lazily: any request that reads runs (listing, opening an experiment or a run, starting a run) marks stale runs `interrupted`, with the message "The server stopped before this run finished. Start it again." That is how a restart shows up, including a development `--reload`.
-- **The risk on a slow host.** The validation, robustness and diagnostics stages write no intermediate progress. So a stage that computes for more than 90 seconds on a slow or overloaded host is reported interrupted while its worker continues. The worker then discards its result instead of overwriting the `interrupted` status, because the owner may already have started another run; start the run again.
+- **Long stages.** The validation, robustness and diagnostics stages write no intermediate progress. Since M3 the worker's lease renewal refreshes the heartbeat every 10 seconds, so a long stage is not reported interrupted while its worker lives. If a reader does declare a run interrupted, the worker discards its result instead of overwriting the `interrupted` status, because the owner may already have started another run.
 
 **Logging.** Each run writes one JSON line to standard error through the `quanta.research` logger, which does not propagate to the root logger. Its fields are:
 
-- `event` (`research_run`), `run_id`, `experiment_id`, `kind`;
+- `event` (`research_run`), `run_id`, `job_id`, `attempt`, `experiment_id`, `kind`;
 - `strategy_version` and `dataset_version` (`key@vN`);
-- `status`, which is `completed`; `failed` for a strategy, validation or arithmetic error, whose message is stored; or `error` for an unexpected exception, whose traceback is logged while the run stores a generic message;
+- `status`, which is `completed`; `failed` for a strategy, validation or arithmetic error, whose message is stored; `error` for an unexpected exception, whose traceback is logged while the run stores a generic message; `cancelled`, `deadline`, `released` or `lost` when the worker stopped the job; or `skipped` when the run was no longer queued when its job was claimed;
 - `risk`, `configurations`, `engine_version`, `result_sha256`, `verdict`, `error`, `duration_ms` and `workers`.
 
-**Single-process assumption.** The run queue, the pending-run counter and the locks around run admission and version numbering live in the API process. Compose runs one uvicorn process. Several API processes would each keep their own queue and cap, and could admit two active runs for one owner at the same moment. Staleness still works across processes, because heartbeats are in the database, and version numbers stay unique because the tables also constrain `(owner, name, version)` and `(key, version)`: a process that loses the race retries with the next number.
+**Several processes.** Since M3 the queue and the admission state are in the job table, so several API processes and several workers share one queue, one cap and the one-active-run rule. Version numbers stay unique because the tables also constrain `(owner, name, version)` and `(key, version)`: a process that loses the race retries with the next number. The version-numbering lock is still per process; it only reduces those retries.
 
 ## Security
 
 - **Isolation.** Strategy code runs only in the configured sandbox, never in the API process. That is the guided interpreter in a fresh `python -I` subprocess, or the optional Docker worker; see the [README](../README.md#python-execution) for their limits. Each configuration, cut point and alternative path is a separate job. Code is limited to 20,000 characters.
 - **Ownership.** Every experiment and run query is filtered by owner, and another owner's identifiers return 404. Guest experiments stay with the guest cookie and are not carried into an account on sign-in.
-- **Load.** The `research` rate limit, the per-owner active-run rule, the process queue cap and the 200-experiment limit bound the work one client can start.
+- **Load.** The `research` rate limit, the per-owner active-run rule, the queue cap, the run deadline and the 200-experiment limit bound the work one client can start.
 - **Headers.** Research responses carry `Cache-Control: no-store`, in addition to the `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin` headers on every API response.
 - **HTML export.** Every learner-entered string, and every finding, label and fingerprint, is escaped with `html.escape`, including the title, hypothesis and write-up. Only server-generated numbers and fixed status values, such as the risk level, are inserted unescaped. The page has no script and makes no network request. Its Content-Security-Policy protects the response when a browser renders it; a downloaded file opened later does not carry the header.
 - **Markdown export.** The Markdown note inserts the title, hypothesis, conclusion and limitations as written, without escaping. Open it in a viewer that does not run embedded HTML.
@@ -683,7 +877,7 @@ These Phase 2 and Phase 3 items are outside this release:
 - **Richer event-driven strategy API.** Strategies remain vectorized long/cash signal functions, with no order callbacks, sizing, shorts or intrabar events.
 - **PDF beyond browser print.** The HTML note prints to PDF in the browser. The server generates no PDF.
 - **Normalized metric and trade tables.** Results are one JSON document per run, with at most 1,000 trades kept.
-- **Distributed queue.** Runs use in-process thread pools, with no external broker or worker fleet.
+- **Distributed queue.** Runs use a database-polled job table and `python -m quanta.execution.worker` (M3), with no external broker.
 - **Guest-to-account migration.** Guest experiments are not copied into an account on registration or sign-in.
 - **Multi-asset portfolios.** One asset per experiment.
 - **Paper and live trading.** A research result is not connected to the simulator, a broker or live orders.
