@@ -42,6 +42,10 @@ LEASE_SECONDS = float(os.getenv("QUANTA_JOB_LEASE", "30"))
 MAX_ATTEMPTS = max(1, int(os.getenv("QUANTA_JOB_ATTEMPTS", "2")))
 # Wall-clock budget of one attempt, from its claim.
 RUN_DEADLINE = float(os.getenv("QUANTA_RUN_DEADLINE", "900"))
+# Guests get no long jobs (user decision, 2026-12-10): their deadline is the smaller of the
+# two, and matches the guest study wall-time cap by default.
+GUEST_RUN_DEADLINE = float(os.getenv("QUANTA_GUEST_RUN_DEADLINE", "600"))
+
 # How often a worker checks its jobs for cancellation, the deadline and the lease.
 CONTROL_SECONDS = 1.0
 # How often an idle worker looks for queued jobs and expired leases.
@@ -51,6 +55,15 @@ QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
 ACTIVE = (QUEUED, RUNNING, CANCELLING)
 CLAIMED = (RUNNING, CANCELLING)
 TERMINAL = ("cancelled", "failed", "completed")
+
+
+def deadline_for(owner: str) -> float:
+    """Seconds a job may run: guests get the smaller of the run and guest deadlines."""
+    if owner.startswith("guest:"):
+        return min(RUN_DEADLINE, GUEST_RUN_DEADLINE)
+    return RUN_DEADLINE
+
+
 KEY_MAX = 200
 
 INTERRUPTED = "The server stopped before this run finished. Start it again."
@@ -185,15 +198,16 @@ def claim(engine: Engine, worker_id: str, job_id: str | None = None) -> Claim | 
     protects SQLite, where FOR UPDATE is not rendered."""
     for _ in range(8):
         with engine.begin() as connection:
-            query = select(c.id).where(c.state == QUEUED)
+            query = select(c.id, c.owner).where(c.state == QUEUED)
             if job_id is not None:
                 query = query.where(c.id == job_id)
             query = query.order_by(c.created_at, c.id).limit(1).with_for_update(skip_locked=True)
-            found = connection.execute(query).scalar()
-            if found is None:
+            picked = connection.execute(query).first()
+            if picked is None:
                 return None
+            found = picked.id
             now = time.time()
-            deadline = RUN_DEADLINE
+            deadline = deadline_for(picked.owner)
             claimed = connection.execute(
                 update(table)
                 .where(c.id == found, c.state == QUEUED)

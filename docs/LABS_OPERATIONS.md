@@ -28,7 +28,8 @@ The `QUANTA_` variables that M1 to M13 read. Variables not listed here (`DATABAS
 | `QUANTA_WORKER_HEALTH_FILE` | unset | research | File the worker touches on every poll, for a health check |
 | `QUANTA_JOB_LEASE` | 30 | research | Job lease in seconds, renewed every third |
 | `QUANTA_JOB_ATTEMPTS` | 2 | research | Claims before an expired lease fails the job |
-| `QUANTA_RUN_DEADLINE` | 900 | research | Seconds per run attempt, for every owner |
+| `QUANTA_RUN_DEADLINE` | 900 | research | Seconds per run attempt |
+| `QUANTA_GUEST_RUN_DEADLINE` | 600 | research | Seconds per run attempt for a guest; the smaller of this and `QUANTA_RUN_DEADLINE` applies |
 | `QUANTA_GIT_COMMIT` | unset | research | Commit recorded in provenance; otherwise `git rev-parse HEAD` |
 | `QUANTA_IMAGE` | unset | research | Image name recorded in provenance |
 | `QUANTA_MODEL_MIN_OOS_BARS` | 126 | models | Out-of-sample bars a version needs before Approved |
@@ -126,7 +127,7 @@ Ownership is per owner: a signed-in account, or a guest identified by the signed
 | Data | Dead letters kept per job | 10,000 | 10,000 | Counted, not stored |
 | Research | Experiments | 200 | 200 | 409 |
 | Research | Active research jobs | 1 per owner; `QUANTA_RESEARCH_QUEUE` (8) in all | Same | 409 for the owner; 503 when the queue is full |
-| Research | Run deadline | 900 s (`QUANTA_RUN_DEADLINE`) | 900 s | The run fails |
+| Research | Run deadline | 900 s (`QUANTA_RUN_DEADLINE`) | 600 s (`QUANTA_GUEST_RUN_DEADLINE`) | The run fails |
 | Research | Study `max_trials`; `max_wall_seconds` | 200; 3,600 s | 50; 600 s | 422 |
 | Models | Models; versions per model | 50; 50 | 5; 10 | 409 |
 | Simulator | Stored simulations | 50 | 10 | 409 |
@@ -191,7 +192,7 @@ The Docker image copies the exercises with the catalogue (`backend/Dockerfile`).
 - **Risk deletes and concurrent reports.** A portfolio or scenario delete checks for reports, then deletes. A report created between the two can name a deleted portfolio. The window is one request; reading that report still works, because a report stores its inputs.
 - **Deletion receipts accumulate.** `model_deletion` receipts are never deleted and count toward no quota.
 - **Synchronous work.** Simulations, risk reports and ingestion requests run in the API process, bounded by the caps above; they cannot be cancelled. Only research runs and studies use the job queue.
-- **Guests and research runs.** Guests have the same experiment count, one active job and run deadline as accounts; only their studies are shorter. A guest's research run can therefore take up to `QUANTA_RUN_DEADLINE`.
+- **Guests and research runs.** Guests have the same experiment count and one active job as accounts, but no long jobs: a guest's attempt stops at `QUANTA_GUEST_RUN_DEADLINE` (600 s), or at `QUANTA_RUN_DEADLINE` if that is smaller. This matches the guest study wall-time cap.
 - **Rate limits without Redis are per process.** With `REDIS_URL` set (Compose sets it) the limiter counts in Redis; without it, it counts in memory, so several API processes each allow the stated rate.
 - **One storage volume.** Blobs and results are on the local volume behind `services/blob_store.py`. There is no object storage, replication or per-owner disk isolation beyond the byte quota.
 - **Orphan files.** A failed registration can leave a blob or result file that no row names. It counts toward no quota and is collected only if a row naming it is later deleted.

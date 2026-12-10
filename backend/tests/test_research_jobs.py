@@ -598,3 +598,24 @@ def test_revision_0002_adds_the_job_table_to_earlier_and_legacy_databases(tmp_pa
             assert migrations.current(connection) == migrations.head()
             assert migrations.drift(connection) == []
         each.dispose()
+
+
+# ---------------------------------------------------------------- guest deadline
+
+
+def test_a_guests_job_gets_the_shorter_guest_deadline(client, external, monkeypatch):
+    """Guests get no long jobs: their attempt is limited by QUANTA_GUEST_RUN_DEADLINE."""
+    monkeypatch.setattr(jobs, "RUN_DEADLINE", 900.0)
+    monkeypatch.setattr(jobs, "GUEST_RUN_DEADLINE", 600.0)
+    assert jobs.deadline_for("guest:abc") == 600.0
+    assert jobs.deadline_for("user:1") == 900.0
+    # A guest deadline longer than the run deadline never extends it.
+    monkeypatch.setattr(jobs, "GUEST_RUN_DEADLINE", 5000.0)
+    assert jobs.deadline_for("guest:abc") == 900.0
+    monkeypatch.setattr(jobs, "GUEST_RUN_DEADLINE", 600.0)
+    detail = create(client)
+    job_id = job_of(detail["active_run"]["id"]).id
+    held = jobs.claim(engine, "guest-worker", job_id)
+    assert held is not None
+    assert job_of(detail["active_run"]["id"]).owner.startswith("guest:")
+    assert held.deadline_seconds == 600.0

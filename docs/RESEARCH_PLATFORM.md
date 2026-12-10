@@ -806,7 +806,7 @@ A run that completes before the worker notices the request completes normally: c
 
 ### Deadlines
 
-Each attempt has `QUANTA_RUN_DEADLINE` seconds (default 900) from its claim. When the deadline passes, the job is stopped as for a cancellation. The run fails with "The run exceeded its 900-second deadline and was stopped." and the job fails with the same error. The per-process sandbox limits (2 seconds for guided, 15 for Docker) still apply inside that budget.
+Each attempt has `QUANTA_RUN_DEADLINE` seconds (default 900) from its claim; a guest's attempt has the smaller of that and `QUANTA_GUEST_RUN_DEADLINE` (default 600). When the deadline passes, the job is stopped as for a cancellation. The run fails with "The run exceeded its 900-second deadline and was stopped." and the job fails with the same error. The per-process sandbox limits (2 seconds for guided, 15 for Docker) still apply inside that budget.
 
 ### Leases and recovery
 
@@ -839,6 +839,7 @@ The embedded worker does not release on shutdown. Its jobs are recovered from th
 | --- | --- | --- |
 | `QUANTA_WORKER` | `embedded` | `embedded` or `external` |
 | `QUANTA_RUN_DEADLINE` | 900 | Seconds per attempt |
+| `QUANTA_GUEST_RUN_DEADLINE` | 600 | Seconds per attempt for a guest (the smaller of the two applies) |
 | `QUANTA_JOB_LEASE` | 30 | Lease length in seconds; renewed every third |
 | `QUANTA_JOB_ATTEMPTS` | 2 | Claims before an expired lease fails the job |
 | `QUANTA_WORKER_POLL` | 1 | Seconds between polls |
