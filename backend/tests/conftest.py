@@ -7,7 +7,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 _tmp = tempfile.TemporaryDirectory(prefix="quanta-tests-")
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.name}/test.db"
+# QUANTA_TEST_DATABASE_URL runs the suite on another database, such as a throwaway
+# Postgres database the suite may fill: the job queue, the one-active-run constraint
+# and the registry's stage constraints behave differently there than on SQLite.
+os.environ["DATABASE_URL"] = os.environ.get(
+    "QUANTA_TEST_DATABASE_URL", f"sqlite:///{_tmp.name}/test.db"
+)
 os.environ["QUANTA_STORAGE"] = _tmp.name
 os.environ["QUANTA_DATA_DIR"] = f"{_tmp.name}/data"
 os.environ.pop("REDIS_URL", None)

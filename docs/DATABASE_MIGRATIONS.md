@@ -134,6 +134,16 @@ When every deployment has started once with migrations, the adoption path can be
   ```
 
   The Postgres tests cover the fresh build with the drift guard, adoption, the no-op restart, two concurrent starts, and the downgrade walk. M1b ran them on a local Postgres 18.3, not 17. Re-run them on 17 before the first production deploy.
+- Run the whole backend suite on Postgres by pointing `QUANTA_TEST_DATABASE_URL` at an empty database the suite may fill. Use a throwaway cluster, never a database with data in it:
+
+  ```bash
+  initdb -D /tmp/pg -U quanta --auth=trust && pg_ctl -D /tmp/pg -o "-p 55432" start
+  createdb -h 127.0.0.1 -p 55432 -U quanta quanta_suite
+  QUANTA_TEST_DATABASE_URL=postgresql+psycopg://quanta@127.0.0.1:55432/quanta_suite \
+    backend/.venv/bin/python -m pytest backend/tests -q
+  ```
+
+  This exercises what only Postgres enforces: the job claim's `FOR UPDATE SKIP LOCKED`, the one-active-run-per-owner constraint and the model registry's one-holder-per-stage constraints.
 - Start-up holds the advisory lock and its transaction for the whole upgrade. Most `ALTER TABLE` statements take an `ACCESS EXCLUSIVE` lock on their table, so requests touching it wait. A long data migration also delays the API's health check. Run large backfills as a separate step before the deploy, not at start-up.
 - `CREATE INDEX CONCURRENTLY` cannot run inside a transaction, so it cannot run at start-up. Create such an index out of band, then add a revision that creates it only if it is missing.
 - `python -m quanta.db.migrations upgrade head --sql` prints the SQL for review instead of running it. This works for Postgres only: SQLite batch operations need a live database.

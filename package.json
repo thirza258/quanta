@@ -13,7 +13,7 @@
     "build:sitemap": "npm run build:sitemap --workspace @quanta/frontend",
     "preview": "npm run preview --workspace @quanta/frontend",
     "test": "npm run test --workspace @quanta/frontend",
-    "test:api": "make -s -C backend/engine && backend/.venv/bin/python -m pytest backend/tests -q",
+    "test:api": "make -s -C backend/engine && backend/.venv/bin/python -m pytest backend/tests -q -o faulthandler_timeout=300",
     "test:engine": "make -C backend/engine test",
     "check": "npm run build && npm test && npm run test:engine && npm run test:api",
     "test:e2e": "npm run test:e2e --workspace @quanta/frontend",
