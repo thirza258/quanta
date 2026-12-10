@@ -17,6 +17,7 @@ INTEGRATED = [
     "portfolio-optimization",
     "deep-learning-finance",
     "alt-data-nlp",
+    "rl-trading-agents",
 ]
 
 META = {

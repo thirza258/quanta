@@ -923,4 +923,19 @@ export const learningResources: LearningResource[] = [
     url: "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
     courses: ["alt-data-nlp"],
   },
+  {
+    // Checked on arXiv 2026-12-10: title, authors and date match the record.
+    id: "rl-in-finance-survey",
+    title: "Recent Advances in Reinforcement Learning in Finance",
+    creator: "Ben Hambly, Renyuan Xu and Huining Yang",
+    kind: "research",
+    tier: "free",
+    level: "advanced",
+    topics: ["machine-learning"],
+    description:
+      "Survey of reinforcement learning methods applied to optimal execution, portfolio optimization, option pricing and hedging, and market making.",
+    access: "Free preprint on arXiv; published in Mathematical Finance (2023).",
+    url: "https://arxiv.org/abs/2112.04553",
+    courses: ["rl-trading-agents"],
+  },
 ];

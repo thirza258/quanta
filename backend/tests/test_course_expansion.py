@@ -8,9 +8,9 @@ from quanta.db.models import Certificate, User
 from quanta.domain.catalog import CATALOG
 
 
-def test_catalog_contains_all_34_courses():
+def test_catalog_contains_all_35_courses():
     course_ids = [c["id"] for c in CATALOG]
-    assert len(course_ids) == 34
+    assert len(course_ids) == 35
     assert "msme-financial-literacy" in course_ids
     assert "spreadsheet-to-strategy-lab" in course_ids
     assert "data-hygiene" in course_ids
