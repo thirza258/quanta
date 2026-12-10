@@ -5,6 +5,7 @@ import {
   MethodCard,
   NotebookSection,
 } from "@/features/research/components/experiment/NotebookSection";
+import { OptimizationSection } from "@/features/research/components/experiment/OptimizationSection";
 import { OverviewSection } from "@/features/research/components/experiment/OverviewSection";
 import {
   ProvenanceSection,
@@ -203,6 +204,19 @@ export default function ExperimentDetail() {
     [experiment, load],
   );
   const runAgain = useCallback(() => void start("run"), [start]);
+  // A study (M7) is tracked like any run: its progress shows until it ends.
+  const studyStarted = useCallback(
+    (run: RunSummary) => {
+      setActionError("");
+      setPollError("");
+      if (isRunActive(run.status)) {
+        setLive(run);
+        setLaunched(run);
+      }
+      void load();
+    },
+    [load],
+  );
   const reproduce = useCallback(() => void start("rerun"), [start]);
 
   const exportReport = useCallback(
@@ -426,6 +440,11 @@ export default function ExperimentDetail() {
             busy={busy}
             onRerun={reproduce}
           />
+          <OptimizationSection
+            experiment={exp}
+            running={running}
+            onStarted={studyStarted}
+          />
         </>
       ) : (
         <div className="xd-empty">
@@ -482,6 +501,11 @@ export default function ExperimentDetail() {
               <RunHistory runs={exp.runs} currentId={null} />
             </div>
           ) : null}
+          <OptimizationSection
+            experiment={exp}
+            running={running}
+            onStarted={studyStarted}
+          />
         </div>
       )}
       <Modal

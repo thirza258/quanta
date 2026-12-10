@@ -1,3 +1,4 @@
+import { ComparePicker } from "@/features/research/components/registry/ComparePicker";
 import { ExperimentCard } from "@/features/research/components/registry/ExperimentCard";
 import { ResearchLoop } from "@/features/research/components/registry/ResearchLoop";
 import {
@@ -150,6 +151,7 @@ export default function ResearchHome() {
               {running ? " Retrying…" : ""}
             </p>
           ) : null}
+          <ComparePicker experiments={experiments} />
           {shown.length ? (
             <div className="registry-list">
               {shown.map((experiment) => (

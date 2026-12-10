@@ -57,7 +57,7 @@ from quanta.domain.research.spec import (
 )
 from quanta.execution import control as job_control
 from quanta.execution import runner
-from quanta.services import artifacts, datasets, jobs, market_data
+from quanta.services import artifacts, datasets, jobs, market_data, studies
 
 log = logging.getLogger("quanta.research")
 if not log.handlers:
@@ -256,7 +256,9 @@ def _lifecycle(exp: ResearchExperiment, runs, current, reproduction) -> dict:
     if active:
         status = "RUNNING"
     elif current is None:
-        status = "FAILED" if runs and runs[0].status in ("failed", "interrupted") else "CONFIGURED"
+        # A study (M7) is not the experiment's run: its failure fails no experiment.
+        latest = next((r for r in runs if r.kind != studies.STUDY), None)
+        status = "FAILED" if latest and latest.status in ("failed", "interrupted") else "CONFIGURED"
     elif documented and reproduced:
         status = "REPRODUCIBLE"
     elif documented:
@@ -539,6 +541,7 @@ def delete(db: Session, owner: str, experiment_id: str) -> dict:
         raise HTTPException(409, "Wait for the run in progress to finish before deleting.")
     artifacts.delete_for_experiment(db, owner, exp.id, [run.id for run in runs])
     jobs.delete_for_runs(db, [run.id for run in runs])
+    studies.delete_for_runs(db, [run.id for run in runs])
     # Its links go with it, as parent and as child; its children remain, without a parent.
     for link in _links(db, exp.id):
         db.delete(link)
@@ -685,6 +688,7 @@ def _enqueue(
     key: str | None = None,
     same_experiment: bool = True,
     pin: dict | None = None,
+    extra: dict | None = None,
 ) -> tuple[ResearchRun, ResearchJob]:
     """Register a run and its job in one transaction, then hand the job to a worker.
 
@@ -693,7 +697,8 @@ def _enqueue(
     `active_owner` unique constraint. `same_experiment` is False for a create-and-run,
     whose duplicate registered its own experiment. `pin`, for a reproduction, is the
     dataset version to read, frozen beside the specification and never inside it, so
-    neither `config_sha256` nor the random-timing seed moves (gap analysis risk 2)."""
+    neither `config_sha256` nor the random-timing seed moves (gap analysis risk 2).
+    `extra` adds keys beside the specification the same way: a study's settings (M7)."""
     _guard_active(db, owner)
     if jobs.active_count(db) >= MAX_PENDING:
         raise HTTPException(503, "The research queue is full. Try again in a minute.")
@@ -730,6 +735,7 @@ def _enqueue(
                 "sha256": strategy.sha256,
             },
             **({"dataset_version": pin} if pin is not None else {}),
+            **(extra or {}),
         },
         heartbeat_at=time.time(),
     )
@@ -816,6 +822,12 @@ def _original(db: Session, owner: str, run_id: str) -> tuple[ResearchRun, Resear
         original = db.get(ResearchRun, original.rerun_of)
     if original is None or original.status != "completed":
         raise HTTPException(409, "Only a completed run can be reproduced.")
+    if studies.is_study(original):
+        raise HTTPException(
+            409,
+            "A study is not rerun. Start another study with the same settings and seed: "
+            "it repeats the same trial sequence.",
+        )
     return original, _owned(db, owner, original.experiment_id)
 
 
@@ -1256,6 +1268,13 @@ def _finish(
         db.commit()
 
 
+def summary_count(results: dict) -> int:
+    """Configurations a run evaluated: its grid, or a study's trials."""
+    if results.get("kind") == studies.STUDY:
+        return results["trials"]["total"]
+    return len(results["configurations"])
+
+
 def _usage(held: jobs.Claim | None) -> dict | None:
     return held.control.usage(shared=held.shared) if held is not None else None
 
@@ -1326,6 +1345,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             owner, experiment_id, number = run.owner, run.experiment_id, run.number
             prior = run.spec.get("prior_trials", 0)
             pin = run.spec.get("dataset_version")
+            frozen_study = run.spec.get("study")
             record.update(
                 experiment_id=run.experiment_id, kind=kind, strategy_version=strategy["version"]
             )
@@ -1342,13 +1362,28 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             bars_sha = provenance.digest(bars)
         record["dataset_version"] = f"{version.key}@v{version.version}"
         store_run = "store" in described
-        results = pipeline.execute(
-            _single_path(spec) if store_run else spec,
-            bars,
-            _run_many(spec.strategy.code, control),
-            _Progress(run_id, control),
-            prior,
-        )
+        study = None
+        if kind == studies.STUDY:
+            # A hyperparameter study (M7): its trials go to researchtrial as they end.
+            results, study = studies.execute(
+                run_id=run_id,
+                experiment_id=experiment_id,
+                owner=owner,
+                spec=spec,
+                frozen=frozen_study,
+                bars=bars,
+                control=control,
+                held=held,
+                progress=_Progress(run_id, control),
+            )
+        else:
+            results = pipeline.execute(
+                _single_path(spec) if store_run else spec,
+                bars,
+                _run_many(spec.strategy.code, control),
+                _Progress(run_id, control),
+                prior,
+            )
         if store_run:
             results = _relabelled(results)
         configuration = _configuration(spec.model_dump(mode="json"))
@@ -1385,10 +1420,12 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             },
             "strategy": strategy,
             "config_sha256": provenance.digest(configuration),
-            "seeds": results["seeds"],
-            "configurations": len(results["configurations"]),
+            "seeds": results["seeds"] if study is None else {"study": results["seed"]},
+            "configurations": summary_count(results),
             "prior_trials": prior,
             "result_sha256": provenance.digest(results),
+            # A study's settings digest, its optimizer and the code it ran (M7).
+            **({"study": study} if study is not None else {}),
         }
         reproduction = None
         if kind in COPIES and rerun_of:
@@ -1399,8 +1436,17 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
                         {"provenance": original.provenance, "results": original.results},
                         {"provenance": prov, "results": results},
                     )
-        headline = results["headline"]["metrics"]
-        risk = results["redteam"]["risk"]["level"]
+        if study is not None:
+            summary = studies.summary(results)
+        else:
+            headline = results["headline"]["metrics"]
+            summary = {
+                "risk": results["redteam"]["risk"]["level"],
+                "valid": results["valid"],
+                "configurations": len(results["configurations"]),
+                "metrics": {key: headline.get(key) for key in SUMMARY_METRICS},
+            }
+        risk = summary["risk"]
         duration = round((time.perf_counter() - started) * 1000)
         _finish(
             run_id,
@@ -1421,12 +1467,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             results=results,
             provenance=prov,
             reproduction=reproduction,
-            summary={
-                "risk": risk,
-                "valid": results["valid"],
-                "configurations": len(results["configurations"]),
-                "metrics": {key: headline.get(key) for key in SUMMARY_METRICS},
-            },
+            summary=summary,
             finished_at=_now(),
             duration_ms=duration,
             error=None,
@@ -1434,7 +1475,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
         record.update(
             status="completed",
             risk=risk,
-            configurations=len(results["configurations"]),
+            configurations=summary["configurations"],
             engine_version=provenance.ENGINE["version"],
             result_sha256=prov["result_sha256"],
             verdict=(reproduction or {}).get("verdict"),

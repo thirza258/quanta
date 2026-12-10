@@ -36,8 +36,12 @@ export function RunProgress({
         <LoaderCircle size={18} className="spin" aria-hidden="true" />
         <div>
           <h2 id="xd-progress-title">
-            {run.kind === "rerun" ? "Reproducing" : "Running"} · run #
-            {run.number}
+            {run.kind === "study"
+              ? "Optimizing"
+              : run.kind === "run"
+                ? "Running"
+                : "Reproducing"}{" "}
+            · {run.kind === "study" ? "study" : "run"} #{run.number}
           </h2>
           <p aria-live="polite">{stage}</p>
         </div>

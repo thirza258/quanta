@@ -899,7 +899,7 @@ The worker verifies the bytes again when it runs, because they can change after 
 - **Pre-M1 imports.** An import whose bytes were not retained, and whose file has changed since, cannot be reproduced. Only a rerun on the current data is possible.
 - **Engine and environment.** A reproduction pins the data, not the code. A run stored under another research engine or environment reports those inputs changed, as a rerun does (gap analysis §7, risk 3).
 - **Temporary copy.** The worker writes the retained bytes to the system temporary directory (`TMPDIR`; a 64 MB tmpfs under Compose) while it reads them. A larger import needs a larger tmpfs.
-- **Frontend.** The registry UI shows a reproduction as a run and offers no reproduce or fork action yet. The run `kind` `reproduce` is new to its contract, which types it `run | rerun`.
+- **Frontend.** The registry UI labels a reproduction in the run history and its progress, but offers no reproduce or fork action yet. Its contract types the run `kind` as `run | rerun | reproduce | study` (since M7).
 
 ## M4 data lab
 
@@ -909,21 +909,110 @@ Milestone M4 is documented in [DATA_LAB.md](DATA_LAB.md): the storage model and 
 - **Provenance.** A store run's `provenance.dataset` has `kind: "universe_snapshot"`, the snapshot's key, version id and digest, a label that says it is synthetic, `synthetic: true`, and `store` (store dataset, universe, instant, view, security, snapshot dataset). `compare` does not read the new keys.
 - **Reruns, reproductions and trials.** A rerun repeats the store request and a reproduction reads the pinned snapshot's bytes; both report `identical` on an unchanged store. A store run's trial keys use the snapshot digest and the security instead of the specification's dataset, so a run on other data is a new trial. Every other run's keys are unchanged.
 
+## M7 hyperparameter studies and comparison
+
+Milestone M7 (`docs/ADVANCED_LABS_GAP_ANALYSIS.md` §8; PRD §6.2 A, C and D) adds hyperparameter studies and a comparison of runs. It adds one table, `researchtrial` (revision `0006`), and no column to an existing table. `ExperimentSpec`, the fingerprint inputs and every stored digest are unchanged. The code is in `domain/research/hpo/` (search space, optimizers, the study) and `services/studies.py` and `services/comparison.py`.
+
+### Method
+
+A study searches the parameters of the experiment's strategy for the best value of one objective, using only data before the test window.
+
+- **Selection windows.** The experiment's `validation.split` gives the cut, as for the train/test split. The test window `[cut, n)` is never shown to the search: the sandbox receives the bars before it, so a trial cannot read it even by mistake.
+  - **Holdout** (the default without `validation.nested`): the validation window is `[0, cut)`. A trial is scored on `steps` expanding prefixes of it (default 4, each at least 21 bars). The last prefix is the whole window and gives the trial's value; the earlier ones are its intermediate values, which pruning reads.
+  - **Nested** (the default when the experiment sets `validation.nested`; M6): the outer split is `nested.split(0, cut, n, …)`, so the purge and embargo before the test window are dropped too. The steps are M6's inner folds, and the value is their mean, with an undefined Sharpe or Sortino counted as 0, as M6 scores a configuration. A single outer split is used: the study selects once, not once per outer walk-forward fold.
+- **The best trial.** The best complete, feasible trial with a defined value wins; ties go to the lower trial number. It is then run once on the full history, and its metrics on the test window are reported as `best.out_of_sample` beside its validation metrics (`best.selection`) and the Sharpe decay. `best.causal` is false when the strategy's signals before the cut changed once the test window was visible: a look-ahead.
+- **Objectives.** `sharpe`, `sortino`, `max_drawdown` (maximized; it is 0 or negative) and `cost_adjusted_return` (the CAGR with commission and slippage multiplied by `cost_multiplier`, 1–10) are maximized; `turnover` is minimized.
+- **Result constraints.** `result_constraints: [{metric, min, max}]` on any headline metric reject operationally unrealistic trials, such as `{"metric": "turnover", "max": 12}`. A trial that breaks one is complete but infeasible: it is recorded with its violations and is never the best. TPE is told the violation amounts and learns to avoid that region.
+- **Only built-in strategy types.** A trial runs the experiment's own strategy code, with its parameters, in the configured sandbox, one sandbox process per trial and step set. No user-supplied training code runs; a per-fold fit/predict contract for models is not built.
+
+### Search space
+
+`search_space` maps a parameter name (`^[a-z][a-z0-9_]{0,23}$`, at most 8) to its definition. Omitted, the experiment's grid becomes a categorical space in the grid's order.
+
+| Type | Fields | Notes |
+| --- | --- | --- |
+| `integer` (or `int`) | `low`, `high`, `step` (optional), `log` | Whole-number bounds |
+| `float` | `low`, `high`, `step` or `log` | `log` needs `low` above 0 and no `step` |
+| `categorical` | `choices` (1–32, distinct) | Numbers, strings or booleans |
+
+A parameter may carry `condition: {"parameter": "model", "equals": "tree"}` (or `"in": [...]`): it is sampled only when that earlier, non-float parameter has one of the given values, and is absent from the trial's parameters otherwise. `constraints` (at most 8) are comparisons of numeric parameters and numbers with `+ - * /`, such as `fast < slow` or `fast * 3 < slow`; they are parsed with Python's `ast`, never evaluated as code. A sampled configuration that breaks one is not a trial: it is counted as `rejected_samples` and sampled again, up to 1,000 times in a row. Errors return 422 with the reason, for example "`low` must be below `high`." The PRD §6.2 A example parses.
+
+The guided sandbox passes only numbers to a strategy, so a categorical parameter with string choices gets 422 under the guided runtime; encode the choices as numbers.
+
+### Algorithms
+
+| `algorithm` | Engine | Behaviour |
+| --- | --- | --- |
+| `grid` | Quanta | Every point in row-major order, as `expand_grid` orders the experiment grid. Each parameter needs `choices` or a `step`. On the experiment's grid in holdout mode it selects exactly the configuration the train/test split selects. |
+| `random` | Quanta | NumPy `default_rng(seed)`; log-uniform for `log` parameters |
+| `successive_halving` | Quanta | Samples `max_trials` configurations, scores them all at `halving.min_steps` steps, keeps the best `1/halving.reduction_factor` and prunes the rest, then multiplies the steps by the factor until the survivors have used all of them |
+| `tpe` | Optuna `TPESampler(seed)` | Tree-structured Parzen estimator, no pruning |
+| `hyperband` | Optuna `RandomSampler(seed)` with `HyperbandPruner(min_resource, max_resource=steps, reduction_factor)` | Prunes at the intermediate steps |
+
+GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs PyTorch, which is not a Quanta dependency. Multi-objective studies are not implemented. Optuna (`optuna>=5.1,<6`, pinned 5.1.0) runs behind Quanta's `Optimizer` interface with `InMemoryStorage`, so it needs no database of its own; its study name is fixed, because Hyperband derives its brackets from the name.
+
+### Execution
+
+`POST /experiments/{experiment_id}/studies` queues a run of kind `study` with its own job. It shares the M3 path: the `research` rate limit, one active run per owner, the queue cap, `Idempotency-Key`, cancellation, the run deadline, leases and recovery. The study's settings, with defaults applied and the search space spelled out, are frozen as `run.spec["study"]`, beside `spec.experiment` and never inside it.
+
+- **Limits.** `max_trials` (1–200, default 30) and `max_wall_seconds` (5–3,600, default 600) bound the search; the run deadline still applies. A study stopped by its wall budget completes with `stopped: "max_wall_seconds"`, and its unfinished trials are recorded as cancelled.
+- **Cancellation.** Cancelling the run stops it before the next trial starts and kills a running sandbox process. Trials that had not finished are recorded as `cancelled` with "The study stopped before this trial finished."; the run ends as cancelled, like any run.
+- **Failed trials.** A trial whose strategy raises is recorded as `failed` with its error, listed in `results.failed_trials`, and excluded from the best.
+- **Retries.** A retried attempt (after a lost lease) deletes the trials an earlier attempt recorded and starts again. Every trial write is fenced by the job this attempt holds.
+- **Provenance.** The run's provenance has the experiment's `config_sha256`, dataset and engine, as any run, plus `study: {study_sha256, engine_sha256, optimizer}`. `engine_sha256` covers the research engine and the `hpo` modules. `seeds` is `{"study": seed}`.
+- **What a study is not.** It is never the experiment's current run, does not count toward `run_count` or the earlier-trial count of later runs, and is not rerun or reproduced: both return 409 ("A study is not rerun. Start another study with the same settings and seed: it repeats the same trial sequence."). Deleting the experiment deletes its trials.
+
+### Storage
+
+`researchtrial` has one row per trial: `run_id`, `experiment_id`, `owner`, `number` (0-based, the order the optimizer proposed it), `attempt`, `params` and `params_sha256`, `status` (`complete`, `failed`, `pruned` or `cancelled`), `value`, `intermediate`, the validation `metrics`, `feasible` and `violations`, `error`, `seed`, `wall_seconds`, `cpu_seconds` (the worker thread plus the trial's sandbox processes) and `sandbox_cpu_seconds` (from `os.wait4` on each process, so parallel trials are measured apart), and `created_at`. (run_id, number) is unique; there is no foreign key. `params_sha256` and the run id are the links the model registry (M8) needs from a model to the trial that chose it.
+
+The run's results record the algorithm, the optimizer and its version, the objective and direction, the search space, the constraints, the seed, the limits, the selection windows, the dataset span, the counts by status, the failed trials, the best trial, the best value after each trial, the parameter importance and `trial_sequence_sha256`, a digest of (number, params digest, status, value) per trial. Timings are kept out of the results, so the same study gives the same `result_sha256`.
+
+**Parameter importance** uses Optuna's `PedAnovaImportanceEvaluator`, which needs only NumPy, over the complete, feasible trials (at least 4). fANOVA and mean-decrease-impurity need scikit-learn and are not used. Parameters that are not active in every counted trial are listed as `excluded`.
+
+### Reproducibility
+
+The same seed and settings on the same data give the same trial sequence and the same results, for every algorithm. This holds through the worker too: trials run in parallel on the sandbox pool, but each batch is proposed before any of it runs and is reported back in trial-number order.
+
+- **TPE and Hyperband with `parallelism` above 1** ask that many trials before telling any result. The sequence is still reproducible for a fixed `parallelism`, but it differs from the sequential one, and TPE learns from fewer results per proposal. `parallelism` is part of the frozen settings.
+- **The wall budget** is not reproducible: where it stops depends on the machine and its load. A study that stopped on `max_wall_seconds` says so in `stopped`.
+- **Pruning** saves backtests, not sandbox calls: a trial's signals are computed once for its whole validation window, and only the scoring of later steps is skipped.
+
+### Comparison
+
+`GET /compare?runs=a,b&experiments=c,d` compares 2 to 8 distinct completed runs; an experiment stands for its current run. Another owner's ids return 404, an experiment without a completed run 409, too few or too many runs 422. Every number is read from the stored results, so it equals what `GET /runs/{run_id}` shows.
+
+- **Items.** For each run: the experiment and its parent, the run kind and number, the strategy version, the dataset version, `config_sha256` and `result_sha256`, costs, validation settings, base parameters and, for a study, its algorithm, objective, seed and best parameters.
+- **Scoped categories** (return, risk, drawdown, trading): each metric in four scopes, labelled by sample: `full` (the base configuration over the whole history), `in_sample` (the selected configuration on the data it was selected on: the train/test split's in-sample window, or a study's validation window), `out_of_sample` (the same configuration on the test window) and `walk_forward` (the stitched walk-forward account). A study has no `full` or `walk_forward` figures.
+- **Run-level categories.** Execution: commission, slippage and the break-even cost from the cost stress. Robustness: the share of positive out-of-sample walk-forward folds, the parameter-stability score, the deflated Sharpe ratio and the probability of backtest overfitting.
+- **Not shown,** and listed in `unavailable`: drawdown duration and recovery (runs store a downsampled curve), slippage paid and fill ratio (the backtest fills at the next open with fixed costs), and ML metrics (strategies are signal rules).
+
+The web app has a comparison page at `/research/compare`, reached by choosing experiments in the registry or from a study. The experiment page has an Optimization section to start a study and read its trials, the best-so-far curve, the parameter importance and the best trial in and out of sample.
+
+### Limits
+
+- GP-based Bayesian optimization and multi-objective studies are not implemented.
+- No per-fold fit/predict contract for models: a study tunes the parameters of the experiment's signal rule only.
+- Nested mode selects once on a single outer split; it does not re-optimize per outer walk-forward fold.
+- String categorical choices are refused under the guided runtime.
+- Study trials do not count toward the earlier-trial count that deflates later runs' Sharpe ratios (`prior_trials`).
+
 ## Data model
 
-Seven SQLModel tables are created by the start-up migrations, alongside the existing tables. The data lab adds eight more, described in [DATA_LAB.md](DATA_LAB.md#tables). Timestamps are ISO-8601 UTC strings.
+Eight SQLModel tables are created by the start-up migrations, alongside the existing tables. The data lab adds eight more, described in [DATA_LAB.md](DATA_LAB.md#tables). Timestamps are ISO-8601 UTC strings.
 
 | Table | Fields | Notes |
 | --- | --- | --- |
 | `ResearchExperiment` | `id`, `owner`, `number`, `title`, `hypothesis`, `hypothesis_registered_at`, `spec` (JSON), `notebook` (JSON: conclusion, limitations, decision), `created_at`, `updated_at` | Numbered per owner; at most 200 per owner |
-| `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run`, `rerun` or `reproduce`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials`, the strategy version reference and, for a reproduction, the pinned `dataset_version`), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns and reproductions only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms` | Numbered per experiment. List queries skip `results`. |
+| `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run`, `rerun`, `reproduce` or `study`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials`, the strategy version reference, for a reproduction the pinned `dataset_version`, and for a study its frozen `study` settings), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns and reproductions only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms` | Numbered per experiment. List queries skip `results`. |
 | `StrategyVersion` | `id`, `owner`, `name`, `version`, `sha256`, `code`, `created_at` | Unique on (owner, name, sha256) |
 | `DatasetVersion` | `id`, `key`, `version`, `sha256`, `kind`, `meta` (JSON), `quality` (JSON), `created_at` | Unique on (key, sha256); global. An import's bytes are kept outside the database, under `STORAGE/datasets/`. |
 | `Artifact` | `id`, `owner`, `kind`, `sha256`, `size`, `media_type`, `storage_ref`, `producer_kind`, `producer_id`, `provenance` (JSON), `created_at` | Unique on (producer_kind, producer_id, kind, sha256); no foreign key |
 | `ResearchJob` | `id`, `run_id`, `owner`, `active_owner`, `state`, `attempts`, `deadline_at`, `lease_until`, `worker_id`, `heartbeat_at` (Unix seconds), `idempotency_key`, `error`, `usage` (JSON), `created_at`, `started_at`, `finished_at` | One per run (unique `run_id`); unique on (owner, idempotency_key) and on `active_owner`; no foreign key |
 | `ExperimentLink` | `child_id`, `relation`, `parent_id`, `created_at` | Primary key (child_id, relation): one parent per relation; `parent_id` indexed; no foreign key. `relation` is `fork` |
+| `ResearchTrial` | `id`, `run_id`, `experiment_id`, `owner`, `number`, `attempt`, `params` (JSON), `params_sha256`, `status`, `value`, `intermediate` (JSON), `metrics` (JSON), `feasible`, `violations` (JSON), `error`, `seed`, `wall_seconds`, `cpu_seconds`, `sandbox_cpu_seconds`, `created_at` | One per study trial ([M7](#m7-hyperparameter-studies-and-comparison)); unique on (run_id, number); `experiment_id` and `params_sha256` indexed; no foreign key |
 
-Deleting an experiment deletes its runs, their jobs and their artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain.
+Deleting an experiment deletes its runs, their jobs, trials and artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain.
 
 ## HTTP API
 
@@ -931,9 +1020,9 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 
 **Ownership.** Experiments and runs belong to the signed-in account or, for a guest, to the signed `quanta_trading_guest` cookie the simulator already uses. The cookie is issued when absent and is valid for 30 days. An experiment or run that belongs to someone else returns 404.
 
-**Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, rerunning and reproducing. Forking starts no run and is not limited.
+**Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, rerunning, reproducing and starting a study. Forking starts no run and is not limited.
 
-**Jobs.** Every run view (in `runs`, `active_run`, `current`, `GET /runs/{run_id}` and the responses that start or cancel a run) carries `job`: `{id, state, attempts, deadline_at, heartbeat_at, error, usage, created_at, started_at, finished_at}`, or null for a run registered before M3. The four work-starting requests accept an `Idempotency-Key` header ([Idempotent submission](#idempotent-submission)).
+**Jobs.** Every run view (in `runs`, `active_run`, `current`, `GET /runs/{run_id}` and the responses that start or cancel a run) carries `job`: `{id, state, attempts, deadline_at, heartbeat_at, error, usage, created_at, started_at, finished_at}`, or null for a run registered before M3. The five work-starting requests accept an `Idempotency-Key` header ([Idempotent submission](#idempotent-submission)).
 
 | Method | Path | Success | Purpose and errors |
 | --- | --- | --- | --- |
@@ -950,6 +1039,9 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | POST | `/experiments/{experiment_id}/fork` | 201 | Copy the experiment's specification into a new experiment linked to it. Optional body `{title, hypothesis}`. Returns 409 at 200 experiments |
 | POST | `/runs/{run_id}/cancel` | 202 | Cancel a queued or running run ([Cancellation](#cancellation)). Idempotent: an ended run is returned as it is |
 | GET | `/experiments/{experiment_id}/report?format=markdown` or `html` | 200 | Download the research note. Returns 409 before the first completed run |
+| POST | `/experiments/{experiment_id}/studies` | 202 | Queue a hyperparameter study of the current specification ([M7](#m7-hyperparameter-studies-and-comparison)). Returns 422 for an invalid search space, constraint or algorithm, 409 with an active run, 503 when the queue is full, and 429 |
+| GET | `/runs/{run_id}/trials` | 200 | A study run with its frozen settings and every trial recorded so far, in trial order. Returns 404 for a run that is not a study |
+| GET | `/compare?runs=…&experiments=…` | 200 | Compare 2 to 8 completed runs; an experiment stands for its current run. Returns 422 for fewer than 2 or more than 8, 409 for an experiment without a completed run or an unfinished run |
 
 Invalid bodies return 422. The existing request guards still apply to writes: an unlisted `Origin` returns 403, and a body over 1,500,000 bytes returns 413. Every response under `/api/v1/research` carries `Cache-Control: no-store`.
 
@@ -1007,6 +1099,7 @@ The Quanta Research Platform PRD is a separate document from [PRD.md](../PRD.md)
 | Train/test split | `domain/research/validation.py::train_test` |
 | Walk-forward validation | `validation.folds` and `validation.walk_forward`, rolling or anchored, with a stitched out-of-sample account |
 | Nested walk-forward with embargo and purging (M6) | `domain/research/nested.py`; opt-in `validation.nested` |
+| Hyperparameter studies and experiment comparison (M7) | `domain/research/hpo/` (space, optimizers, study); `services/studies.py`; `services/comparison.py`; `ResearchTrial`; `frontend/src/features/research/pages/Compare.tsx` and `components/experiment/OptimizationSection.tsx` |
 | Benchmark comparison | Benchmark rows in `domain/research/pipeline.py`; comparison metrics in `metrics.HEADLINE` (cited in code as PRD 8.5); the `benchmark` red-team check |
 | Parameter sweeps | Grid and limits in `domain/research/spec.py`; `robustness.surface` and `robustness.stability` |
 | Transaction-cost stress | `robustness.cost_stress` |

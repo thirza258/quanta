@@ -174,6 +174,7 @@ function subPageFor(pathname: string, item: NavItem): string | null {
   if (pathname.startsWith("/exams/")) return "Assessment";
   if (pathname.startsWith("/curriculum/")) return "Track";
   if (pathname === "/research/new") return "New experiment";
+  if (pathname === "/research/compare") return "Compare";
   if (pathname.startsWith("/research/")) return "Experiment";
   if (pathname.startsWith("/certifications/")) return "Certificate";
   if (pathname !== item.path && pathname.startsWith(`${item.path}/`)) {

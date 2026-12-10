@@ -33,6 +33,7 @@ export const SECTIONS = [
   { id: "red-team", label: "Red team" },
   { id: "notebook", label: "Notebook" },
   { id: "provenance", label: "Provenance" },
+  { id: "optimization", label: "Optimization" },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -360,7 +361,8 @@ export type RunNotice =
 
 /** What to say about the latest attempt when it did not produce results. */
 export function runNotice(runs: RunSummary[]): RunNotice {
-  const latest = latestRun(runs);
+  // A study (M7) reports in the optimization section, not as the experiment's run.
+  const latest = latestRun(runs.filter((run) => run.kind !== "study"));
   if (!latest) return { kind: "never" };
   if (latest.status === "failed") return { kind: "failed", run: latest };
   if (latest.status === "interrupted")

@@ -28,6 +28,9 @@ const NewExperiment = lazy(
 const ExperimentDetail = lazy(
   () => import("@/features/research/pages/ExperimentDetail"),
 );
+const CompareExperiments = lazy(
+  () => import("@/features/research/pages/Compare"),
+);
 const Library = lazy(() => import("@/features/references/pages/Library"));
 const Resources = lazy(() => import("@/features/references/pages/Resources"));
 const ExamRoom = lazy(() => import("@/features/assessments/pages/ExamRoom"));
@@ -81,6 +84,7 @@ export default function App() {
               <Route path="experiments" element={<Experiments />} />
               <Route path="research" element={<ResearchHome />} />
               <Route path="research/new" element={<NewExperiment />} />
+              <Route path="research/compare" element={<CompareExperiments />} />
               <Route
                 path="research/:experimentId"
                 element={<ExperimentDetail />}

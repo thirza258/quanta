@@ -501,7 +501,8 @@ export type RunSummary = {
   id: string;
   experiment_id: string;
   number: number;
-  kind: "run" | "rerun";
+  // `study` is a hyperparameter study (M7); it never becomes the current run.
+  kind: RunKind;
   rerun_of: string | null;
   status: RunStatus;
   stage: string | null;
@@ -524,10 +525,206 @@ export type RunSummary = {
   duration_ms: number | null;
 };
 
+export type RunKind = "run" | "rerun" | "reproduce" | "study";
+
 export type RunDetail = RunSummary & {
-  spec: { experiment: ExperimentSpec; strategy: StrategyRef };
+  spec: {
+    experiment: ExperimentSpec;
+    strategy: StrategyRef;
+    study?: StudySettings;
+  };
   provenance: Provenance | Record<string, never>;
   results: Results | null;
+};
+
+// ---------------------------------------------------------------- studies (M7)
+
+export type StudyAlgorithm =
+  "grid" | "random" | "successive_halving" | "tpe" | "hyperband";
+
+export type StudyObjective =
+  "sharpe" | "sortino" | "max_drawdown" | "turnover" | "cost_adjusted_return";
+
+export type SpaceParameter = {
+  type: "integer" | "float" | "categorical";
+  low?: number;
+  high?: number;
+  step?: number;
+  log?: boolean;
+  choices?: (number | string | boolean)[];
+  condition?: { parameter: string; equals?: unknown; in?: unknown[] };
+};
+
+export type SearchSpace = Record<string, SpaceParameter>;
+
+export type ResultConstraint = {
+  metric: string;
+  min?: number | null;
+  max?: number | null;
+};
+
+export type StudyRequest = {
+  algorithm: StudyAlgorithm;
+  objective: StudyObjective;
+  search_space?: SearchSpace;
+  constraints?: string[];
+  result_constraints?: ResultConstraint[];
+  selection?: "auto" | "holdout" | "nested";
+  seed: number;
+  max_trials: number;
+  max_wall_seconds?: number;
+  steps?: number;
+  parallelism?: number;
+  cost_multiplier?: number;
+};
+
+export type StudySettings = Required<
+  Omit<StudyRequest, "search_space" | "result_constraints">
+> & {
+  search_space: SearchSpace;
+  result_constraints: ResultConstraint[];
+  halving: { reduction_factor: number; min_steps: number };
+};
+
+export type TrialStatus = "complete" | "failed" | "pruned" | "cancelled";
+
+export type Trial = {
+  number: number;
+  attempt: number;
+  params: Record<string, number | string | boolean>;
+  params_sha256: string;
+  status: TrialStatus;
+  value: number | null;
+  intermediate: (number | null)[];
+  metrics: Partial<MetricSet> | null;
+  feasible: boolean | null;
+  violations: string[];
+  error: string | null;
+  seed: number | null;
+  wall_seconds: number | null;
+  cpu_seconds: number | null;
+  sandbox_cpu_seconds: number | null;
+  created_at: string;
+};
+
+export type StudyImportance =
+  | {
+      status: "completed";
+      method: string;
+      trials: number;
+      values: { parameter: string; importance: number }[];
+      excluded: string[];
+    }
+  | { status: "skipped"; reason: string };
+
+export type StudyResults = {
+  kind: "study";
+  algorithm: StudyAlgorithm;
+  optimizer: { engine: string; version: string };
+  objective: {
+    metric: StudyObjective;
+    direction: "maximize" | "minimize";
+    label: string;
+    cost_multiplier: number;
+  };
+  seed: number;
+  limits: Record<string, unknown>;
+  selection: Record<string, unknown>;
+  trials: Record<
+    TrialStatus | "total" | "infeasible" | "rejected_samples",
+    number
+  >;
+  stopped: string | null;
+  failed_trials: { number: number; params: Trial["params"]; error: string }[];
+  best: {
+    number: number;
+    params: Trial["params"];
+    params_sha256: string;
+    value: number | null;
+    selection: Partial<MetricSet> | null;
+    out_of_sample: Partial<MetricSet> | null;
+    decay: number | null;
+    causal?: boolean;
+    error?: string;
+  } | null;
+  best_so_far: {
+    number: number;
+    status: TrialStatus;
+    value: number | null;
+    feasible: boolean | null;
+    best: number | null;
+  }[];
+  importance: StudyImportance;
+  trial_sequence_sha256: string;
+};
+
+export type StudyRun = Omit<RunDetail, "results"> & {
+  results: StudyResults | null;
+};
+
+export type TrialTable = {
+  run: StudyRun;
+  study: StudySettings | null;
+  trials: Trial[];
+};
+
+// ---------------------------------------------------------------- comparison (M7)
+
+export type ComparisonScope =
+  "full" | "in_sample" | "out_of_sample" | "walk_forward";
+
+export type ComparisonItem = {
+  run_id: string;
+  run_number: number;
+  kind: RunKind;
+  rerun_of: string | null;
+  finished_at: string | null;
+  experiment: { id: string; number: number; title: string };
+  parent: { id: string; number: number; title: string } | null;
+  strategy: StrategyRef;
+  dataset: {
+    key: string | null;
+    version: number | null;
+    version_id: string | null;
+    label: string | null;
+    sha256: string | null;
+  };
+  config_sha256: string | null;
+  result_sha256: string | null;
+  costs: ExperimentSpec["costs"];
+  validation: ExperimentSpec["validation"];
+  parameters: Record<string, number>;
+  study: {
+    algorithm: StudyAlgorithm;
+    objective: StudyObjective;
+    seed: number;
+    best_params: Trial["params"] | null;
+  } | null;
+};
+
+export type ComparisonUnit = "percent" | "ratio" | "number" | "count" | "bps";
+
+export type ComparisonMetric = {
+  id: string;
+  label: string;
+  unit: ComparisonUnit;
+  values: Partial<Record<ComparisonScope | "run", number | null>>[];
+};
+
+export type Comparison = {
+  items: ComparisonItem[];
+  scopes: {
+    id: ComparisonScope;
+    label: string;
+    sample: "full" | "in" | "out";
+  }[];
+  categories: {
+    id: string;
+    label: string;
+    scoped: boolean;
+    metrics: ComparisonMetric[];
+  }[];
+  unavailable: { category: string; metrics: string[]; reason: string }[];
 };
 
 export type Notebook = {
@@ -615,6 +812,16 @@ export const researchApi = {
   run: (id: string) => post<RunSummary>(`${base}/experiments/${id}/runs`, {}),
   getRun: (id: string) => api<RunDetail>(`${base}/runs/${id}`),
   rerun: (runId: string) => post<RunSummary>(`${base}/runs/${runId}/rerun`, {}),
+  startStudy: (id: string, body: StudyRequest) =>
+    post<RunSummary>(`${base}/experiments/${id}/studies`, body),
+  trials: (runId: string) => api<TrialTable>(`${base}/runs/${runId}/trials`),
+  compare: (selection: { runs?: string[]; experiments?: string[] }) => {
+    const query = new URLSearchParams();
+    if (selection.runs?.length) query.set("runs", selection.runs.join(","));
+    if (selection.experiments?.length)
+      query.set("experiments", selection.experiments.join(","));
+    return api<Comparison>(`${base}/compare?${query.toString()}`);
+  },
   reportUrl: (id: string, format: ReportFormat) =>
     `/api/v1${base}/experiments/${id}/report?format=${format}`,
   async downloadReport(id: string, format: ReportFormat) {

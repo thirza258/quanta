@@ -15,6 +15,7 @@ import {
   shortHash,
 } from "@/features/research/model/experiment";
 import { LoaderCircle, RotateCcw } from "lucide-react";
+import { RUN_KIND } from "@/features/research/model/optimization";
 import { HashValue, SectionHeading, StatusBadge } from "./ui";
 
 const HEX = /^[0-9a-f]{32,}$/i;
@@ -75,9 +76,9 @@ export function RunHistory({
                   ) : null}
                 </th>
                 <td>
-                  {run.kind === "rerun"
-                    ? `Rerun${of != null ? ` of #${of}` : ""}`
-                    : "Run"}
+                  {run.kind === "run" || run.kind === "study"
+                    ? RUN_KIND[run.kind]
+                    : `${RUN_KIND[run.kind]}${of != null ? ` of #${of}` : ""}`}
                 </td>
                 <td>
                   <StatusBadge

@@ -286,6 +286,10 @@ describe("lifecycle and runs", () => {
     );
     expect(runNotice([run(1, "interrupted")])?.kind).toBe("interrupted");
     expect(runNotice([run(2, "completed"), run(1, "failed")])).toBeNull();
+    // A study reports in its own section: it is not the experiment's run.
+    const study = { ...run(3, "failed"), kind: "study" as const };
+    expect(runNotice([study, run(1, "completed")])).toBeNull();
+    expect(runNotice([study])).toEqual({ kind: "never" });
   });
 
   it("reports progress and elapsed time", () => {

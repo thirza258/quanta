@@ -63,6 +63,9 @@ describe("breadcrumbsFor", () => {
     expect(breadcrumbsFor("/research/abc123").at(-1)).toEqual({
       label: "Experiment",
     });
+    expect(breadcrumbsFor("/research/compare").at(-1)).toEqual({
+      label: "Compare",
+    });
   });
 
   it("does not claim an unknown page is the reference library", () => {

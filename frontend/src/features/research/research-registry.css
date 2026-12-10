@@ -1232,3 +1232,32 @@
     padding: 16px;
   }
 }
+
+/* Compare experiments (M7) */
+.registry-compare {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.registry-compare summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.registry-compare fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 6px 16px;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+}
+.registry-compare label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}

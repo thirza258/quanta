@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
@@ -10,8 +10,9 @@ from quanta.core import auth
 from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
+from quanta.domain.research.hpo.study import StudySpec
+from quanta.services import comparison, jobs, studies
 from quanta.services import experiments as service
-from quanta.services import jobs
 
 router = APIRouter(prefix="/api/v1/research", tags=["Research registry"])
 
@@ -143,6 +144,46 @@ def fork(
 def cancel(run_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
     """Cancel a queued or running run. Idempotent; another owner's run is a 404."""
     return service.cancel_run(db, account, run_id)
+
+
+@router.post("/experiments/{experiment_id}/studies", status_code=202)
+def study(
+    experiment_id: str,
+    payload: StudySpec,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
+):
+    """Queue a hyperparameter study of the experiment's current specification (M7).
+
+    It runs as a research run of kind `study`, under the same budget, queue and
+    cancellation as any run; its trials are read from `GET /runs/{run_id}/trials`."""
+    _limit_runs(request, user)
+    return studies.start(db, account, experiment_id, payload, idempotency_key)
+
+
+@router.get("/runs/{run_id}/trials")
+def trials(run_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
+    """A study run with every trial recorded so far, in trial order."""
+    return studies.trials(db, account, run_id)
+
+
+def _ids(value: str | None) -> list[str]:
+    return [part for part in (value or "").split(",") if part.strip()]
+
+
+@router.get("/compare")
+def compare(
+    runs: str | None = Query(None, max_length=2000),
+    experiments: str | None = Query(None, max_length=2000),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Compare completed runs (`runs=a,b`) and experiments' current runs
+    (`experiments=c,d`): 2 to 8 in all."""
+    return comparison.compare(db, account, _ids(runs), _ids(experiments))
 
 
 @router.get("/experiments/{experiment_id}/report")

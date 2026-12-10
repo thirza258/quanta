@@ -11,6 +11,7 @@ never changes what a completed job computes.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -32,9 +33,36 @@ class Stopped(Exception):
         self.reason = reason
 
 
+class Metered(subprocess.Popen):
+    """A process that keeps its own resource usage when it is reaped.
+
+    Reaping uses os.wait4, which returns the rusage of exactly this child; the
+    process-wide RUSAGE_CHILDREN cannot tell parallel children apart. Where wait4 is
+    missing (not POSIX), `rusage` stays None."""
+
+    rusage = None
+
+    def _try_wait(self, wait_flags):
+        if not hasattr(os, "wait4"):
+            return super()._try_wait(wait_flags)
+        try:
+            pid, status, usage = os.wait4(self.pid, wait_flags)
+        except ChildProcessError:
+            return self.pid, 0  # as Popen does: the child is gone, its status unknown
+        if pid == self.pid:
+            self.rusage = usage
+        return pid, status
+
+
 def spawn(command: list[str], **options) -> subprocess.Popen:
     """Start one sandbox process (a seam the tests slow down)."""
-    return subprocess.Popen(command, **options)
+    return Metered(command, **options)
+
+
+def cpu_seconds(process: subprocess.Popen) -> float | None:
+    """User plus system CPU time of a reaped sandbox process, when it was metered."""
+    usage = getattr(process, "rusage", None)
+    return None if usage is None else usage.ru_utime + usage.ru_stime
 
 
 def _megabytes(maxrss: int) -> float:
@@ -58,6 +86,7 @@ class Control:
         self._wall = time.perf_counter()
         self._cpu = time.thread_time()
         self._children = _children()
+        self._local = threading.local()
 
     @property
     def tripped(self) -> bool:
@@ -97,6 +126,16 @@ class Control:
     def done(self, process: subprocess.Popen) -> None:
         with self._lock:
             self._processes.discard(process)
+        self._local.cpu = cpu_seconds(process)
+
+    def take_process_cpu(self) -> float | None:
+        """CPU seconds of the last sandbox process this thread ran, once; None if unknown.
+
+        A study charges each trial its own process's CPU time this way, even while
+        other trials' processes run in parallel."""
+        value = getattr(self._local, "cpu", None)
+        self._local.cpu = None
+        return value
 
     def begin(self) -> None:
         """Start measuring on the thread that runs the job's orchestration."""

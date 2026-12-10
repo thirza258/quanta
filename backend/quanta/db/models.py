@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Column, Index, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Column, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -160,6 +160,45 @@ class ResearchJob(SQLModel, table=True):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     started_at: str | None = None
     finished_at: str | None = None
+
+
+class ResearchTrial(SQLModel, table=True):
+    """One trial of a hyperparameter study (labs M7).
+
+    A study is a `ResearchRun` of kind `study`; `run_id` names it and `number` orders
+    its trials (0-based, the order the optimizer proposed them). `status` is complete,
+    failed, pruned or cancelled. `value` is the objective on the validation data,
+    `intermediate` the values reported step by step (for pruning), `metrics` the
+    headline metrics over the validation window, `feasible` and `violations` the result
+    constraints. `params_sha256` identifies the configuration, for the model registry
+    (M8) to link a model to the trial that chose it. `wall_seconds` and `cpu_seconds`
+    measure the trial (its sandbox process included); `attempt` is the job attempt that
+    recorded it. Self-contained like `researchjob`: no foreign key, so deleting runs
+    deletes their trials explicitly (services.experiments.delete).
+    """
+
+    __table_args__ = (UniqueConstraint("run_id", "number", name="uq_researchtrial_run_number"),)
+    id: str = Field(primary_key=True)
+    run_id: str
+    experiment_id: str = Field(index=True)
+    owner: str
+    number: int
+    attempt: int = 1
+    params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    params_sha256: str = Field(index=True)
+    status: str
+    value: float | None = None
+    intermediate: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    metrics: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    feasible: bool | None = None
+    violations: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    error: str | None = None
+    # Seeds go up to 2**32 - 1, beyond a 32-bit integer.
+    seed: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    wall_seconds: float | None = None
+    cpu_seconds: float | None = None
+    sandbox_cpu_seconds: float | None = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 class StrategyVersion(SQLModel, table=True):
