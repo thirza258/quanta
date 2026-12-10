@@ -7,6 +7,9 @@ cancellation, the run deadline, leases and recovery. Its settings are frozen as
 stored digest moves. The worker calls `execute`, which runs the search
 (domain/research/hpo/study.py) and writes each trial to `researchtrial` as it ends,
 fenced like every worker write: only while this attempt still holds the job.
+
+Guests run short studies only (labs M13): fewer trials and a shorter wall-time budget
+than `StudySpec` allows an account (`limits`, docs/LABS_OPERATIONS.md).
 """
 
 from __future__ import annotations
@@ -48,8 +51,29 @@ TRIAL_FIELDS = (
 )
 
 
+# An account gets StudySpec's own bounds; a guest gets these.
+LIMITS = {"max_trials": studies.MAX_TRIALS, "max_wall_seconds": 3600}
+GUEST_LIMITS = {"max_trials": 50, "max_wall_seconds": 600}
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def limits(owner: str) -> dict:
+    """The study bounds for this owner: guests own through the signed guest cookie."""
+    return dict(GUEST_LIMITS if owner.startswith("guest:") else LIMITS)
+
+
+def _within_limits(owner: str, payload: studies.StudySpec) -> None:
+    caps = limits(owner)
+    for field in ("max_trials", "max_wall_seconds"):
+        if getattr(payload, field) > caps[field]:
+            raise HTTPException(
+                422,
+                f"A guest study runs at most {field} = {caps[field]}. Sign in for longer "
+                "studies, or lower it.",
+            )
 
 
 # ---------------------------------------------------------------- the request
@@ -68,6 +92,7 @@ def start(
     exp = experiments._owned(db, owner, experiment_id)
     replayed = key and experiments._replay(db, owner, key, STUDY, experiment_id=exp.id)
     if not replayed:
+        _within_limits(owner, payload)
         spec = ExperimentSpec.model_validate(exp.spec)
         try:
             space, _ = studies.prepare(spec, payload)

@@ -43,7 +43,7 @@ from sqlmodel import Session
 
 from quanta.db.models import Artifact
 from quanta.domain.data import ingest
-from quanta.services import adapters, blob_store, datasets
+from quanta.services import adapters, blob_store, datasets, market_sim
 from quanta.services.adapters import IngestSettings, RestIngest  # noqa: F401  (re-exported)
 
 log = logging.getLogger("quanta.data")
@@ -482,18 +482,23 @@ def delete(db: Session, owner: str, job_id: str) -> None:
 
 
 def usage(db: Session, owner: str) -> dict:
-    """What an owner keeps and may keep: bytes, counts and ingestion limits."""
+    """What an owner keeps and may keep: bytes (stored market simulations included),
+    counts and ingestion limits."""
     found = datasets.usage(db, owner)
     caps = limits(owner)
     return {
         "guest": caps["guest"],
-        "bytes": {k: found[k] for k in ("datasets", "staging", "used", "cap", "free")},
+        "bytes": {
+            k: found[k] for k in ("datasets", "staging", "simulations", "used", "cap", "free")
+        },
         "counts": {
             "stores": found["stores"],
             "snapshots": found["snapshots"],
             "blobs": found["blobs"],
+            "simulations": found["simulation_count"],
             "max_stores": datasets.LIMITS[datasets.STORE],
             "max_snapshots": datasets.LIMITS[datasets.SNAPSHOT],
+            "max_simulations": market_sim.limits(owner)["simulations"],
         },
         "limits": {k: caps[k] for k in ("upload_bytes", "rows", "pages", "seconds", "rest")},
         "formats": ["csv", "parquet", *(["rest"] if caps["rest"] else [])],

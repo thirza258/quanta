@@ -1,0 +1,2775 @@
+{
+  "$schema": "./exercises.schema.json",
+  "version": 1,
+  "note": "Practical exercises for the four labs (PRD §16). Every dataset is a labelled synthetic fixture or synthetic data the learner generates; simulated and hypothetical results are never actual performance.",
+  "modes": {
+    "guided": "Step-by-step exercises with predefined synthetic datasets and instructions (PRD §16, Guided Lab).",
+    "research": "Free experimentation: the exercise names what to vary; the learner chooses the values and reports what changed (PRD §16, Research Mode).",
+    "challenge": "Open-ended assignments judged against stated objectives and constraints (PRD §16, Challenge Mode)."
+  },
+  "labs": [
+    {
+      "id": "market-simulator",
+      "title": "Institutional Market Simulator",
+      "prd_section": "§5",
+      "purpose": "Exchange mechanics: a multi-level order book, matching rules, competing participants, market impact, auctions and market making, all simulated.",
+      "related_courses": [
+        "microstructure-execution",
+        "stock-bots",
+        "rl-trading-agents"
+      ]
+    },
+    {
+      "id": "research-workbench",
+      "title": "Quantitative Research Workbench",
+      "prd_section": "§6",
+      "purpose": "Rigorous, reproducible research: hyperparameter studies, nested walk-forward validation, experiment comparison, lineage and a model registry.",
+      "related_courses": [
+        "statistical-foundations",
+        "stock-machine-learning",
+        "econometrics",
+        "strategy-lab"
+      ]
+    },
+    {
+      "id": "risk-lab",
+      "title": "Institutional Risk Management Lab",
+      "prd_section": "§7",
+      "purpose": "Portfolio vulnerabilities under stated assumptions: VaR and ES, Monte Carlo, hypothetical stress, factor, liquidity and counterparty risk.",
+      "related_courses": [
+        "portfolio-optimization",
+        "derivatives-risk",
+        "fixed-income",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "data-lab",
+      "title": "Financial Data Engineering Lab",
+      "prd_section": "§8",
+      "purpose": "Point-in-time financial data: a security master with delistings, corporate actions, universes, ingestion, quality rules, versions and lineage.",
+      "related_courses": [
+        "data-hygiene",
+        "statistical-foundations",
+        "strategy-lab"
+      ]
+    }
+  ],
+  "exercises": [
+    {
+      "id": "sim-matching-rules",
+      "lab": "market-simulator",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "Compare price-time priority against pro-rata allocation",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Explain how price-time priority and pro-rata allocation split an incoming order among resting orders at the same price.",
+        "Measure how the matching rule changes each participant's fills, fill rate and P&L for the same seed and agents."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "variables": [
+        "market.matching: price_time or pro_rata",
+        "The makers' size and half_spread_ticks",
+        "seed (to separate the rule's effect from noise)"
+      ],
+      "steps": [
+        {
+          "text": "Read the default configuration, the agent kinds and the hard limits.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "Run a short session with two makers, retail flow and one TWAP seller under price-time priority.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "maker",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "as",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "twap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "retail",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "price_time"
+            }
+          }
+        },
+        {
+          "text": "Run the identical configuration and seed with pro-rata allocation.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "maker",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "as",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "twap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "retail",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "pro_rata"
+            }
+          }
+        },
+        {
+          "text": "Read both analytics reports and line up each participant's fills, fill rate, peak inventory and P&L.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Page through the tapes to see how fills at one price are split between the makers.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape",
+          "query": {
+            "offset": 0,
+            "limit": 500
+          }
+        },
+        {
+          "text": "Repeat with three more seeds and report the spread of each difference."
+        }
+      ],
+      "expected_outputs": [
+        "Two stored simulations whose configurations differ only in market.matching.",
+        "A table per participant: filled quantity, fill rate, max_abs_inventory and P&L under each rule."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-inputs",
+          "text": "The two configurations' config_sha256 differ, and their configurations differ only in market.matching."
+        },
+        {
+          "id": "conservation",
+          "text": "In each report, the participants' positions sum to 0 and every execution agent's filled quantity is at most its parent quantity."
+        },
+        {
+          "id": "reported-across-seeds",
+          "text": "Each claimed difference is reported for at least four seeds, with its sign in each."
+        }
+      ],
+      "failure_modes": [
+        "Comparing runs with different seeds or agents and attributing the difference to the matching rule.",
+        "Reading one seed's difference as a general result.",
+        "Treating simulated P&L as actual performance."
+      ],
+      "references": [
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Price-time priority (`matching = 0`)"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Pro-rata (`matching = 1`)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Analytics"
+        }
+      ]
+    },
+    {
+      "id": "sim-book-imbalance",
+      "lab": "market-simulator",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "Analyze order-book imbalance and short-term price movement",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Compute top-of-book imbalance (bid size − ask size) / (bid size + ask size) from L2 snapshots.",
+        "Test whether imbalance predicts the next snapshot's mid change, out of sample."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "variables": [
+        "output.snapshot_interval_ms and output.snapshot_depth",
+        "Retail flow intensity (interval_ms, max_lots) and the momentum trader's data_delay_ms",
+        "The prediction horizon, in snapshots"
+      ],
+      "steps": [
+        {
+          "text": "Run a session with makers, retail flow and a momentum trader, with one-second L2 snapshots five levels deep.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 11,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "output": {
+              "snapshot_interval_ms": 1000,
+              "snapshot_depth": 5
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "maker",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "as",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "retail",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "momentum",
+                "name": "momentum",
+                "interval_ms": 1000,
+                "lookback_ms": 10000,
+                "threshold_bps": 2,
+                "information": "l2"
+              }
+            ]
+          }
+        },
+        {
+          "text": "Read the snapshots of the continuous phase; compute the imbalance and the next mid change for each.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots",
+          "query": {
+            "offset": 0,
+            "limit": 5000
+          }
+        },
+        {
+          "text": "Fit the relation on the first half of the session and evaluate it on the second half; repeat for several seeds."
+        }
+      ],
+      "expected_outputs": [
+        "Imbalance and next-mid-change series for the continuous phase.",
+        "An out-of-sample correlation or hit rate per seed, with the horizon used."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "continuous-only",
+          "text": "Only snapshots whose phase is continuous enter the analysis (auction snapshots carry an indicative price instead)."
+        },
+        {
+          "id": "no-lookahead",
+          "text": "Each prediction uses only snapshots at or before its time; the evaluation half is never used to fit."
+        },
+        {
+          "id": "seeds",
+          "text": "Results are reported for at least five seeds, with their mean and range."
+        }
+      ],
+      "failure_modes": [
+        "Mixing auction-phase snapshots, whose book is a call, with continuous trading.",
+        "Fitting and evaluating on the same snapshots.",
+        "Ignoring empty book sides, where the imbalance is undefined."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Time and causality"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Views"
+        }
+      ]
+    },
+    {
+      "id": "sim-large-order-cost",
+      "lab": "market-simulator",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Measure execution cost for large orders",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Measure slippage, spread cost and permanent and temporary impact of a parent order.",
+        "Compare the measured cost with the square-root reference curve and explain the gap."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.5"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "variables": [
+        "The parent quantity of an implementation-shortfall agent (for example 1,000 to 20,000)",
+        "Its risk_aversion and slices",
+        "The makers' size"
+      ],
+      "steps": [
+        {
+          "text": "Run a session with makers, retail flow and an implementation-shortfall seller.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 7,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "maker",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "as",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "retail",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "implementation_shortfall",
+                "name": "is",
+                "side": "sell",
+                "quantity": 5000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 10,
+                "risk_aversion": 1e-05
+              }
+            ]
+          }
+        },
+        {
+          "text": "Read the execution rows and the square-root reference.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Repeat with larger parent quantities and plot cost against participation."
+        }
+      ],
+      "expected_outputs": [
+        "Slippage, spread cost, permanent, temporary and immediate impact per quantity.",
+        "Measured cost against the square-root reference at the same participation."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "decomposition",
+          "text": "For every execution row, temporary impact equals slippage minus permanent impact."
+        },
+        {
+          "id": "fill-rate",
+          "text": "Each run reports its fill rate; a run that did not fill its order is reported as such, not dropped."
+        },
+        {
+          "id": "reference-assumptions",
+          "text": "The comparison states the reference curve's assumptions (Y = 1, measured σ, session volume) from the report."
+        }
+      ],
+      "failure_modes": [
+        "Comparing costs of runs that filled different quantities without saying so.",
+        "Treating the square-root curve as fitted to this market; it is a reference."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Almgren, R. and Chriss, N. (2000/2001)"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Anomalous Price Impact and the Critical Nature of Liquidity"
+        }
+      ]
+    },
+    {
+      "id": "sim-twap",
+      "lab": "market-simulator",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "Implement a TWAP execution algorithm",
+      "estimated_minutes": 45,
+      "learning_objectives": [
+        "Configure a TWAP schedule: parent quantity, window and number of equal slices.",
+        "Read the execution report: fill rate, slippage against the arrival mid and its decomposition into permanent and temporary impact.",
+        "Check that a stored simulation replays bit for bit from its configuration and seed."
+      ],
+      "prerequisites": [
+        "29.6",
+        "5.14"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Read the defaults: agent kinds, limits and refusal codes.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "Run a 300-second continuous session where a TWAP agent sells 3,000 shares between 60 s and 300 s in 12 slices, against two makers and retail flow.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "maker",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "as",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "twap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "retail",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "Read the analytics: the TWAP agent's execution row and its participant row.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Replay the stored configuration and seed and compare the result digests.",
+          "endpoint": "POST /api/v1/simulator/markets/{simulation_id}/replay"
+        }
+      ],
+      "expected_outputs": [
+        "A stored simulation labelled simulated, with its result digest.",
+        "The TWAP execution row: filled 3,000 of 3,000, with slippage, spread cost and impact in basis points.",
+        "A replay with identical: true."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "The simulation and its report say simulated: true, with the label."
+        },
+        {
+          "id": "slices",
+          "text": "The TWAP participant submitted exactly 12 orders for 3,000 shares in all."
+        },
+        {
+          "id": "filled",
+          "text": "The execution row shows filled = 3,000 and fill_rate = 1."
+        },
+        {
+          "id": "window",
+          "text": "The arrival is at 60,000 ms and the last fill is no later than 300,000 ms."
+        },
+        {
+          "id": "decomposition",
+          "text": "Temporary impact equals slippage minus permanent impact, to within 1e-9 bps."
+        },
+        {
+          "id": "replay",
+          "text": "The replay reports identical: true with the stored result digest."
+        }
+      ],
+      "failure_modes": [
+        "A window longer than the continuous session: the schedule runs into the closing auction.",
+        "Reading slippage with the wrong sign: costs are positive when they hurt the agent.",
+        "Too little resting liquidity, so slices walk the book and the cost is the book's, not the schedule's."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Institutional execution agents"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Analytics"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_market_simulator_twap"
+    },
+    {
+      "id": "sim-inventory-market-maker",
+      "lab": "market-simulator",
+      "prd_item": 5,
+      "mode": "challenge",
+      "title": "Implement an inventory-aware market maker",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Explain how the Avellaneda–Stoikov reservation price skews quotes with inventory.",
+        "Tune a maker so that it earns the spread while keeping its inventory bounded."
+      ],
+      "prerequisites": [
+        "29.7",
+        "5.40"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "constraints": [
+        "Use one avellaneda_stoikov maker against the same seed, retail flow and execution agents as a symmetric maker baseline.",
+        "The maker's max_abs_inventory must stay at or below 1,000 shares.",
+        "Report at least five seeds; no parameter may be chosen on the seeds used to report."
+      ],
+      "steps": [
+        {
+          "text": "Run the baseline with a symmetric maker, retail flow and a TWAP seller.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Run the same session with an avellaneda_stoikov maker; choose gamma, k and size on tuning seeds only.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Read each participant's P&L, peak inventory and fill rate.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Report both makers on five fresh seeds."
+        }
+      ],
+      "expected_outputs": [
+        "Per seed: each maker's P&L, max_abs_inventory and fill rate.",
+        "The tuned parameters and the seeds they were tuned on."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "inventory-bound",
+          "text": "On every reported seed the inventory-aware maker's max_abs_inventory is at most 1,000."
+        },
+        {
+          "id": "pnl-vs-baseline",
+          "text": "Its mean P&L over the reported seeds is stated next to the baseline's, with the range."
+        },
+        {
+          "id": "fresh-seeds",
+          "text": "The reported seeds are disjoint from the tuning seeds."
+        }
+      ],
+      "failure_modes": [
+        "Tuning on the seeds used to report.",
+        "A maker that never quotes has no inventory risk and no P&L: check its fill rate."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Avellaneda, M. and Stoikov, S. (2008)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Market makers"
+        }
+      ]
+    },
+    {
+      "id": "sim-auctions",
+      "lab": "market-simulator",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Compare continuous trading and call auctions",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Describe how a call auction collects orders and uncrosses at one clearing price.",
+        "Compare price formation in an intraday call with continuous trading around it."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Run a session with an opening auction, an intraday call at 150 s and a closing auction.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 3,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20,
+              "auctions": [
+                {
+                  "at_s": 150,
+                  "call_s": 30
+                }
+              ]
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "maker",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "as",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "retail",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "Read the session phases and the auctions with their clearing price, volume and imbalance.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}"
+        },
+        {
+          "text": "Read the snapshots: during a call they carry the indicative price and volume.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        },
+        {
+          "text": "Compare the auction prints on the tape (venue opening, intraday or closing) with the continuous trades around them.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        }
+      ],
+      "expected_outputs": [
+        "The phases in order: pre-open, opening uncross, continuous, intraday call, continuous, closing auction.",
+        "Each auction's clearing price and volume, and the spread before and after it."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "phases",
+          "text": "The phases include the scheduled intraday call starting at 150 s."
+        },
+        {
+          "id": "one-price",
+          "text": "Every print of one auction has that auction's clearing price."
+        },
+        {
+          "id": "indicative",
+          "text": "Snapshots taken during a call report an indicative price; continuous snapshots report a mid."
+        }
+      ],
+      "failure_modes": [
+        "Counting auction prints as continuous trades when measuring the spread.",
+        "Reading the indicative price as a trade."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Call auctions"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Sessions"
+        }
+      ]
+    },
+    {
+      "id": "sim-liquidity-stress",
+      "lab": "market-simulator",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Study liquidity depletion during simulated market stress",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Create a stressed session: a large one-sided order, thin makers and tight price bands.",
+        "Measure how depth, spread and volatility interruptions respond."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.8"
+      ],
+      "datasets": [
+        {
+          "name": "Simulated market: synthetic agents on Quanta's order book (no market data)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Every simulation response carries simulated: true and a label saying it is not market data, not a forecast and not actual performance."
+        }
+      ],
+      "constraints": [
+        "Keep the seed and every agent except the stressing seller fixed between the calm and stressed runs.",
+        "Stay within the hard limits: 24 agents, a 4-hour session, 150,000 events.",
+        "Report quoted spread, depth at the best five levels and every interruption."
+      ],
+      "steps": [
+        {
+          "text": "Run a calm session with makers and retail flow.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Run the same session with a large aggressive POV seller and a volatility band of 100 bps.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Compare the markets' average quoted spread, session volatility and interruptions.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Read the depth of each side from the snapshots before, during and after the stress.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        }
+      ],
+      "expected_outputs": [
+        "Spread and depth series for both runs.",
+        "The interruptions (volatility auctions or a halt) the stress caused, with times."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "controlled",
+          "text": "The two configurations differ only in the stressing agent and the band setting."
+        },
+        {
+          "id": "interruptions",
+          "text": "Every volatility interruption in the analytics is reported with its time."
+        },
+        {
+          "id": "no-stop",
+          "text": "Neither run stopped at the event budget (stopped is null), or the stop is reported."
+        }
+      ],
+      "failure_modes": [
+        "Changing several things at once and attributing the result to one of them.",
+        "A run that stops at its event budget reports a truncated session."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Price bands, volatility interruptions and the circuit breaker"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Limits"
+        }
+      ]
+    },
+    {
+      "id": "res-bayesian-momentum",
+      "lab": "research-workbench",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "Optimize a momentum strategy with Bayesian optimization (TPE)",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Run a Tree-structured Parzen Estimator study over a momentum rule's lookback and threshold.",
+        "Read the trials, the best trial and parameter importance, and check the best on the test window."
+      ],
+      "prerequisites": [
+        "7.13",
+        "4.22"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "variables": [
+        "The search space: lookback (integer 21 to 252), threshold (0 to 0.1)",
+        "max_trials and the study seed",
+        "The objective: sharpe, sortino or cost_adjusted_return"
+      ],
+      "steps": [
+        {
+          "text": "Create an experiment from the time-series momentum template on synthetic data, without running it.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Queue a TPE study. Gaussian-process optimization needs PyTorch, which is not a Quanta dependency, so it is refused; TPE is the Bayesian optimizer offered.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "tpe",
+            "search_space": {
+              "lookback": {
+                "type": "integer",
+                "low": 21,
+                "high": 252
+              },
+              "threshold": {
+                "type": "float",
+                "low": 0.0,
+                "high": 0.1
+              }
+            },
+            "max_trials": 30,
+            "seed": 1
+          }
+        },
+        {
+          "text": "Read the trials in order, with their values and status.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}/trials"
+        },
+        {
+          "text": "Open the study on the experiment page.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "A completed study run with its trials and best trial.",
+        "The best trial's test-window result next to its validation value."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "reproducible",
+          "text": "The same seed and settings give the same trial sequence."
+        },
+        {
+          "id": "test-window",
+          "text": "The report states the best trial's out-of-sample (test-window) result, not only its validation value."
+        }
+      ],
+      "failure_modes": [
+        "Reporting the best validation value as expected performance.",
+        "Asking for gp: the request is refused with 422."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M7 hyperparameter studies and comparison"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Algorithms"
+        }
+      ]
+    },
+    {
+      "id": "res-grid-vs-tpe",
+      "lab": "research-workbench",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "Compare grid search and TPE",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Run a grid study and a TPE study over the same space and budget.",
+        "Compare how fast each finds a good configuration, and how much each overfits."
+      ],
+      "prerequisites": [
+        "7.13",
+        "10.10"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "variables": [
+        "algorithm: grid, random or tpe",
+        "max_trials",
+        "The study seed"
+      ],
+      "steps": [
+        {
+          "text": "Create an experiment with a two-parameter grid.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Grid against TPE",
+            "hypothesis": "TPE reaches the grid's best validation Sharpe in fewer trials.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "fast",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "slow",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": false
+          }
+        },
+        {
+          "text": "Queue a grid study.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "grid",
+            "seed": 0
+          }
+        },
+        {
+          "text": "Queue a TPE study with the same number of trials.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies"
+        },
+        {
+          "text": "Compare the two study runs side by side.",
+          "endpoint": "GET /api/v1/research/compare",
+          "query": {
+            "runs": "{grid_run_id},{tpe_run_id}"
+          }
+        },
+        {
+          "text": "Open the comparison page.",
+          "page": "/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Both studies' trials and best values, and the comparison table.",
+        "The best-so-far value against the trial number for each algorithm."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-budget",
+          "text": "Both studies use the same search space and number of trials."
+        },
+        {
+          "id": "trials-counted",
+          "text": "The deflated Sharpe ratio of a later run counts the study trials as earlier trials."
+        }
+      ],
+      "failure_modes": [
+        "Comparing studies with different spaces or budgets.",
+        "Comparing one seed of TPE with the deterministic grid."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Algorithms"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey & López de Prado (2014)"
+        }
+      ]
+    },
+    {
+      "id": "res-nested-walk-forward",
+      "lab": "research-workbench",
+      "prd_item": 3,
+      "mode": "guided",
+      "title": "Implement nested walk-forward validation",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Set an inner walk-forward loop that selects a configuration inside each outer training window.",
+        "Read the per-window selections and the out-of-sample result without temporal leakage."
+      ],
+      "prerequisites": [
+        "4.22",
+        "5.41"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Create and run an experiment with nested validation: 126-bar inner training, 63-bar inner validation, a 5-bar embargo.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Nested walk-forward",
+            "hypothesis": "The crossover's nested out-of-sample Sharpe stays above zero.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "fast",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "slow",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1,
+                "nested": {
+                  "inner_train_bars": 126,
+                  "inner_validation_bars": 63,
+                  "embargo_bars": 5
+                }
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "Wait for the run to complete and read its results.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Open the experiment's validation section.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Per outer window: the configuration chosen by the inner loop and its test result.",
+        "The stitched out-of-sample curve and metrics."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "no-leakage",
+          "text": "Every inner validation window ends before its outer test window starts, with the embargo between them."
+        },
+        {
+          "id": "selection-per-window",
+          "text": "Each outer window records its own selected configuration."
+        }
+      ],
+      "failure_modes": [
+        "An embargo or label horizon at least as long as the inner training window (refused).",
+        "Reading in-sample selection results as out of sample."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Nested walk-forward (M6)"
+        }
+      ]
+    },
+    {
+      "id": "res-overfitting",
+      "lab": "research-workbench",
+      "prd_item": 4,
+      "mode": "challenge",
+      "title": "Detect overfitting in a strategy with many parameters",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Explain how searching many configurations inflates the best in-sample Sharpe ratio.",
+        "Use the deflated Sharpe ratio and the probability of backtest overfitting to judge a selected configuration."
+      ],
+      "prerequisites": [
+        "3.5",
+        "12.10",
+        "26.10"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "constraints": [
+        "Use a grid of at least 24 configurations on synthetic data with zero drift (dataset.params.mu = 0).",
+        "Decide before running what deflated Sharpe ratio and PBO would make you reject the strategy.",
+        "Report every configuration tried, including earlier runs and study trials."
+      ],
+      "steps": [
+        {
+          "text": "Create and run a many-parameter experiment.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Read the diagnostics: deflated Sharpe ratio, PBO and the trial count.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Read the research report's research-risk section.",
+          "endpoint": "GET /api/v1/research/experiments/{experiment_id}/report"
+        }
+      ],
+      "expected_outputs": [
+        "The best in-sample Sharpe ratio, the deflated Sharpe ratio and PBO.",
+        "A verdict against the thresholds fixed before running."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "thresholds-first",
+          "text": "The rejection thresholds are stated before the results (in the hypothesis or notebook, which records when it was written)."
+        },
+        {
+          "id": "trial-count",
+          "text": "The verdict names the number of trials the deflation counted."
+        }
+      ],
+      "failure_modes": [
+        "Reporting the best in-sample Sharpe ratio without the number of trials behind it.",
+        "Running again with a new grid until something passes."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey & López de Prado (2014)"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey, Borwein, López de Prado & Zhu (2017)"
+        }
+      ]
+    },
+    {
+      "id": "res-regime-stability",
+      "lab": "research-workbench",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "Compare model stability across market regimes",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Generate synthetic paths with regime switching and compare a rule's results with those on a single-regime path.",
+        "Read walk-forward windows and alternative paths as evidence of stability."
+      ],
+      "prerequisites": [
+        "3.37",
+        "7.19"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "variables": [
+        "dataset.params.model: gbm or regime (also merton or heston)",
+        "dataset.params.seed",
+        "validation.train_bars and test_bars"
+      ],
+      "steps": [
+        {
+          "text": "Run the experiment on a geometric Brownian motion path.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Fork it and switch the dataset model to regime.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "Run the fork.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Compare both runs' walk-forward windows and alternative paths.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Per-window out-of-sample results for both runs.",
+        "The spread of results over alternative generated paths."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-rule",
+          "text": "Both runs use the same strategy, grid, costs and validation settings."
+        },
+        {
+          "id": "per-window",
+          "text": "Stability is reported per walk-forward window, not only in total."
+        }
+      ],
+      "failure_modes": [
+        "Changing the strategy and the data together.",
+        "Calling a synthetic regime path historical."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Alternative market paths"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Walk-forward"
+        }
+      ]
+    },
+    {
+      "id": "res-reproduce",
+      "lab": "research-workbench",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Reproduce an experiment from its stored metadata",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Name what a run's provenance freezes: specification, dataset version, strategy version, code revision and environment.",
+        "Reproduce a completed run from its stored metadata and read the verdict."
+      ],
+      "prerequisites": [
+        "4.8",
+        "25.5"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Register an experiment on synthetic data and run it.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Reproducible crossover",
+            "hypothesis": "A 20/150 moving-average crossover beats cash after costs.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "fast",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "slow",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "Wait until the run completes; read its provenance and result digest.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Reproduce the run: the same frozen specification on the dataset version it read.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "Read the reproduction (a run of its own) and its verdict.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Open the experiment's provenance section.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "A reproduction run of kind reproduce that names the original in rerun_of.",
+        "A reproduction verdict of identical, with every input the same."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kind",
+          "text": "The reproduction has kind reproduce and rerun_of the original run's id."
+        },
+        {
+          "id": "pinned",
+          "text": "The reproduction's spec.dataset_version names the dataset version the original read."
+        },
+        {
+          "id": "identical",
+          "text": "The verdict is identical: output_identical is true and changed_inputs is empty."
+        },
+        {
+          "id": "same-result",
+          "text": "The reproduction's result_sha256 equals the original's."
+        }
+      ],
+      "failure_modes": [
+        "Rerunning instead of reproducing: a rerun reads the current data.",
+        "A changed strategy registers a new strategy version; the verdict then names it."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M2 reproduce and fork"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Provenance and reproduction"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_research_workbench_reproduce"
+    },
+    {
+      "id": "res-transaction-costs",
+      "lab": "research-workbench",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Investigate how transaction costs affect strategy selection",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Show how the selected configuration changes as costs rise.",
+        "Use the cost-stress results to name a cost level at which the strategy fails."
+      ],
+      "prerequisites": [
+        "4.27",
+        "10.8"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "The run regenerates the path from its stored settings, so a reproduction reads the same bars. It is not historical data."
+        }
+      ],
+      "constraints": [
+        "Hold the data, strategy and grid fixed; vary only commission_bps and slippage_bps.",
+        "Report the selected configuration and its out-of-sample result at three or more cost levels.",
+        "Name the break-even cost, or say that none was found in the range tested."
+      ],
+      "steps": [
+        {
+          "text": "Run the experiment at the default costs.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Fork it with higher costs and run each fork.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "Read the transaction-cost stress of each run.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Compare the runs.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "The selected configuration and its turnover at each cost level.",
+        "The cost level at which the out-of-sample result falls to zero."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "fixed-inputs",
+          "text": "Only the cost settings differ between the runs."
+        },
+        {
+          "id": "turnover",
+          "text": "Each level reports turnover next to the net result."
+        }
+      ],
+      "failure_modes": [
+        "Choosing the configuration at zero cost and stressing only that one.",
+        "Ignoring turnover when comparing configurations."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Transaction-cost stress"
+        }
+      ]
+    },
+    {
+      "id": "risk-historical-vs-parametric",
+      "lab": "risk-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "Compare historical VaR and parametric VaR",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Compute one-day VaR and ES by historical simulation and by the parametric normal method on the same return history.",
+        "Explain why the two differ and which assumptions each makes.",
+        "Check that a report is reproducible from its configuration and seed."
+      ],
+      "prerequisites": [
+        "2.25",
+        "2.40"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic portfolio.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute a report with the historical and parametric methods at 95% and 99%.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Compute the same report again.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Line the two reports up side by side.",
+          "endpoint": "GET /api/v1/risk/reports/compare",
+          "query": {
+            "ids": [
+              "{report_id}",
+              "{second_report_id}"
+            ]
+          }
+        }
+      ],
+      "expected_outputs": [
+        "VaR and ES as fractions of NAV and in base currency, for both methods and both confidence levels.",
+        "Two reports with the same configuration digest and the same figures."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "The report says synthetic: true and nature simulated_hypothetical."
+        },
+        {
+          "id": "both-methods",
+          "text": "Both methods are computed over the 756-return sample at 95% and 99%."
+        },
+        {
+          "id": "es-at-least-var",
+          "text": "For each method and level, ES is at least VaR."
+        },
+        {
+          "id": "var-rises",
+          "text": "For each method, 99% VaR is above 95% VaR."
+        },
+        {
+          "id": "reproducible",
+          "text": "The second report has the same config_sha256 and the same VaR section."
+        },
+        {
+          "id": "compared",
+          "text": "The comparison lists historical and parametric VaR at 99% for both reports."
+        }
+      ],
+      "failure_modes": [
+        "Reading VaR as the worst loss: ES describes the tail beyond it.",
+        "Comparing methods computed on different histories or horizons.",
+        "Presenting a synthetic portfolio's VaR as a real exposure."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "VaR and ES"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "The synthetic fixture"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_risk_lab_historical_vs_parametric"
+    },
+    {
+      "id": "risk-monte-carlo",
+      "lab": "risk-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "Implement Monte Carlo portfolio simulation",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Simulate portfolio returns with normal, Student t and bootstrap models.",
+        "Read Monte Carlo VaR and ES with their confidence intervals, and check seeds."
+      ],
+      "prerequisites": [
+        "2.34",
+        "28.6"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic portfolio.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute a report with the Monte Carlo method and the block bootstrap.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "parametric",
+                "monte_carlo"
+              ],
+              "horizon_days": 10,
+              "monte_carlo": {
+                "model": "block_bootstrap",
+                "simulations": 5000
+              },
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Read the Monte Carlo section and its intervals.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        },
+        {
+          "text": "Repeat with another seed and compare.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Monte Carlo VaR and ES at each level with their confidence intervals.",
+        "The simulated loss distribution's summary."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "seeded",
+          "text": "The same seed gives the same Monte Carlo figures."
+        },
+        {
+          "id": "intervals",
+          "text": "Each Monte Carlo figure is reported with its interval."
+        }
+      ],
+      "failure_modes": [
+        "Too few simulations for the 99% tail: few draws fall beyond it.",
+        "Comparing a 10-day Monte Carlo VaR with a 1-day historical VaR."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Monte Carlo"
+        }
+      ]
+    },
+    {
+      "id": "risk-correlation-breakdown",
+      "lab": "risk-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Evaluate a portfolio under a correlation breakdown",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Apply a hypothetical scenario that sets every pairwise correlation to one value and scales volatilities.",
+        "Compare stressed and unstressed parametric VaR and explain the effect of the short position."
+      ],
+      "prerequisites": [
+        "2.26",
+        "2.5"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "variables": [
+        "shocks.correlation (−1 to 1)",
+        "shocks.volatility (a multiple)",
+        "Confidence levels"
+      ],
+      "steps": [
+        {
+          "text": "Read the hypothetical templates, including Correlation breakdown.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "Create the scenario from the template, then variants.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "Compute a report per scenario.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Compare the reports' stressed VaR.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Stressed against unstressed parametric VaR for each correlation tested."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "hypothetical",
+          "text": "Every scenario is hypothetical and says so."
+        },
+        {
+          "id": "one-change",
+          "text": "Each variant changes one shock from the template."
+        }
+      ],
+      "failure_modes": [
+        "Reading a hypothetical scenario as a forecast or a historical episode."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Stressed VaR"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Scenarios"
+        }
+      ]
+    },
+    {
+      "id": "risk-liquidity-adjusted",
+      "lab": "risk-lab",
+      "prd_item": 4,
+      "mode": "research",
+      "title": "Measure liquidity-adjusted losses",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Add spread cost and market impact to VaR (liquidity-adjusted VaR).",
+        "Measure the days needed to liquidate each position at a participation rate."
+      ],
+      "prerequisites": [
+        "2.26",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "variables": [
+        "liquidity.participation",
+        "liquidity.spread_multiple",
+        "liquidity.impact_coefficient"
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic portfolio.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute a report with the fixture's liquidity inputs.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "liquidity": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "Vary the participation rate and compute again.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Compare the liquidity sections.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "LVaR, spread cost, impact cost and days to liquidate per position."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "recorded",
+          "text": "Each report records its liquidity assumptions."
+        },
+        {
+          "id": "days",
+          "text": "Days to liquidate fall as the participation rate rises."
+        }
+      ],
+      "failure_modes": [
+        "Treating a position without liquidity inputs as free to liquidate."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "A. Bangia, F. X. Diebold, T. Schuermann and J. D. Stroughair"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Liquidity (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-factor-decomposition",
+      "lab": "risk-lab",
+      "prd_item": 5,
+      "mode": "guided",
+      "title": "Perform factor risk decomposition",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Estimate factor exposures from return history and decompose variance into factor and residual contributions.",
+        "Check that the contributions sum to the total variance."
+      ],
+      "prerequisites": [
+        "2.23",
+        "2.24"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic portfolio.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute a report with the factor section on the synthetic factors.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "factors": {}
+            }
+          }
+        },
+        {
+          "text": "Read the exposures, contributions and R².",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "Exposures per factor, contributions to variance and volatility, and R²."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "sums",
+          "text": "Factor and residual contributions sum to the total variance."
+        },
+        {
+          "id": "labelled",
+          "text": "The factor data is labelled synthetic."
+        }
+      ],
+      "failure_modes": [
+        "Reading estimated exposures as known sensitivities."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Factor risk (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-counterparty-stress",
+      "lab": "risk-lab",
+      "prd_item": 6,
+      "mode": "research",
+      "title": "Analyze counterparty exposure under stress",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Simulate expected and potential future exposure with netting and collateral.",
+        "Measure how wrong-way risk and factor correlation change CVA."
+      ],
+      "prerequisites": [
+        "30.6",
+        "30.7"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "variables": [
+        "counterparty.factor_correlation",
+        "counterparty.wrong_way.spread_multiplier",
+        "Collateral threshold and margin period of risk"
+      ],
+      "steps": [
+        {
+          "text": "Compute a report with the fixture's counterparties and netting sets.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "counterparty": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "Raise the wrong-way multiplier and compute again.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Compare EE, PFE and CVA.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "EE, PFE and CVA per netting set, with and without wrong-way risk."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "netting",
+          "text": "Each netting set reports its gross positive value and netting benefit next to its exposure."
+        },
+        {
+          "id": "educational",
+          "text": "The section is labelled as a simplified educational model."
+        }
+      ],
+      "failure_modes": [
+        "Reading the educational model's CVA as a regulatory figure."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Counterparty exposure (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-multi-factor-scenario",
+      "lab": "risk-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Construct a multi-factor portfolio stress scenario",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Combine equity, rate, spread, FX and commodity shocks in one coherent hypothetical scenario.",
+        "Attribute the scenario loss to positions and shocks."
+      ],
+      "prerequisites": [
+        "2.26",
+        "30.2"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic multi-asset portfolio (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instruments, prices and exchange rate with 756 seeded daily returns; not real holdings and not historical."
+        }
+      ],
+      "constraints": [
+        "The scenario is hypothetical and documents its source and methodology.",
+        "Use at least four shock types with explicit units.",
+        "The scenario loss must exceed the 99% historical VaR; explain which shocks drive it."
+      ],
+      "steps": [
+        {
+          "text": "Read the templates and their units.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "Create the scenario.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "Compute a report with the scenario.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Read the scenario section's per-position losses.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "The scenario P&L by position and by shock, next to the 99% VaR."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "units",
+          "text": "Every shock is given in the units the scenario API documents."
+        },
+        {
+          "id": "attribution",
+          "text": "The per-position P&L of the scenario sums to its total P&L."
+        }
+      ],
+      "failure_modes": [
+        "Mixing basis points and fractions in shock sizes."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Shocks and units"
+        }
+      ]
+    },
+    {
+      "id": "data-delisted-universe",
+      "lab": "data-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "Build a historical equity dataset with delisted securities",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Keep delisted securities in the security master so that history is not survivor-only.",
+        "Read a delisting's return and why it is reported, not dropped."
+      ],
+      "prerequisites": [
+        "4.10",
+        "25.4"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic equities fixture (seed 7): eight made-up companies over 756 sessions",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Planted events: a split, a reverse split, dividends, a ticker change, a stock dividend, a bankruptcy delisting, a restatement and a late listing."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic fixture.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "List the security master after the bankruptcy.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities",
+          "query": {
+            "as_of": "2022-06-01"
+          }
+        },
+        {
+          "text": "Read SYN.E's series and its delisting.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "Open the point-in-time page.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "syn-sec-0005 listed as delisted on 2021-09-24 with a −100% delisting return."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kept",
+          "text": "The master still lists syn-sec-0005 after its delisting, with status delisted."
+        },
+        {
+          "id": "ends",
+          "text": "Its series ends on 2021-09-23, the last session."
+        }
+      ],
+      "failure_modes": [
+        "Building the universe from today's listed securities only."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Delistings"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Universes and identity"
+        }
+      ]
+    },
+    {
+      "id": "data-index-constituents",
+      "lab": "data-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "Reconstruct index constituents for a historical date",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Reconstruct a universe's members as they were known on a date, from membership events.",
+        "Explain announced removals, late listings and delistings in point-in-time membership."
+      ],
+      "prerequisites": [
+        "4.10",
+        "2.21"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic equities fixture (seed 7): eight made-up companies over 756 sessions",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Planted events: a split, a reverse split, dividends, a ticker change, a stock dividend, a bankruptcy delisting, a restatement and a late listing."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic fixture.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Read the universe SYN-BROAD before the late listing joins.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-24"
+          }
+        },
+        {
+          "text": "Read it on the day the late listing joins.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-25"
+          }
+        },
+        {
+          "text": "Read it on the last session before the bankruptcy delisting.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-23"
+          }
+        },
+        {
+          "text": "Read it on the delisting date.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-24"
+          }
+        },
+        {
+          "text": "Read it the day before an announced removal takes effect.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-20"
+          }
+        },
+        {
+          "text": "Read it on the removal's effective date.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-21"
+          }
+        },
+        {
+          "text": "Check the same dates on the point-in-time page.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "Seven members on 2021-03-24 and eight on 2021-03-25 (syn-sec-0007 joins).",
+        "syn-sec-0005 a member on 2021-09-23 and not on 2021-09-24.",
+        "syn-sec-0002 a member on 2022-04-20 and not on 2022-04-21."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "Every universe response says synthetic: true."
+        },
+        {
+          "id": "late-listing",
+          "text": "syn-sec-0007 is absent on 2021-03-24 and present on 2021-03-25."
+        },
+        {
+          "id": "delisting",
+          "text": "syn-sec-0005 is present on 2021-09-23 and absent on 2021-09-24."
+        },
+        {
+          "id": "announced-removal",
+          "text": "syn-sec-0002 is present on 2022-04-20, after the removal was announced, and absent on 2022-04-21."
+        },
+        {
+          "id": "counts",
+          "text": "The member counts on the six dates are 7, 8, 8, 7, 7 and 6."
+        }
+      ],
+      "failure_modes": [
+        "Removing a security on its announcement date instead of its effective date.",
+        "Using today's members for a past date (survivorship bias).",
+        "Passing a naive time: the API refuses an ISO time without a zone."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Universes and identity"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "The synthetic fixture"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_index_constituents"
+    },
+    {
+      "id": "data-lookahead",
+      "lab": "data-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Detect look-ahead bias in a financial dataset",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Distinguish a fact's period from when it was published.",
+        "Find a restated figure and show what was known before the restatement."
+      ],
+      "prerequisites": [
+        "2.21",
+        "34.8"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic equities fixture (seed 7): eight made-up companies over 756 sessions",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Planted events: a split, a reverse split, dividends, a ticker change, a stock dividend, a bankruptcy delisting, a restatement and a late listing."
+        }
+      ],
+      "variables": [
+        "as_of",
+        "security_id and field of the observations"
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic fixture.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Read syn-sec-0006's 2021Q2 EPS as known on several dates.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations",
+          "query": {
+            "security_id": "syn-sec-0006",
+            "field": "eps",
+            "as_of": "2021-09-01"
+          }
+        },
+        {
+          "text": "Compare with the value known after the restatement.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations"
+        }
+      ],
+      "expected_outputs": [
+        "The original and restated EPS, with the instants each became visible."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "as-known",
+          "text": "Each answer uses only revisions published by its as_of instant."
+        }
+      ],
+      "failure_modes": [
+        "Joining the latest revision to every past date."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Timestamp semantics"
+        }
+      ]
+    },
+    {
+      "id": "data-adjustments",
+      "lab": "data-lab",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "Implement split and dividend adjustments",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Apply split and dividend adjustments backward from raw prices.",
+        "Check that a view as of a date before an action was known is the raw series."
+      ],
+      "prerequisites": [
+        "5.33",
+        "8.8"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic equities fixture (seed 7): eight made-up companies over 756 sessions",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Planted events: a split, a reverse split, dividends, a ticker change, a stock dividend, a bankruptcy delisting, a restatement and a late listing."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Load the synthetic fixture.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Read syn-sec-0001's raw and split-adjusted series around its 2:1 split.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series",
+          "query": {
+            "view": "split_adjusted"
+          }
+        },
+        {
+          "text": "Read the dividend-adjusted and total-return views.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "List the corporate actions known at a date.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/actions"
+        },
+        {
+          "text": "Compare the views on the explorer page.",
+          "page": "/data-lab/explorer"
+        }
+      ],
+      "expected_outputs": [
+        "Raw and adjusted series with the applied action ids."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "ratio",
+          "text": "Before the split's ex-date, split-adjusted prices are raw prices divided by 2."
+        },
+        {
+          "id": "as-of",
+          "text": "A view as of a date before the split was announced is the raw series."
+        }
+      ],
+      "failure_modes": [
+        "Adjusting with an action before it was public."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Adjusted views"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Point in time"
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "lab": "data-lab",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "Build an OHLCV ingestion pipeline",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Ingest a CSV of daily bars with schema checks, time-zone normalisation and dead letters.",
+        "Resume a paused job from its checkpoint."
+      ],
+      "prerequisites": [
+        "7.3",
+        "25.2"
+      ],
+      "datasets": [
+        {
+          "name": "A synthetic OHLCV CSV written by the learner, uploaded with synthetic=true",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "note": "Upload only data you generated; it is labelled synthetic."
+        }
+      ],
+      "variables": [
+        "page_rows",
+        "timezone and columns mapping",
+        "Injected faults in the CSV"
+      ],
+      "steps": [
+        {
+          "text": "Upload the CSV as a new dataset.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "my-bars",
+            "symbol": "SYN.X",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Read the job: state, statistics and checkpoint.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}"
+        },
+        {
+          "text": "Resume it if it paused.",
+          "endpoint": "POST /api/v1/data/jobs/{job_id}/resume"
+        },
+        {
+          "text": "Open the ingestion page.",
+          "page": "/data-lab/ingestion"
+        }
+      ],
+      "expected_outputs": [
+        "A completed job, its statistics and the dataset version it registered."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "accounted",
+          "text": "Rows read equal accepted rows plus dead letters plus dropped duplicates."
+        }
+      ],
+      "failure_modes": [
+        "Timestamps without a zone and no timezone setting: rejected as naive."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Ingestion (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-duplicates",
+      "lab": "data-lab",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Detect duplicate and inconsistent market records",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Tell an exact duplicate (dropped) from a conflicting record (a dead letter).",
+        "Run the quality rules and read their findings."
+      ],
+      "prerequisites": [
+        "25.3",
+        "7.3"
+      ],
+      "datasets": [
+        {
+          "name": "A six-bar synthetic CSV of daily bars (made-up prices) with one exact duplicate (2024-01-03) and one conflicting record (2024-01-04, a different close)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "content": "date,open,high,low,close,volume\n2024-01-02,10.00,10.40,9.90,10.20,1000\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-04,10.50,10.70,10.30,10.40,900\n2024-01-04,10.50,10.70,10.30,10.45,900\n2024-01-05,10.40,10.80,10.35,10.70,1100\n",
+          "note": "Upload the content as the request body. A CSV dead letter names its file line: the header is line 1."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Upload the CSV as a synthetic dataset, with its dates read in UTC.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "dupes",
+            "symbol": "SYN.D2",
+            "timezone": "UTC",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Read the job's dead letters and their reasons.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}/dead-letters"
+        },
+        {
+          "text": "Run the quality rules on the dataset.",
+          "endpoint": "POST /api/v1/data/datasets/{dataset_id}/quality"
+        },
+        {
+          "text": "Open the quality page.",
+          "page": "/data-lab/quality"
+        }
+      ],
+      "expected_outputs": [
+        "A completed job: six rows read, four bars accepted, one exact duplicate dropped and one dead letter.",
+        "One duplicate_conflict dead letter for SYN.D2 on 2024-01-04 that names the kept row and the field that differs (close).",
+        "A quality run on the new dataset whose duplicates rule passes, because the conflict never reached the dataset."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "The new dataset is labelled synthetic."
+        },
+        {
+          "id": "dropped",
+          "text": "The job's duplicates_dropped is 1 and its accepted count is 4."
+        },
+        {
+          "id": "conflict",
+          "text": "The only dead letter has reason duplicate_conflict, is line 6 of the file, and names line 5, the first record (close 10.40), as the one kept and close as the field that differs."
+        },
+        {
+          "id": "accounted",
+          "text": "Rows read (6) equal accepted bars plus dead letters plus dropped duplicates."
+        },
+        {
+          "id": "clean",
+          "text": "The quality run's duplicates rule passes on the ingested version."
+        }
+      ],
+      "failure_modes": [
+        "Keeping the last record of a conflict: the first record wins."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Validation and normalisation"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Quality rules"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_duplicates"
+    },
+    {
+      "id": "data-reproduce-old-version",
+      "lab": "data-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Reproduce a historical strategy using an older dataset version",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Pin a research run to an immutable dataset version and reproduce it.",
+        "Show that a newer dataset version does not change what an older one returns."
+      ],
+      "prerequisites": [
+        "25.5",
+        "4.8"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic equities fixture (seed 7): eight made-up companies over 756 sessions",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Planted events: a split, a reverse split, dividends, a ticker change, a stock dividend, a bankruptcy delisting, a restatement and a late listing."
+        }
+      ],
+      "constraints": [
+        "Run the strategy on an as-of universe snapshot of the fixture store.",
+        "The reproduction must read the pinned snapshot version and be identical.",
+        "Ingest two versions of your own synthetic bars and show with a diff and series?version that version 1 is unchanged."
+      ],
+      "steps": [
+        {
+          "text": "Run an experiment on syn-sec-0001 in SYN-BROAD as of 2022-12-30.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs",
+          "body": {
+            "store": {
+              "dataset_id": "{dataset_id}",
+              "universe": "SYN-BROAD",
+              "as_of": "2022-12-30",
+              "view": "total_return",
+              "security_id": "syn-sec-0001"
+            }
+          }
+        },
+        {
+          "text": "Reproduce the run.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "Diff two versions of an ingested dataset.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/diff"
+        },
+        {
+          "text": "Open the versions page.",
+          "page": "/data-lab/versions"
+        }
+      ],
+      "expected_outputs": [
+        "An identical reproduction and a diff naming the changed records."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "pinned",
+          "text": "The reproduction names the same snapshot version id and SHA-256."
+        },
+        {
+          "id": "identical",
+          "text": "The verdict is identical."
+        }
+      ],
+      "failure_modes": [
+        "Rerunning (current data) instead of reproducing (pinned data)."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Research runs on an as-of universe"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Version diff (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-raw-vs-total-return",
+      "lab": "data-lab",
+      "prd_item": 8,
+      "mode": "research",
+      "title": "Compare raw-price and total-return backtests",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Explain how dividends and splits distort a raw-price backtest.",
+        "Run the same strategy on raw and total-return snapshots and compare."
+      ],
+      "prerequisites": [
+        "4.10",
+        "5.33"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic equities fixture (seed 7): eight made-up companies over 756 sessions",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Planted events: a split, a reverse split, dividends, a ticker change, a stock dividend, a bankruptcy delisting, a restatement and a late listing."
+        }
+      ],
+      "variables": [
+        "view: raw, split_adjusted, dividend_adjusted or total_return",
+        "security_id"
+      ],
+      "steps": [
+        {
+          "text": "Run the strategy on a raw-view snapshot of syn-sec-0001.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Run it on the total-return view.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Compare the two runs.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Both runs' metrics and the difference the adjustments make."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-spec",
+          "text": "Both runs use the same experiment; only the view differs."
+        }
+      ],
+      "failure_modes": [
+        "A raw series reads a split as a 50% loss."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "`total_return`"
+        }
+      ]
+    }
+  ]
+}

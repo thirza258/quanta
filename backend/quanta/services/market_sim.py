@@ -11,6 +11,13 @@
   `provenance`. The full result (tape, snapshots, auctions, accounts) is canonical
   JSON kept at `STORAGE/simulations/<sha256[:2]>/<sha256>`, checked against the
   row's SHA-256 on every read.
+- **Deletion and collection (M13).** Deleting a simulation deletes its row; its
+  result file is then deleted only when no simulation of any owner names it (one
+  configuration and seed give one file, shared). Storing and collecting hold the data
+  lab's blob guard (`blob_store.BLOBS.guard()`), so a collection never deletes a file
+  between another simulation's write and its commit.
+- **Quota (M13).** Stored results count toward the owner's data byte quota
+  (`datasets.quota`), each distinct file once. Guests keep fewer simulations.
 
 Every read checks `owner`: another owner's simulation is a 404.
 """
@@ -19,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import tempfile
 import uuid
@@ -34,10 +42,16 @@ from quanta.db.models import Artifact
 from quanta.domain.marketsim import analytics, config
 from quanta.domain.marketsim.config import SimulationConfig, SimulationLimit
 from quanta.domain.marketsim.simulation import canonical, simulate
+from quanta.services import blob_store, datasets
 
-KIND = "market_simulation"
+log = logging.getLogger(__name__)
+
+KIND = datasets.SIMULATION
 STORE = STORAGE / "simulations"
 MAX_SIMULATIONS = 50
+# Stored simulations per owner. Guests keep fewer (docs/LABS_OPERATIONS.md).
+LIMITS = {"simulations": MAX_SIMULATIONS}
+GUEST_LIMITS = {"simulations": 10}
 PAGE = 1_000
 MAX_PAGE = 5_000
 
@@ -63,6 +77,31 @@ def _keep(data: bytes) -> str:
         Path(temporary).unlink(missing_ok=True)
         raise
     return sha256
+
+
+def limits(owner: str) -> dict:
+    return dict(GUEST_LIMITS if datasets.is_guest(owner) else LIMITS)
+
+
+def _collect(db: Session, sha256: str) -> bool:
+    """Delete a result file no simulation of any owner names; keep a shared one.
+
+    The caller holds the blob guard."""
+    named = db.exec(
+        select(Artifact.id).where(Artifact.kind == KIND, Artifact.sha256 == sha256)
+    ).first()
+    if named is not None:
+        return False
+    path = _path(sha256)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    try:
+        path.parent.rmdir()  # only when empty
+    except OSError:
+        pass
+    return True
 
 
 def _limit_error(error: SimulationLimit) -> HTTPException:
@@ -133,7 +172,8 @@ def defaults() -> dict:
             "session_s": config.MAX_SESSION_S,
             "snapshots": config.MAX_SNAPSHOTS,
             "fills_per_event": 10_000,
-            "simulations_per_owner": MAX_SIMULATIONS,
+            "simulations_per_owner": LIMITS["simulations"],
+            "simulations_per_guest": GUEST_LIMITS["simulations"],
         },
         "codes": {code.name: int(code) for code in config.Code},
         "run": "synchronous",
@@ -141,13 +181,14 @@ def defaults() -> dict:
 
 
 def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
+    limit = limits(owner)["simulations"]
     count = db.exec(
         select(func.count())
         .select_from(Artifact)
         .where(Artifact.owner == owner, Artifact.kind == KIND)
     ).one()
-    if count >= MAX_SIMULATIONS:
-        raise HTTPException(409, f"An owner can keep {MAX_SIMULATIONS} simulations.")
+    if count >= limit:
+        raise HTTPException(409, f"An owner can keep {limit} simulations. Delete one to make room.")
     try:
         result, _ = simulate(payload)
     except SimulationLimit as error:
@@ -155,6 +196,22 @@ def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
     document = payload.model_dump(mode="json")
     report = analytics.report(result, document)
     data = canonical(result | {"config": document})
+    # Writing the file and committing its row hold the guard a collection holds.
+    with blob_store.BLOBS.guard():
+        # Refused before anything is written; a result the owner keeps costs nothing more.
+        datasets.ensure_room(db, owner, len(data), sha=hashlib.sha256(data).hexdigest())
+        return _store(db, owner, payload, document, result, report, data)
+
+
+def _store(
+    db: Session,
+    owner: str,
+    payload: SimulationConfig,
+    document: dict,
+    result: dict,
+    report: dict,
+    data: bytes,
+) -> dict:
     sha256 = _keep(data)
     simulation_id = str(uuid.uuid4())
     summary = report["market"]
@@ -192,6 +249,19 @@ def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
     db.commit()
     db.refresh(row)
     return _summary(row)
+
+
+def delete(db: Session, owner: str, simulation_id: str) -> dict:
+    """Delete a simulation, then its result file when no other simulation names it."""
+    row = _row(db, owner, simulation_id)
+    sha256 = row.sha256
+    db.delete(row)
+    db.commit()
+    with blob_store.BLOBS.guard():
+        collected = _collect(db, sha256)
+    if collected:
+        log.info("collected the result file of simulation %s", simulation_id)
+    return {"id": simulation_id, "collected": collected}
 
 
 def list_simulations(db: Session, owner: str) -> list[dict]:

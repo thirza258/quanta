@@ -333,7 +333,8 @@ Refusals before a run return 422 with `{"code", "reason", "message"}`. A configu
 | Events the agents would need (estimate) | at most `max_events` | `EVENT_LIMIT` 110, before running |
 | Open orders per agent | `max_open_orders`, at most 200 | `OPEN_ORDER_LIMIT` 114 |
 | Fills per book event | 10 000 (engine) | `FILL_LIMIT` 36 |
-| Stored simulations per owner | 50 | HTTP 409 |
+| Stored simulations per owner | 50; 10 for a guest | HTTP 409 |
+| Stored result bytes | The owner's data byte quota ([DATA_LAB.md](DATA_LAB.md#deletion-quota-and-blob-collection-m5)) | HTTP 409 |
 
 **Events.** An event is any change to the book or a call:
 
@@ -374,7 +375,7 @@ The proposed rule for a later milestone:
 
 ## HTTP API
 
-The routes sit under the existing simulator prefix, so the `/api/v1/simulator` no-store rule in `core/http.py` already covers them. Every route is owner-scoped: another owner's simulation is a 404. Creating and replaying share a rate limit of 20 per minute.
+The routes sit under the existing simulator prefix, so the `/api/v1/simulator` no-store rule in `core/http.py` already covers them. Every route is owner-scoped: another owner's simulation is a 404. Creating, replaying and deleting share a rate limit of 20 per minute.
 
 | Method | Path | Returns |
 | --- | --- | --- |
@@ -386,6 +387,7 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 | GET | `/api/v1/simulator/markets/{id}/snapshots?offset&limit` | L2 snapshots, with the indicative price during a call |
 | GET | `/api/v1/simulator/markets/{id}/analytics` | The analytics report |
 | POST | `/api/v1/simulator/markets/{id}/replay` | Runs it again: `identical` and both digests |
+| DELETE | `/api/v1/simulator/markets/{id}` | Deletes the simulation (204), and its result file when no other simulation names it |
 
 **Synchronous.** A simulation runs in the request, within the limits above. The M3 job queue is bound to research runs: one job per run, and one active job per owner. A simulation queued there would block its owner's research runs, so, as for the risk lab, it is left for later.
 
@@ -396,6 +398,8 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 - the result document (tape, snapshots, auctions, phases, accounts) is canonical JSON at `STORAGE/simulations/<sha256[:2]>/<sha256>`, checked against the row's SHA-256 on every read; `storage_ref` is that path relative to `STORAGE`.
 
 The research artifact queries filter on their own producer kinds, so they never list simulations.
+
+**Deletion and quota (M13).** One configuration and seed give one result file, which simulations of one owner or several can share. Deleting a simulation deletes its row, then its file only when no simulation names that SHA-256. Storing and collecting hold the data lab's blob guard, so a file is never collected between another simulation's write and its commit. Stored results count toward the owner's data byte quota, each distinct file once; a result the owner already keeps costs nothing more. The count cap is checked before a run, the byte quota after it and before anything is written. `GET /api/v1/data/usage` reports `bytes.simulations` and `counts.simulations`. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#caps-and-quotas).
 
 ## Tests
 

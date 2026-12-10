@@ -1028,7 +1028,7 @@ The run must be completed and belong to the owner: another owner's run returns 4
 | `artifacts` | References to the run's artifacts, plus a `validation_report` artifact produced by the version (`producer_kind` `model_version`) |
 | `synthetic` | True when the dataset is synthetic. The web pages label such a version "Synthetic data". |
 
-Rows are immutable. Only a version's `stage` (with `holds`, below) and a model's `description` change; a `before_update` listener in `db/models.py` refuses any other update (`ImmutableRow`). Stage events are never updated or deleted. A model and its versions cannot be deleted.
+Rows are immutable. Only a version's `stage` (with `holds`, below) and a model's `description` change; a `before_update` listener in `db/models.py` refuses any other update (`ImmutableRow`). Stage events are never updated. A model can be deleted with its versions and events (M13, [Deletion](#deletion)); no single version or event is deleted alone.
 
 ### Validation report
 
@@ -1074,7 +1074,15 @@ Deleting an experiment whose runs trained a registered version returns 409 and n
 
 ### Quotas
 
-Per owner, an account keeps 50 models of 50 versions each, and a guest 5 models of 10 versions each. Beyond a quota, registration returns 409. Model registration is not rate-limited, as it starts no run.
+Per owner, an account keeps 50 models of 50 versions each, and a guest 5 models of 10 versions each. Beyond a quota, registration returns 409; deleting a model frees room. Model registration is not rate-limited, as it starts no run.
+
+### Deletion
+
+`DELETE /models/{model_id}` (M13, 204) deletes a model with its versions, its stage events and its versions' `validation_report` artifacts. It is refused with 409 while a version is in Staging or Production-ready, naming the version and its stage: move it to Approved or Archived first. Another owner's model is a 404.
+
+The stage events go with the model, so the deletion leaves a receipt: an M1 `Artifact` of kind `model_deletion`, producer kind `model` and producer id the model id, with no stored file. Its `provenance` holds the name, description, creation and deletion times, the actor, the number of events, and each version's number, stage, experiment, run and evaluation digest; its `sha256` is the digest of that record. Receipts are never deleted.
+
+Once the model is gone, the experiments that trained its versions can be deleted again, and its name can be registered again. The runs and their artifacts are untouched. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#deletion).
 
 ### Web pages
 
@@ -1088,7 +1096,7 @@ Per owner, an account keeps 50 models of 50 versions each, and a guest 5 models 
 - No live deployment, serving or scheduled retraining: a model is a registered configuration for research and simulation.
 - A version's deflated Sharpe ratio is not recomputed when trials are added later; the report flags it as `undercounted`. PBO cannot include study trials, whose return series are not stored.
 - A study trial other than the best has no out-of-sample result, so it cannot be approved until its parameters are run as an experiment.
-- Models, versions and events are never deleted, so an experiment that backs a version cannot be deleted either.
+- An experiment that backs a version cannot be deleted until the model is deleted. A single version cannot be deleted; archive it.
 
 ## Data model
 
@@ -1108,7 +1116,7 @@ Eleven SQLModel tables are created by the start-up migrations, alongside the exi
 | `ModelStageEvent` | `id`, `model_id`, `number`, `owner`, `version_id`, `version`, `kind`, `from_stage`, `to_stage`, `actor`, `reason`, `created_at` | Unique on (model_id, number); `version_id` indexed; no foreign key; never changes |
 | `ResearchTrial` | `id`, `run_id`, `experiment_id`, `owner`, `number`, `attempt`, `params` (JSON), `params_sha256`, `status`, `value`, `intermediate` (JSON), `metrics` (JSON), `feasible`, `violations` (JSON), `error`, `seed`, `wall_seconds`, `cpu_seconds`, `sandbox_cpu_seconds`, `created_at` | One per study trial ([M7](#m7-hyperparameter-studies-and-comparison)); unique on (run_id, number); `experiment_id` and `params_sha256` indexed; no foreign key |
 
-Deleting an experiment deletes its runs, their jobs, trials and artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain. An experiment whose runs trained a registered model version cannot be deleted (409).
+Deleting an experiment deletes its runs, their jobs, trials and artifacts, the artifacts of its exported notes, and its links as parent and as child. Its forks remain, without a parent. Strategy and dataset versions, and retained dataset bytes, remain. An experiment whose runs trained a registered model version cannot be deleted (409) until that model is deleted.
 
 ## HTTP API
 
@@ -1148,6 +1156,7 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | POST | `/models/{model_id}/rollback` | 200 | `{stage, reason}`: re-promote the previous holder of `staging` or `production_ready`. Returns 409 when there is none or it is no longer approved |
 | GET | `/models/{model_id}/history` | 200 | Every stage event, newest first |
 | GET | `/models/{model_id}/compare?versions=1,2` | 200 | Compare 2 to 8 versions. Returns 422 for fewer, more or repeated versions, and 404 for a missing version |
+| DELETE | `/models/{model_id}` | 204 | Delete the model, its versions and events ([Deletion](#deletion)). Returns 409 while a version is in Staging or Production-ready |
 
 Invalid bodies return 422. The existing request guards still apply to writes: an unlisted `Origin` returns 403, and a body over 1,500,000 bytes returns 413. Every response under `/api/v1/research` carries `Cache-Control: no-store`.
 

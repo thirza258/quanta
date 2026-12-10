@@ -84,6 +84,8 @@ The research registry follows the same layers:
 
 Strategy code still runs only in the isolated workers, which now accept `strategy(data, params)` and provide causal trailing-window helpers. See the [research platform guide](RESEARCH_PLATFORM.md).
 
+The advanced labs (market simulator, research workbench, risk lab and data lab) share one operations runbook, [LABS_OPERATIONS.md](LABS_OPERATIONS.md): their settings, the research worker, migrations, backup of the database and storage volume, caps and quotas per owner, deletion, the practical exercises served under `/api/v1/labs`, and known limits.
+
 The backend reads `content/catalog/curriculum.json` directly. It does not load frontend source or require Node at runtime. Path defaults derive from the module's repository location rather than the process working directory. SQLite, the JWT secret, and historical datasets remain under `backend/storage/` and `backend/data/`; environment overrides and Compose volumes retain their existing meanings.
 
 ## Content ownership

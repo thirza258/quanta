@@ -2,7 +2,8 @@
 
 Reports are computed synchronously within hard limits (docs/RISK_LAB.md). Every
 response says what its data is (`synthetic`, `label`) and that risk results are
-simulated or hypothetical, never actual performance.
+simulated or hypothetical, never actual performance. Deletes (M13) share the `risk`
+budget; a portfolio or scenario a stored report reads is refused with 409.
 """
 
 from __future__ import annotations
@@ -80,6 +81,20 @@ def portfolio(portfolio_id: str, account: str = Depends(owner), db: Session = De
     return service.get_portfolio(db, account, portfolio_id)
 
 
+@router.delete("/portfolios/{portfolio_id}", status_code=204)
+def delete_portfolio(
+    portfolio_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete a portfolio no stored report reads (409 names the reports that do)."""
+    _limit(request, user)
+    service.delete_portfolio(db, account, portfolio_id)
+    return Response(status_code=204)
+
+
 @router.get("/scenario-templates")
 def scenario_templates():
     """Hypothetical scenario bodies to start from; none is calibrated to history."""
@@ -107,6 +122,20 @@ def scenarios(account: str = Depends(owner), db: Session = Depends(get_session))
 @router.get("/scenarios/{scenario_id}")
 def scenario(scenario_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
     return service.get_scenario(db, account, scenario_id)
+
+
+@router.delete("/scenarios/{scenario_id}", status_code=204)
+def delete_scenario(
+    scenario_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete a scenario no stored report reads (409 names the reports that do)."""
+    _limit(request, user)
+    service.delete_scenario(db, account, scenario_id)
+    return Response(status_code=204)
 
 
 @router.post("/reports", status_code=201)
@@ -144,3 +173,17 @@ def compare(
 @router.get("/reports/{report_id}")
 def report(report_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
     return service.get_report(db, account, report_id)
+
+
+@router.delete("/reports/{report_id}", status_code=204)
+def delete_report(
+    report_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete a stored report; its portfolio and scenario remain."""
+    _limit(request, user)
+    service.delete_report(db, account, report_id)
+    return Response(status_code=204)

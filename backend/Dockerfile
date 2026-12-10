@@ -24,6 +24,8 @@ RUN pip install --no-cache-dir -r requirements.lock \
 COPY --chown=quanta:quanta backend/quanta ./backend/quanta
 COPY --from=engine --chown=quanta:quanta /build/engine/build/libquanta_sim.so ./backend/engine/build/libquanta_sim.so
 COPY --chown=quanta:quanta content/catalog/curriculum.json ./content/catalog/curriculum.json
+# The labs' practical exercises, served read-only under /api/v1/labs (M13).
+COPY --chown=quanta:quanta content/labs/exercises.json content/labs/exercises.schema.json ./content/labs/
 # Authored setup guides ground the assistant without shipping project build artifacts.
 COPY --chown=quanta:quanta content/projects/algorithm-evaluation/README.md content/projects/algorithm-evaluation/requirements.txt ./content/projects/algorithm-evaluation/
 COPY --chown=quanta:quanta content/projects/c-hpc-trading/README.md ./content/projects/c-hpc-trading/

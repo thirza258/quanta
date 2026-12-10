@@ -219,6 +219,18 @@ def produced_by(db: Session, producer_kind: str, producer_id: str) -> list[Artif
     )
 
 
+def produced_by_any(db: Session, producer_kind: str, producer_ids: list[str]) -> list[Artifact]:
+    if not producer_ids:
+        return []
+    return list(
+        db.exec(
+            select(Artifact).where(
+                Artifact.producer_kind == producer_kind, Artifact.producer_id.in_(producer_ids)
+            )
+        ).all()
+    )
+
+
 def record_note(
     db: Session,
     *,

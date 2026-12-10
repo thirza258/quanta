@@ -14,6 +14,7 @@ from quanta.api.routes import (
     datasets,
     experiments,
     health,
+    labs,
     learning,
     market_sim,
     model_registry,
@@ -51,6 +52,7 @@ for routes in (
     risk,
     simulator,
     market_sim,
+    labs,
     assistant,
     certificates,
 ):

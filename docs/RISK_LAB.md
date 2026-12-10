@@ -631,7 +631,9 @@ Revision `0005` adds three tables with no foreign keys, like the data lab's. The
 
 ## HTTP API
 
-All paths start with `/api/v1/risk`. Ownership is the research registry's: the signed-in account or the guest cookie. Another owner's portfolio, scenario or report, or a run or dataset named in a request, returns 404. Responses carry `Cache-Control: no-store`. Per owner, the limits are 100 portfolios, 200 scenarios and 500 reports (409 beyond). There is no delete yet.
+All paths start with `/api/v1/risk`. Ownership is the research registry's: the signed-in account or the guest cookie. Another owner's portfolio, scenario or report, or a run or dataset named in a request, returns 404. Responses carry `Cache-Control: no-store`. Per owner, the limits are 100 portfolios, 200 scenarios and 500 reports, and for a guest 20, 40 and 100 (409 beyond). Every route shares the `risk` rate limit of 30 per minute.
+
+**Deletion (M13).** A report, portfolio or scenario can be deleted (204). A portfolio or scenario that a stored report reads is refused with 409, naming the reports: delete those first. Nothing cascades. A portfolio built from a dataset snapshot keeps that dataset from being deleted until the portfolio is deleted. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#deletion).
 
 | Method | Path | Success | Purpose |
 | --- | --- | --- | --- |
@@ -647,6 +649,9 @@ All paths start with `/api/v1/risk`. Ownership is the research registry's: the s
 | GET | `/reports?portfolio_id=` | 200 | Summaries with headline figures |
 | GET | `/reports/compare?ids=…` | 200 | Two to five reports side by side |
 | GET | `/reports/{id}` | 200 | The full report |
+| DELETE | `/portfolios/{id}` | 204 | Delete a portfolio; 409 while a report reads it |
+| DELETE | `/scenarios/{id}` | 204 | Delete a scenario; 409 while a report reads it |
+| DELETE | `/reports/{id}` | 204 | Delete a report |
 
 Invalid bodies, unknown fields or shocks, impossible correlations, oversized simulations and NAVs that are not positive get 422.
 

@@ -7,7 +7,7 @@ response is labelled simulated (docs/MARKET_SIMULATOR.md, "API").
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/v1/simulator/markets", tags=["Market simulator"]
 
 
 def _limit(request: Request, user: User | None):
-    # Each call runs a whole simulation in the request.
+    # Each create or replay runs a whole simulation in the request; a delete shares the budget.
     limiter.check(key(request, "marketsim", user), maximum=20, seconds=60)
 
 
@@ -101,3 +101,17 @@ def replay(
     """Run the stored configuration and seed again and say whether the result is identical."""
     _limit(request, user)
     return service.replay(db, account, simulation_id)
+
+
+@router.delete("/{simulation_id}", status_code=204)
+def delete(
+    simulation_id: str,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Delete a simulation; its stored result goes too unless another simulation shares it."""
+    _limit(request, user)
+    service.delete(db, account, simulation_id)
+    return Response(status_code=204)

@@ -26,6 +26,13 @@ The lifecycle (PRD §6.2 E) is a state machine:
 
 Rows never change after they are written, except a version's stage (audited) and a
 model's description (an annotation); `quanta.db.models` refuses any other update.
+
+**Deletion (M13).** A model with no version in Staging or Production-ready can be
+deleted with its versions, their stage events and their validation-report artifacts.
+Its stage events go with it, so the deletion leaves a receipt: an M1 `Artifact` of kind
+`model_deletion` (no stored bytes) whose provenance records the model, the actor, the
+time, the number of stage events and each version's stage, training run and report
+digest. The training experiments can then be deleted again.
 """
 
 from __future__ import annotations
@@ -42,6 +49,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from quanta.db.models import (
+    Artifact,
     ImmutableRow,
     Model,
     ModelStageEvent,
@@ -82,8 +90,8 @@ NOTICE = (
     "there is no live deployment, broker connection or real-money trading (PRD §4.2), so "
     "a Production-ready model is not deployed anywhere."
 )
-# Per owner. Guests keep a few models with a few versions each; nothing is deleted, so
-# the quotas bound what one guest cookie can store.
+# Per owner. Guests keep a few models with a few versions each. A model can be deleted
+# (M13), so these bound what one owner keeps at a time.
 LIMITS = {
     "account": {"models": 50, "versions": 50},
     "guest": {"models": 5, "versions": 10},
@@ -92,6 +100,8 @@ NAME_MAX, DESCRIPTION_MAX, NOTE_MAX, REASON_MAX = 80, 2000, 2000, 500
 # About six months of daily bars.
 MIN_OOS_BARS = 126
 CHANGED = "The model changed meanwhile. Reload it and try again."
+# The receipt a model's deletion leaves (an M1 artifact with no stored bytes).
+DELETION, MODEL = "model_deletion", "model"
 
 
 def min_oos_bars() -> int:
@@ -858,6 +868,64 @@ def update(db: Session, owner: str, model_id: str, payload: ModelUpdate) -> dict
     db.commit()
     db.refresh(model)
     return _detail(db, model)
+
+
+def delete(db: Session, owner: str, model_id: str) -> dict:
+    """Delete a model with its versions, stage events and validation-report artifacts.
+
+    Refused (409) while a version holds Staging or Production-ready: demote or archive
+    it first. The deletion is recorded in a `model_deletion` receipt."""
+    model = _owned_model(db, owner, model_id)
+    versions = sorted(_versions(db, model.id), key=lambda v: v.version)
+    holders = [v for v in versions if v.stage in SINGLE_HOLDER]
+    if holders:
+        named = ", ".join(f"version {v.version} is in {LABELS[v.stage]}" for v in holders)
+        raise HTTPException(
+            409,
+            f"This model cannot be deleted: {named}. Move it to Approved or Archived first "
+            "(Staging and Production-ready holders are never deleted).",
+        )
+    events = _events(db, model.id)
+    record = {
+        "model_id": model.id,
+        "name": model.name,
+        "description": model.description,
+        "created_at": model.created_at,
+        "deleted_at": _now(),
+        "actor": owner,
+        "events": len(events),
+        "versions": [
+            {
+                "version": v.version,
+                "stage": v.stage,
+                "experiment_id": v.experiment_id,
+                "run_id": v.run_id,
+                "evaluation_sha256": v.evaluation_sha256,
+            }
+            for v in versions
+        ],
+    }
+    reports = artifacts.produced_by_any(db, artifacts.MODEL_VERSION, [v.id for v in versions])
+    for row in [*reports, *events, *versions]:
+        db.delete(row)
+    db.flush()
+    db.delete(model)
+    db.add(
+        Artifact(
+            id=str(uuid.uuid4()),
+            owner=owner,
+            kind=DELETION,
+            sha256=provenance.digest(record),
+            size=len(provenance.canonical(record)),
+            media_type="application/json",
+            storage_ref=None,
+            producer_kind=MODEL,
+            producer_id=model.id,
+            provenance=record,
+        )
+    )
+    db.commit()
+    return record
 
 
 # ---------------------------------------------------------------- lifecycle

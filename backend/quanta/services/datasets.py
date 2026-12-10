@@ -103,6 +103,9 @@ USER_SUPPLIED = "user_supplied"
 QUOTA_ENV, GUEST_QUOTA_ENV = "QUANTA_DATA_QUOTA_BYTES", "QUANTA_DATA_GUEST_QUOTA_BYTES"
 DEFAULT_QUOTA, DEFAULT_GUEST_QUOTA = 1024**3, 64 * 1024**2
 INGESTION_JOB = "ingestion_job"
+# A stored market simulation (services/market_sim.py): its result file counts toward the
+# same byte quota (labs M13).
+SIMULATION = "market_simulation"
 REFERENCE = (
     ("securities", Security),
     ("symbol_history", SymbolHistory),
@@ -1210,7 +1213,8 @@ def is_guest(owner: str) -> bool:
 
 
 def quota(owner: str) -> int:
-    """The bytes an owner may retain: datasets, snapshots and staged ingestion files."""
+    """The bytes an owner may retain: datasets, snapshots, staged ingestion files and
+    stored market simulations."""
     name, default = (
         (GUEST_QUOTA_ENV, DEFAULT_GUEST_QUOTA)
         if is_guest(owner)
@@ -1259,9 +1263,21 @@ def _owner_blobs(db: Session, owner: str) -> dict[str, int]:
     return blobs
 
 
+def _owner_simulations(db: Session, owner: str) -> tuple[dict[str, int], int]:
+    """The owner's stored simulation results, each distinct file once, and their count."""
+    rows = db.exec(
+        select(Artifact.sha256, Artifact.size).where(
+            Artifact.owner == owner, Artifact.kind == SIMULATION
+        )
+    ).all()
+    return {sha: int(size or 0) for sha, size in rows}, len(rows)
+
+
 def usage(db: Session, owner: str, exclude_job: str | None = None) -> dict:
-    """Retained bytes, each blob counted once, plus staged ingestion files."""
+    """Retained bytes, each blob counted once, plus staged ingestion files and stored
+    market simulations (each result file counted once)."""
     blobs = _owner_blobs(db, owner)
+    results, simulations = _owner_simulations(db, owner)
     staging = sum(
         blob_store.SCRATCH.size(job.id)
         for job in ingestion_jobs(db, owner)
@@ -1273,17 +1289,23 @@ def usage(db: Session, owner: str, exclude_job: str | None = None) -> dict:
         ).all()
     )
     stored = sum(blobs.values())
+    simulated = sum(results.values())
+    used = stored + staging + simulated
     cap = quota(owner)
     return {
         "datasets": stored,
         "staging": staging,
-        "used": stored + staging,
+        "simulations": simulated,
+        "used": used,
         "cap": cap,
-        "free": max(0, cap - stored - staging),
+        "free": max(0, cap - used),
         "blobs": len(blobs),
         "stores": counts.get(STORE, 0),
         "snapshots": counts.get(SNAPSHOT, 0),
-        "_hashes": blobs,
+        "simulation_count": simulations,
+        # Dataset blobs and simulation results live in different stores; a digest names
+        # one file whichever it is.
+        "_hashes": {**blobs, **results},
     }
 
 
@@ -1305,7 +1327,7 @@ def ensure_room(
             409,
             f"This owner's data uses {_megabytes(current['used'])} of its "
             f"{_megabytes(current['cap'])} quota, and {_megabytes(size)} more does not fit. "
-            "Delete datasets, versions or ingestion jobs to make room.",
+            "Delete datasets, versions, ingestion jobs or market simulations to make room.",
         )
 
 

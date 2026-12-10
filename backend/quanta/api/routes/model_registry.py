@@ -1,12 +1,12 @@
 """Model registry routes (labs M8), under the research prefix and scoped to the owner.
 
-Another owner's model, version or run is a 404. Registration and stage changes are
-database writes only and start no computation, so they are not rate limited.
+Another owner's model, version or run is a 404. Registration, stage changes and deletion
+(M13) are database writes only and start no computation, so they are not rate limited.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlmodel import Session
 
 from quanta.api.dependencies import owner
@@ -45,6 +45,15 @@ def update(
 ):
     """Change the model's description, the one annotation a model takes."""
     return service.update(db, account, model_id, payload)
+
+
+@router.delete("/models/{model_id}", status_code=204)
+def delete(model_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
+    """Delete a model with its versions and stage events, leaving a deletion receipt.
+
+    409 while a version holds Staging or Production-ready."""
+    service.delete(db, account, model_id)
+    return Response(status_code=204)
 
 
 @router.post("/models/{model_id}/versions", status_code=201)

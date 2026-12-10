@@ -1,0 +1,483 @@
+{
+  "$defs": {
+    "Criterion": {
+      "additionalProperties": false,
+      "description": "An objective, checkable statement about the outputs.",
+      "properties": {
+        "id": {
+          "maxLength": 60,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1200,
+          "minLength": 3,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Criterion",
+      "type": "object"
+    },
+    "DatasetRequirement": {
+      "additionalProperties": false,
+      "description": "A labelled synthetic input and the request that loads or generates it.",
+      "properties": {
+        "name": {
+          "maxLength": 1200,
+          "minLength": 3,
+          "title": "Name",
+          "type": "string"
+        },
+        "synthetic": {
+          "const": true,
+          "default": true,
+          "title": "Synthetic",
+          "type": "boolean"
+        },
+        "endpoint": {
+          "pattern": "^(GET|POST|PATCH|PUT|DELETE) /api/v1/[A-Za-z0-9_\\-/{}]+$",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "endpoint"
+      ],
+      "title": "DatasetRequirement",
+      "type": "object"
+    },
+    "Exercise": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 80,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "lab": {
+          "enum": [
+            "market-simulator",
+            "research-workbench",
+            "risk-lab",
+            "data-lab"
+          ],
+          "title": "Lab",
+          "type": "string"
+        },
+        "prd_item": {
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Prd Item",
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "guided",
+            "research",
+            "challenge"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        },
+        "estimated_minutes": {
+          "maximum": 600,
+          "minimum": 10,
+          "title": "Estimated Minutes",
+          "type": "integer"
+        },
+        "learning_objectives": {
+          "items": {
+            "maxLength": 1200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Learning Objectives",
+          "type": "array"
+        },
+        "prerequisites": {
+          "items": {
+            "pattern": "^[0-9]+\\.[0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Prerequisites",
+          "type": "array"
+        },
+        "datasets": {
+          "items": {
+            "$ref": "#/$defs/DatasetRequirement"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Datasets",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "maxItems": 16,
+          "minItems": 2,
+          "title": "Steps",
+          "type": "array"
+        },
+        "expected_outputs": {
+          "items": {
+            "maxLength": 1200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Expected Outputs",
+          "type": "array"
+        },
+        "evaluation_criteria": {
+          "items": {
+            "$ref": "#/$defs/Criterion"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Evaluation Criteria",
+          "type": "array"
+        },
+        "failure_modes": {
+          "items": {
+            "maxLength": 1200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Failure Modes",
+          "type": "array"
+        },
+        "references": {
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "References",
+          "type": "array"
+        },
+        "variables": {
+          "items": {
+            "maxLength": 1200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Variables",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "maxLength": 1200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Constraints",
+          "type": "array"
+        },
+        "verified_by": {
+          "anyOf": [
+            {
+              "pattern": "^backend/tests/test_[a-z0-9_]+\\.py::test_[a-z0-9_]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verified By"
+        }
+      },
+      "required": [
+        "id",
+        "lab",
+        "prd_item",
+        "mode",
+        "title",
+        "estimated_minutes",
+        "learning_objectives",
+        "prerequisites",
+        "datasets",
+        "steps",
+        "expected_outputs",
+        "evaluation_criteria",
+        "failure_modes",
+        "references"
+      ],
+      "title": "Exercise",
+      "type": "object"
+    },
+    "LabInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "market-simulator",
+            "research-workbench",
+            "risk-lab",
+            "data-lab"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 1200,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        },
+        "prd_section": {
+          "pattern": "^§[0-9]+$",
+          "title": "Prd Section",
+          "type": "string"
+        },
+        "purpose": {
+          "maxLength": 1200,
+          "minLength": 3,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "related_courses": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Related Courses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "prd_section",
+        "purpose",
+        "related_courses"
+      ],
+      "title": "LabInfo",
+      "type": "object"
+    },
+    "Reference": {
+      "additionalProperties": false,
+      "description": "A source cited in the repository: `cite` appears verbatim in `doc`.",
+      "properties": {
+        "doc": {
+          "pattern": "^docs/[A-Z_]+\\.md$",
+          "title": "Doc",
+          "type": "string"
+        },
+        "cite": {
+          "maxLength": 300,
+          "minLength": 3,
+          "title": "Cite",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc",
+        "cite"
+      ],
+      "title": "Reference",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "description": "One instruction, with the endpoint it calls or the page it opens, if any.",
+      "properties": {
+        "text": {
+          "maxLength": 1200,
+          "minLength": 3,
+          "title": "Text",
+          "type": "string"
+        },
+        "endpoint": {
+          "anyOf": [
+            {
+              "pattern": "^(GET|POST|PATCH|PUT|DELETE) /api/v1/[A-Za-z0-9_\\-/{}]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "pattern": "^/[A-Za-z0-9\\-/:]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "$Schema"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "note": {
+      "maxLength": 1200,
+      "minLength": 3,
+      "title": "Note",
+      "type": "string"
+    },
+    "modes": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "enum": [
+          "guided",
+          "research",
+          "challenge"
+        ]
+      },
+      "title": "Modes",
+      "type": "object"
+    },
+    "labs": {
+      "items": {
+        "$ref": "#/$defs/LabInfo"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "title": "Labs",
+      "type": "array"
+    },
+    "exercises": {
+      "items": {
+        "$ref": "#/$defs/Exercise"
+      },
+      "minItems": 1,
+      "title": "Exercises",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "note",
+    "modes",
+    "labs",
+    "exercises"
+  ],
+  "title": "Catalogue",
+  "type": "object"
+}

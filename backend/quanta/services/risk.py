@@ -12,6 +12,11 @@
 
 Every read checks `owner`: another owner's portfolio, scenario or report is a 404, and
 so is a run or dataset of another owner named in a request.
+
+**Deletion (M13).** A report is deleted on its own. A portfolio or scenario that a
+stored report reads is refused (409, naming the reports): a report pins its inputs by
+digest, so its inputs are not deleted under it, and nothing is deleted in cascade.
+Deleting a portfolio made from a universe snapshot frees that dataset for deletion.
 """
 
 from __future__ import annotations
@@ -34,6 +39,10 @@ from quanta.services import artifacts, datasets
 MAX_PORTFOLIOS = 100
 MAX_SCENARIOS = 200
 MAX_REPORTS = 500
+# Rows per owner; guests keep fewer (docs/LABS_OPERATIONS.md).
+LIMITS = {"portfolios": MAX_PORTFOLIOS, "scenarios": MAX_SCENARIOS, "reports": MAX_REPORTS}
+GUEST_LIMITS = {"portfolios": 20, "scenarios": 40, "reports": 100}
+NOUNS = {"portfolios": "portfolios", "scenarios": "scenarios", "reports": "risk reports"}
 USER_LABEL = (
     "Entered by its owner: positions, prices and any return history as given, not "
     "verified by Quanta and not presented as historical market data."
@@ -77,10 +86,15 @@ def _owned(db: Session, model, owner: str, row_id: str, noun: str):
     return row
 
 
-def _capacity(db: Session, model, owner: str, limit: int, noun: str) -> None:
+def limits(owner: str) -> dict:
+    return dict(GUEST_LIMITS if datasets.is_guest(owner) else LIMITS)
+
+
+def _capacity(db: Session, model, owner: str, kind: str) -> None:
+    limit = limits(owner)[kind]
     count = db.exec(select(func.count()).select_from(model).where(model.owner == owner)).one()
     if count >= limit:
-        raise HTTPException(409, f"An owner can keep {limit} {noun}.")
+        raise HTTPException(409, f"An owner can keep {limit} {NOUNS[kind]}.")
 
 
 def _invalid(error: Exception) -> HTTPException:
@@ -168,7 +182,7 @@ def _store(
     dataset_id: str | None = None,
     dataset_version_id: str | None = None,
 ) -> Portfolio:
-    _capacity(db, Portfolio, owner, MAX_PORTFOLIOS, "portfolios")
+    _capacity(db, Portfolio, owner, "portfolios")
     row = Portfolio(
         id=str(uuid.uuid4()),
         owner=owner,
@@ -385,7 +399,7 @@ def create_scenario(db: Session, owner: str, payload: scenarios.ScenarioCreate) 
         described = scenarios.describe(payload)
     except ValueError as error:
         raise _invalid(error) from None
-    _capacity(db, Scenario, owner, MAX_SCENARIOS, "scenarios")
+    _capacity(db, Scenario, owner, "scenarios")
     stored = {
         key: described[key]
         for key in (
@@ -458,7 +472,7 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
     scenario_row = None
     if payload.scenario_id is not None:
         scenario_row = _owned(db, Scenario, owner, payload.scenario_id, "Scenario")
-    _capacity(db, RiskReport, owner, MAX_REPORTS, "risk reports")
+    _capacity(db, RiskReport, owner, "reports")
     config = payload.config
     scenario = _scenario_body(scenario_row) if scenario_row is not None else None
     try:
@@ -537,6 +551,46 @@ def list_reports(db: Session, owner: str, portfolio_id: str | None = None) -> di
 
 def get_report(db: Session, owner: str, report_id: str) -> dict:
     return _report_view(_owned(db, RiskReport, owner, report_id, "Risk report"))
+
+
+# ---------------------------------------------------------------- deletion (M13)
+
+
+def _refuse_if_read(db: Session, owner: str, column, row_id: str, what: str) -> None:
+    """Refuse (409) to delete an input that stored reports read, naming them."""
+    ids = db.exec(
+        select(RiskReport.id)
+        .where(RiskReport.owner == owner, column == row_id)
+        .order_by(RiskReport.created_at)
+    ).all()
+    if ids:
+        more = f" and {len(ids) - 5} more" if len(ids) > 5 else ""
+        raise HTTPException(
+            409,
+            f"{what} cannot be deleted: risk reports read it ({', '.join(ids[:5])}{more}). "
+            "Delete those reports first.",
+        )
+
+
+def delete_report(db: Session, owner: str, report_id: str) -> None:
+    db.delete(_owned(db, RiskReport, owner, report_id, "Risk report"))
+    db.commit()
+
+
+def delete_portfolio(db: Session, owner: str, portfolio_id: str) -> None:
+    """Delete a portfolio no stored report reads (409 otherwise)."""
+    row = _owned(db, Portfolio, owner, portfolio_id, "Portfolio")
+    _refuse_if_read(db, owner, RiskReport.portfolio_id, row.id, "This portfolio")
+    db.delete(row)
+    db.commit()
+
+
+def delete_scenario(db: Session, owner: str, scenario_id: str) -> None:
+    """Delete a scenario no stored report reads (409 otherwise)."""
+    row = _owned(db, Scenario, owner, scenario_id, "Scenario")
+    _refuse_if_read(db, owner, RiskReport.scenario_id, row.id, "This scenario")
+    db.delete(row)
+    db.commit()
 
 
 def headline(results: dict) -> dict:
