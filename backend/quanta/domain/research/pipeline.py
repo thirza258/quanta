@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Callable
 
 from quanta.domain.analytics import generate, strategy_data
-from quanta.domain.research import diagnostics, redteam, robustness, validation
+from quanta.domain.research import diagnostics, nested, redteam, robustness, validation
 from quanta.domain.research.metrics import (
     compact_curve,
     evaluate,
@@ -126,6 +126,13 @@ def execute(
         if spec.validation.walk_forward
         else {"status": "skipped", "reason": "Walk-forward validation was switched off."}
     )
+    # Opt-in (labs M6): computed, and its key present, only when the mode is set, so a
+    # default run is unchanged byte for byte.
+    nested_walk = (
+        nested.walk_forward(bars, signal_sets, configs, base_index, costs, spec.validation)
+        if spec.validation.nested is not None
+        else None
+    )
     done[0] += 1
 
     progress("robustness", done[0], total)
@@ -230,7 +237,11 @@ def execute(
             ],
         },
         "lookahead": lookahead,
-        "validation": {"train_test": split, "walk_forward": walk},
+        "validation": {
+            "train_test": split,
+            "walk_forward": walk,
+            **({"nested": nested_walk} if nested_walk is not None else {}),
+        },
         "robustness": {"surface": surface, "costs": stress, "seeds": seeds},
         "diagnostics": diagnostic,
     }

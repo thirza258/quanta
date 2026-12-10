@@ -18,6 +18,15 @@ export type Decision = "trust" | "reject" | "inconclusive" | "";
 
 export type GridParameter = { name: string; values: number[] };
 
+/** Nested walk-forward settings (spec.py NestedSpec); absent while the mode is off. */
+export type NestedSpec = {
+  inner_train_bars: number;
+  inner_validation_bars: number;
+  inner_anchored: boolean;
+  embargo_bars: number;
+  label_horizon_bars: number;
+};
+
 export type ExperimentSpec = {
   dataset: { kind: "synthetic" | "historical"; params: DatasetParams };
   strategy: {
@@ -35,6 +44,7 @@ export type ExperimentSpec = {
     anchored: boolean;
     permutations: number;
     seed_paths: number;
+    nested?: NestedSpec;
   };
 };
 
@@ -154,6 +164,62 @@ export type WalkForward =
         decay: number | null;
         positive_folds: number;
         distinct_choices: number;
+      };
+      equity_curve: CurvePoint[];
+    };
+
+/** Half-open bar index ranges [start, end) of one split (nested.py Fold). */
+export type FoldBars = {
+  train: [number, number];
+  purged: [number, number];
+  embargo: [number, number];
+};
+
+export type NestedFold = Fold & {
+  bars: FoldBars & { test: [number, number] };
+  inner: (FoldBars & { validation: [number, number] })[];
+  /** Per configuration, in grid order; in sample to the outer fold. */
+  inner_validation_sharpes: (number | null)[];
+  inner_validation_sharpe: number | null;
+};
+
+export type NestedWalkForward =
+  | Skipped
+  | {
+      status: "completed";
+      mode: "rolling" | "anchored";
+      train_bars: number;
+      test_bars: number;
+      inner: {
+        mode: "rolling" | "anchored";
+        train_bars: number;
+        validation_bars: number;
+        embargo_bars: number;
+        label_horizon_bars: number;
+      };
+      folds: NestedFold[];
+      out_of_sample: Span;
+      untested_tail_bars: number;
+      aggregate: {
+        mean_in_sample_sharpe: number | null;
+        mean_inner_validation_sharpe: number | null;
+        out_of_sample: MetricSet;
+        base_out_of_sample: MetricSet;
+        decay: number | null;
+        inner_validation_decay: number | null;
+        positive_folds: number;
+        distinct_choices: number;
+      };
+      stability: {
+        choices: { index: number; params: Params; folds: number }[];
+        modal_share: number;
+        out_of_sample_sharpe: {
+          min: number | null;
+          median: number | null;
+          max: number | null;
+          mean: number | null;
+          stdev: number | null;
+        };
       };
       equity_curve: CurvePoint[];
     };
@@ -357,7 +423,12 @@ export type Results = {
       error?: string;
     }[];
   };
-  validation: { train_test: TrainTest; walk_forward: WalkForward };
+  validation: {
+    train_test: TrainTest;
+    walk_forward: WalkForward;
+    /** Present only when the run's specification set validation.nested. */
+    nested?: NestedWalkForward;
+  };
   robustness: { surface: Surface; costs: CostStress; seeds: SeedDispersion };
   diagnostics: {
     trials: { run: number; strategy_configurations: number };

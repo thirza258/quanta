@@ -82,7 +82,55 @@ def _method(experiment, run) -> list[str]:
             else "."
         ),
     ]
+    nested = validation.get("nested")
+    if nested:
+        lines.insert(
+            -1,
+            f"Nested walk-forward: an inner {'anchored' if nested['inner_anchored'] else 'rolling'} "
+            f"walk-forward ({nested['inner_train_bars']} training, {nested['inner_validation_bars']} "
+            f"validation bars) picks the configuration inside each outer training window; "
+            f"{nested['embargo_bars']}-bar embargo, {nested['label_horizon_bars']}-bar label horizon.",
+        )
     return lines
+
+
+NESTED_HEAD = [
+    "Fold",
+    "Test window",
+    "Chosen",
+    "Inner validation Sharpe (IS)",
+    "OOS Sharpe",
+    "OOS return",
+]
+
+
+def _nested(results) -> tuple[str, list[list]] | None:
+    """The nested walk-forward summary and fold rows, when the run used the mode."""
+    nw = results["validation"].get("nested")
+    if nw is None:
+        return None
+    if nw["status"] != "completed":
+        return f"Nested walk-forward skipped: {nw['reason']}", []
+    agg, stability = nw["aggregate"], nw["stability"]
+    summary = (
+        f"Nested walk-forward ({len(nw['folds'])} outer folds): mean inner-validation Sharpe "
+        f"{fmt(agg['mean_inner_validation_sharpe'])} (in sample: it chose the configuration), "
+        f"stitched out-of-sample Sharpe {fmt(agg['out_of_sample']['sharpe'])}; "
+        f"{agg['distinct_choices']} distinct configurations chosen, the most frequent in "
+        f"{fmt(stability['modal_share'], 'pct')} of outer folds."
+    )
+    rows = [
+        [
+            f["fold"],
+            f"{f['test']['start']} – {f['test']['end']}",
+            params_text(f["params"]),
+            fmt(f["inner_validation_sharpe"]),
+            fmt(f["out_of_sample_sharpe"]),
+            fmt(f["out_of_sample_return"], "pct"),
+        ]
+        for f in nw["folds"]
+    ]
+    return summary, rows
 
 
 def _limitations(run) -> list[str]:
@@ -212,6 +260,17 @@ def markdown(experiment: dict, run: dict) -> str:
         ]
     else:
         out += [f"Walk-forward skipped: {wf['reason']}", ""]
+    nested = _nested(results)
+    if nested is not None:
+        summary, nested_rows = nested
+        out += [summary, ""]
+        if nested_rows:
+            out += [
+                "| " + " | ".join(NESTED_HEAD) + " |",
+                "| --- " * len(NESTED_HEAD) + "|",
+                *["| " + " | ".join(str(cell) for cell in row) + " |" for row in nested_rows],
+                "",
+            ]
     surface = results["robustness"]["surface"]
     stress = results["robustness"]["costs"]
     out += [
@@ -363,6 +422,10 @@ def page(experiment: dict, run: dict) -> str:
         if wf["status"] == "completed"
         else f"<p>Walk-forward skipped: {e(wf['reason'])}</p>"
     )
+    nested = _nested(results)
+    if nested is not None:
+        summary, nested_rows = nested
+        folds += f"<p>{e(summary)}</p>" + (table(NESTED_HEAD, nested_rows) if nested_rows else "")
     body = f"""
 <header>
   <p class="eyebrow">Quanta research note · experiment #{experiment["number"]} · run {run["number"]}</p>

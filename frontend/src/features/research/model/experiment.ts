@@ -5,6 +5,7 @@ import type {
   CostStress,
   ExperimentDetail,
   ExperimentSpec,
+  FoldBars,
   GridParameter,
   LifecycleStatus,
   MetricSet,
@@ -131,6 +132,13 @@ export const BENCHMARK_METRICS: {
 ];
 
 /** Decay is 1 − OOS/IS (a share of the in-sample Sharpe that was lost). */
+/** Bars a nested split leaves out before its evaluation window. */
+export function foldGaps(bars: FoldBars) {
+  const purged = bars.purged[1] - bars.purged[0];
+  const embargo = bars.embargo[1] - bars.embargo[0];
+  return { purged, embargo, total: purged + embargo };
+}
+
 export function formatDecay(decay: number | null | undefined): string {
   if (decay == null || !Number.isFinite(decay)) return "—";
   if (decay < 0) return `${percent(-decay, 0)} better out of sample`;
@@ -746,8 +754,13 @@ export function methodSummary(
       )}.`
     : "One configuration, no parameter grid.";
   const total = costs.commission_bps + costs.slippage_bps;
+  const nested = validation.nested;
   const walk = validation.walk_forward
-    ? `${validation.anchored ? "Anchored" : "Rolling"} walk-forward with ${formatCount(validation.train_bars)} training and ${formatCount(validation.test_bars)} test bars per fold.`
+    ? `${validation.anchored ? "Anchored" : "Rolling"} walk-forward with ${formatCount(validation.train_bars)} training and ${formatCount(validation.test_bars)} test bars per fold.${
+        nested
+          ? ` Nested selection: an inner ${nested.inner_anchored ? "anchored" : "rolling"} walk-forward (${formatCount(nested.inner_train_bars)} training / ${formatCount(nested.inner_validation_bars)} validation bars) picks the configuration in each training window, with a ${nested.embargo_bars}-bar embargo and a ${nested.label_horizon_bars}-bar label horizon.`
+          : ""
+      }`
     : "Walk-forward analysis switched off.";
   const paths = !synthetic
     ? "Alternative paths do not apply to historical data."

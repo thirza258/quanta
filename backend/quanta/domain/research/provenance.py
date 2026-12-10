@@ -29,6 +29,7 @@ ENGINE_SOURCES = (
     "domain/research/__init__.py",
     "domain/research/diagnostics.py",
     "domain/research/metrics.py",
+    "domain/research/nested.py",
     "domain/research/pipeline.py",
     "domain/research/redteam.py",
     "domain/research/robustness.py",

@@ -10,6 +10,8 @@ import {
   draftValues,
   formFromSpec,
   GridError,
+  innerFoldCount,
+  NESTED_DEFAULTS,
   newDraft,
   numberIssue,
   parseValues,
@@ -337,6 +339,106 @@ describe("composer validation", () => {
     expect(numberIssue(0, { label: "κ", min: 0, max: 20, above: true })).toBe(
       "Use more than 0 and at most 20.",
     );
+  });
+});
+
+describe("nested walk-forward settings", () => {
+  const form = () =>
+    formFromSpec(
+      defaults,
+      "Trend survives costs",
+      "The crossover beats buy-and-hold out of sample.",
+    );
+
+  it("stays absent until switched on, and mirrors the backend defaults", () => {
+    const value = form();
+    expect("nested" in value.validation).toBe(false);
+    expect(NESTED_DEFAULTS).toEqual({
+      inner_train_bars: 126,
+      inner_validation_bars: 63,
+      inner_anchored: false,
+      embargo_bars: 5,
+      label_horizon_bars: 0,
+    });
+    const spec = specFromForm(value, resolveGrid(value.grid), defaults);
+    expect("nested" in spec.validation).toBe(false);
+  });
+
+  it("sends the settings when on, and keeps them when editing", () => {
+    const value = form();
+    value.validation = {
+      ...value.validation,
+      nested: { ...NESTED_DEFAULTS, embargo_bars: 3, label_horizon_bars: 8 },
+    };
+    const grid = resolveGrid(value.grid);
+    expect(composerIssues(value, grid, options)).toEqual({});
+    const spec = specFromForm(value, grid, defaults);
+    expect(spec.validation.nested).toEqual({
+      ...NESTED_DEFAULTS,
+      embargo_bars: 3,
+      label_horizon_bars: 8,
+    });
+    const again = formFromSpec(spec);
+    expect(again.validation.nested).toEqual(spec.validation.nested);
+    expect(again.validation.nested).not.toBe(spec.validation.nested);
+  });
+
+  it("is not sent while walk-forward is off", () => {
+    const value = form();
+    value.validation = {
+      ...value.validation,
+      walk_forward: false,
+      nested: { ...NESTED_DEFAULTS },
+    };
+    const spec = specFromForm(value, resolveGrid(value.grid), defaults);
+    expect("nested" in spec.validation).toBe(false);
+  });
+
+  it("checks its numbers and that the gap leaves inner training samples", () => {
+    const value = form();
+    value.validation = {
+      ...value.validation,
+      nested: { ...NESTED_DEFAULTS, inner_validation_bars: 10 },
+    };
+    const grid = resolveGrid(value.grid);
+    expect(composerIssues(value, grid, options)).toEqual({
+      "validation.nested.inner_validation_bars":
+        "Use at least 21 and at most 1,260.",
+    });
+    expect(
+      specFromForm(value, grid, defaults).validation.nested
+        ?.inner_validation_bars,
+    ).toBe(63);
+    value.validation = {
+      ...value.validation,
+      nested: { ...NESTED_DEFAULTS, inner_train_bars: 60, embargo_bars: 60 },
+    };
+    expect(composerIssues(value, grid, options)).toEqual({
+      "validation.nested":
+        "The embargo and the label horizon must be shorter than the inner training window.",
+    });
+  });
+
+  it("previews the inner folds the backend lays out", () => {
+    // 252 training bars, gap max(5, 0) = 5: samples 0..246; validation windows
+    // [126, 189) and [189, 247).
+    expect(innerFoldCount(252, NESTED_DEFAULTS)).toBe(2);
+    // 252 - 40 = 212 samples cannot hold 200 training + 21 validation bars.
+    expect(
+      innerFoldCount(252, {
+        ...NESTED_DEFAULTS,
+        inner_train_bars: 200,
+        embargo_bars: 40,
+      }),
+    ).toBe(0);
+    // 630 - 10 = 620 samples, 21-bar windows from 126: 23 windows, the latest 12 kept.
+    expect(
+      innerFoldCount(630, {
+        ...NESTED_DEFAULTS,
+        inner_validation_bars: 21,
+        label_horizon_bars: 10,
+      }),
+    ).toBe(12);
   });
 });
 

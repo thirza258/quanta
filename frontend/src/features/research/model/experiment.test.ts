@@ -20,6 +20,7 @@ import {
   formatDay,
   formatDecay,
   formatDuration,
+  foldGaps,
   formatElapsed,
   formatMetric,
   formatParams,
@@ -563,6 +564,24 @@ describe("notebook", () => {
     expect(lines[2].text).toContain("10 bps per fill");
     expect(lines[3].text).toContain("Rolling walk-forward");
     expect(lines[3].text).toContain("8 alternative synthetic paths");
+    // Nested selection is described only when the specification sets it.
+    expect(lines[3].text).not.toContain("Nested");
+    const nested = methodSummary({
+      ...spec,
+      validation: {
+        ...spec.validation,
+        nested: {
+          inner_train_bars: 126,
+          inner_validation_bars: 63,
+          inner_anchored: false,
+          embargo_bars: 5,
+          label_horizon_bars: 10,
+        },
+      },
+    })[3].text;
+    expect(nested).toContain(
+      "Nested selection: an inner rolling walk-forward (126 training / 63 validation bars) picks the configuration in each training window, with a 5-bar embargo and a 10-bar label horizon.",
+    );
   });
 });
 
@@ -625,5 +644,16 @@ describe("guards", () => {
       "result",
     ]);
     expect(rows.find((r) => r.id === "git")?.detail).toBe("Not recorded");
+  });
+});
+
+describe("foldGaps", () => {
+  it("counts purged and embargoed bars from the half-open ranges", () => {
+    expect(
+      foldGaps({ train: [0, 242], purged: [242, 247], embargo: [247, 252] }),
+    ).toEqual({ purged: 5, embargo: 5, total: 10 });
+    expect(
+      foldGaps({ train: [0, 252], purged: [252, 252], embargo: [252, 252] }),
+    ).toEqual({ purged: 0, embargo: 0, total: 0 });
   });
 });

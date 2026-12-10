@@ -5,6 +5,7 @@
 import type {
   ExperimentSpec,
   GridParameter,
+  NestedSpec,
   ResearchOptions,
 } from "@/features/research/model/registry";
 import type {
@@ -20,6 +21,17 @@ export const BARS_PER_YEAR = 252;
 export const MIN_TRAIN = 126;
 export const MIN_TEST = 63;
 export const MAX_FOLDS = 40;
+// nested.py: the shortest inner validation window and the inner folds kept.
+export const MIN_INNER_VALIDATION = 21;
+export const MAX_INNER_FOLDS = 12;
+/** spec.py NestedSpec defaults: what switching the mode on starts from. */
+export const NESTED_DEFAULTS: NestedSpec = {
+  inner_train_bars: 126,
+  inner_validation_bars: 63,
+  inner_anchored: false,
+  embargo_bars: 5,
+  label_horizon_bars: 0,
+};
 
 type Limits = ResearchOptions["limits"];
 type GridLimits = Pick<Limits, "parameters" | "values" | "configurations">;
@@ -340,7 +352,12 @@ export function formFromSpec(
       newDraft(parameter, spec.strategy.base[parameter.name]),
     ),
     costs: { ...spec.costs },
-    validation: { ...spec.validation },
+    validation: {
+      ...spec.validation,
+      ...(spec.validation.nested
+        ? { nested: { ...spec.validation.nested } }
+        : {}),
+    },
   };
 }
 
@@ -361,6 +378,7 @@ type DatasetNumber = {
 }[keyof DatasetParams];
 type ValidationNumber =
   "train_bars" | "test_bars" | "permutations" | "seed_paths";
+type NestedNumber = Exclude<keyof NestedSpec, "inner_anchored">;
 
 export const datasetRules: Record<DatasetNumber, NumberRule> = {
   years: { label: "Years", min: 1, max: 30, integer: true },
@@ -387,6 +405,31 @@ export const validationRules: Record<ValidationNumber, NumberRule> = {
   permutations: { label: "Permutations", min: 0, max: 500, integer: true },
   seed_paths: { label: "Alternative paths", min: 0, max: 10, integer: true },
 };
+
+export const nestedRules: Record<NestedNumber, NumberRule> = {
+  inner_train_bars: {
+    label: "Inner training bars",
+    min: 42,
+    max: 2520,
+    integer: true,
+  },
+  inner_validation_bars: {
+    label: "Inner validation bars",
+    min: 21,
+    max: 1260,
+    integer: true,
+  },
+  embargo_bars: { label: "Embargo", min: 0, max: 63, integer: true },
+  label_horizon_bars: {
+    label: "Label horizon",
+    min: 0,
+    max: 63,
+    integer: true,
+  },
+};
+
+export const NESTED_GAP_ISSUE =
+  "The embargo and the label horizon must be shorter than the inner training window.";
 
 const keys = <K extends string>(rules: Record<K, NumberRule>) =>
   Object.keys(rules) as K[];
@@ -484,6 +527,21 @@ export function composerIssues(
     const issue = numberIssue(form.validation[key], validationRules[key]);
     if (issue) issues[`validation.${key}`] = issue;
   }
+  const nested = form.validation.walk_forward && form.validation.nested;
+  if (nested) {
+    let numbers = true;
+    for (const key of keys(nestedRules)) {
+      const issue = numberIssue(nested[key], nestedRules[key]);
+      if (issue) issues[`validation.nested.${key}`] = issue;
+      numbers &&= !issue;
+    }
+    if (
+      numbers &&
+      Math.max(nested.embargo_bars, nested.label_horizon_bars) >=
+        nested.inner_train_bars
+    )
+      issues["validation.nested"] = NESTED_GAP_ISSUE;
+  }
   return issues;
 }
 
@@ -504,13 +562,22 @@ export function specFromForm(
     form.dataset.kind === "historical" && params.symbol
       ? params.symbol
       : undefined;
-  const validation = {
-    ...form.validation,
+  const { nested: draft, ...rest } = form.validation;
+  const validation: ExperimentSpec["validation"] = {
+    ...rest,
     split: Math.round(form.validation.split * 100) / 100,
   };
   for (const key of keys(validationRules))
     if (numberIssue(validation[key], validationRules[key]))
       validation[key] = defaults.validation[key];
+  // A disabled control is not submitted: no nested mode without walk-forward.
+  if (draft && validation.walk_forward) {
+    const nested = { ...draft };
+    for (const key of keys(nestedRules))
+      if (numberIssue(nested[key], nestedRules[key]))
+        nested[key] = NESTED_DEFAULTS[key];
+    validation.nested = nested;
+  }
   return {
     dataset: { kind: form.dataset.kind, params },
     strategy: {
@@ -551,6 +618,26 @@ export function walkForwardFolds(bars: number, train: number, test: number) {
   )
     folds++;
   return folds;
+}
+
+/**
+ * Inner folds nested.py lays out in an outer training window of `trainBars`
+ * bars: the gap max(embargo, label horizon) comes off its end, then validation
+ * windows start `inner_train_bars` in. At most MAX_INNER_FOLDS are kept.
+ */
+export function innerFoldCount(trainBars: number, nested: NestedSpec) {
+  const end =
+    trainBars - Math.max(nested.embargo_bars, nested.label_horizon_bars);
+  if (!(nested.inner_train_bars > 0 && nested.inner_validation_bars > 0))
+    return 0;
+  let folds = 0;
+  for (
+    let start = nested.inner_train_bars;
+    start + MIN_INNER_VALIDATION <= end;
+    start = Math.min(start + nested.inner_validation_bars, end)
+  )
+    folds++;
+  return Math.min(folds, MAX_INNER_FOLDS);
 }
 
 // ------------------------------------------------------------ sandbox prefill

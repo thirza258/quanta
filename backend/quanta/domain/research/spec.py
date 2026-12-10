@@ -7,7 +7,7 @@ import math
 from itertools import product
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from quanta.domain.analytics import DatasetParams
 
@@ -157,6 +157,28 @@ class CostSpec(BaseModel):
     slippage_bps: float = Field(3, ge=0, le=500, allow_inf_nan=False)
 
 
+class NestedSpec(BaseModel):
+    """Nested walk-forward (labs M6): an inner walk-forward loop selects the configuration
+    inside each outer training window; the outer windows are the walk-forward ones."""
+
+    inner_train_bars: int = Field(126, ge=42, le=2520)
+    inner_validation_bars: int = Field(63, ge=21, le=1260)
+    inner_anchored: bool = False
+    # Bars left out between each training window and the window after it, in both loops.
+    embargo_bars: int = Field(5, ge=0, le=63)
+    # A sample t is labelled by [t, t + h]; training drops samples whose label reaches
+    # the next validation or test window.
+    label_horizon_bars: int = Field(0, ge=0, le=63)
+
+    @model_validator(mode="after")
+    def gaps_leave_training_samples(self):
+        if max(self.embargo_bars, self.label_horizon_bars) >= self.inner_train_bars:
+            raise ValueError(
+                "The embargo and the label horizon must be shorter than the inner training window."
+            )
+        return self
+
+
 class ValidationSpec(BaseModel):
     split: float = Field(0.7, ge=0.5, le=0.9, allow_inf_nan=False)
     walk_forward: bool = True
@@ -165,6 +187,16 @@ class ValidationSpec(BaseModel):
     anchored: bool = False
     permutations: int = Field(200, ge=0, le=500)
     seed_paths: int = Field(5, ge=0, le=10)
+    # Opt-in. While unset it is left out of every dump, so the digests of stored
+    # specifications (config_sha256, the random-timing seed) do not move.
+    nested: NestedSpec | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_unset_nested(self, handler):
+        data = handler(self)
+        if self.nested is None:
+            data.pop("nested", None)
+        return data
 
 
 class DatasetSpec(BaseModel):

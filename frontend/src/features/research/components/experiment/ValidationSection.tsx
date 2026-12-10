@@ -1,5 +1,10 @@
-import type { Results, SplitArm } from "@/features/research/model/registry";
+import type {
+  NestedWalkForward,
+  Results,
+  SplitArm,
+} from "@/features/research/model/registry";
 import {
+  foldGaps,
   formatCount,
   formatDay,
   formatDecay,
@@ -41,6 +46,157 @@ function ArmRow({
   );
 }
 
+/** Nested walk-forward (labs M6): only in runs whose specification set it. */
+function NestedCard({
+  nested,
+  order,
+}: {
+  nested: NestedWalkForward;
+  order: string[];
+}) {
+  if (isSkipped(nested))
+    return (
+      <div className="xd-card">
+        <div className="xd-card-head">
+          <h3>Nested walk-forward</h3>
+        </div>
+        <SkippedNote value={nested} what="nested walk-forward" />
+      </div>
+    );
+  const { aggregate, stability, inner, folds } = nested;
+  const spread = stability.out_of_sample_sharpe;
+  const count = folds.length;
+  return (
+    <div className="xd-card">
+      <div className="xd-card-head">
+        <h3>Nested walk-forward</h3>
+        <p className="xd-hint">
+          Inner {inner.mode} {formatCount(inner.train_bars)} training /{" "}
+          {formatCount(inner.validation_bars)} validation bars ·{" "}
+          {inner.embargo_bars}-bar embargo · {inner.label_horizon_bars}-bar
+          label horizon · {count} outer {count === 1 ? "fold" : "folds"}
+        </p>
+      </div>
+      <div className="xd-kpis xd-kpis-compact">
+        <Stat
+          label="Mean inner-validation Sharpe"
+          value={decimal(aggregate.mean_inner_validation_sharpe)}
+          sub="In sample: it chose the configuration"
+        />
+        <Stat
+          label="Stitched out-of-sample Sharpe"
+          value={decimal(aggregate.out_of_sample.sharpe)}
+          sub={`Base configuration ${decimal(aggregate.base_out_of_sample.sharpe)}`}
+        />
+        <Stat
+          label="Decay"
+          value={formatDecay(aggregate.inner_validation_decay)}
+          sub="From the inner-validation Sharpe"
+        />
+        <Stat
+          label="Positive outer folds"
+          value={`${aggregate.positive_folds} / ${count}`}
+          sub="Out-of-sample Sharpe above zero"
+        />
+        <Stat
+          label="Most frequent choice"
+          value={percent(stability.modal_share, 0)}
+          sub={`${formatCount(aggregate.distinct_choices)} distinct across ${count} ${count === 1 ? "fold" : "folds"}`}
+        />
+      </div>
+      <div className="table-scroll xd-table xd-table-full">
+        <table>
+          <caption className="sr-only">
+            Nested walk-forward: the configuration each outer fold selected and
+            its outer test result
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Fold</th>
+              <th scope="col">Test window</th>
+              <th scope="col">Selected parameters</th>
+              <th scope="col" className="num">
+                Inner validation Sharpe (<abbr title="In-sample">IS</abbr>)
+              </th>
+              <th scope="col" className="num">
+                <abbr title="In-sample">IS</abbr> Sharpe
+              </th>
+              <th scope="col" className="num">
+                <abbr title="Out-of-sample">OOS</abbr> Sharpe
+              </th>
+              <th scope="col" className="num">
+                <abbr title="Out-of-sample">OOS</abbr> return
+              </th>
+              <th scope="col" className="num">
+                <abbr title="Purged + embargoed bars before the test window">
+                  Gap
+                </abbr>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {folds.map((fold) => {
+              const gap = foldGaps(fold.bars);
+              return (
+                <tr key={fold.fold}>
+                  <th scope="row">{fold.fold}</th>
+                  <td>
+                    {formatDay(fold.test.start)} – {formatDay(fold.test.end)}
+                  </td>
+                  <td>{formatParams(fold.params, order)}</td>
+                  <td className="num">
+                    {decimal(fold.inner_validation_sharpe)}
+                  </td>
+                  <td className="num">{decimal(fold.in_sample_sharpe)}</td>
+                  <td className="num">{decimal(fold.out_of_sample_sharpe)}</td>
+                  <td className="num">{percent(fold.out_of_sample_return)}</td>
+                  <td className="num">
+                    {gap.purged} + {gap.embargo}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <h4 className="xd-subhead">How stable is the selection?</h4>
+      <div className="table-scroll xd-table">
+        <table>
+          <caption className="sr-only">
+            How many outer folds selected each configuration
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Parameters</th>
+              <th scope="col" className="num">
+                Outer folds
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {stability.choices.map((choice) => (
+              <tr key={choice.index}>
+                <td>{formatParams(choice.params, order)}</td>
+                <td className="num">
+                  {choice.folds} / {count}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="fine-print">
+        Outer out-of-sample Sharpe ranges from {decimal(spread.min)} to{" "}
+        {decimal(spread.max)} (median {decimal(spread.median)}, standard
+        deviation {decimal(spread.stdev)}). Inner scores are in sample: they
+        chose the configuration. Only the outer test windows (
+        {formatSpan(nested.out_of_sample)}) are out of sample. The red-team
+        checks still read the single-level walk-forward above.
+      </p>
+    </div>
+  );
+}
+
 export const ValidationSection = memo(function ValidationSection({
   results,
   order,
@@ -50,6 +206,7 @@ export const ValidationSection = memo(function ValidationSection({
 }) {
   const split = results.validation.train_test;
   const walk = results.validation.walk_forward;
+  const nested = results.validation.nested;
   return (
     <section
       id="validation"
@@ -293,6 +450,7 @@ export const ValidationSection = memo(function ValidationSection({
           </>
         )}
       </div>
+      {nested ? <NestedCard nested={nested} order={order} /> : null}
     </section>
   );
 });

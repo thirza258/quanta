@@ -1,8 +1,13 @@
+import type { NestedSpec } from "@/features/research/model/registry";
 import {
   costRules,
   datasetBars,
+  innerFoldCount,
+  MIN_INNER_VALIDATION,
   MIN_TEST,
   MIN_TRAIN,
+  NESTED_DEFAULTS,
+  nestedRules,
   splitBars,
   validationRules,
   walkForwardFolds,
@@ -121,6 +126,14 @@ export function ValidationFields({
             : `Two test windows need at least ${validation.train_bars + 2 * MIN_TEST} bars; this dataset has ${about}${bars}, so walk-forward would be skipped.`}
         </p>
       ) : null}
+      {validation.walk_forward ? (
+        <NestedFields
+          nested={validation.nested}
+          trainBars={validation.train_bars}
+          issues={issues}
+          onChange={(nested) => set({ nested })}
+        />
+      ) : null}
       <div className="registry-fields">
         {number("permutations", "Random-timing permutations", {
           hint: "Keeps your exposure but shuffles when it happens, to test whether luck explains the Sharpe. 0 skips it.",
@@ -131,6 +144,106 @@ export function ValidationFields({
             })
           : null}
       </div>
+    </>
+  );
+}
+
+/** Nested walk-forward: off (absent) by default; the outer windows are walk-forward's. */
+function NestedFields({
+  nested,
+  trainBars,
+  issues,
+  onChange,
+}: {
+  nested: NestedSpec | undefined;
+  trainBars: number;
+  issues: Record<string, string>;
+  onChange: (nested: NestedSpec | undefined) => void;
+}) {
+  const number = (
+    key: keyof typeof nestedRules,
+    label: string,
+    hint?: string,
+  ) =>
+    nested ? (
+      <NumberField
+        id={`composer-validation-nested-${key}`}
+        label={label}
+        value={nested[key]}
+        rule={nestedRules[key]}
+        suffix="bars"
+        hint={hint}
+        error={issues[`validation.nested.${key}`]}
+        onChange={(value) => onChange({ ...nested, [key]: value })}
+      />
+    ) : null;
+  const gap = nested
+    ? Math.max(nested.embargo_bars, nested.label_horizon_bars)
+    : 0;
+  const purged = nested
+    ? Math.max(0, nested.label_horizon_bars - nested.embargo_bars)
+    : 0;
+  const inner = nested ? innerFoldCount(trainBars, nested) : 0;
+  const sized =
+    nested &&
+    Number.isFinite(trainBars) &&
+    Object.values(nested).every(
+      (v) => typeof v === "boolean" || Number.isFinite(v),
+    );
+  return (
+    <>
+      <Switch
+        id="composer-validation-nested"
+        checked={Boolean(nested)}
+        onChange={(on) => onChange(on ? { ...NESTED_DEFAULTS } : undefined)}
+        label="Nested selection"
+        description="Inside each training window, an inner walk-forward picks the configuration; it is then scored once on the outer test window it never saw. Reported beside the walk-forward above."
+      />
+      {nested ? (
+        <>
+          <div className="registry-fields registry-walk-forward">
+            {number("inner_train_bars", "Inner training bars")}
+            {number("inner_validation_bars", "Inner validation bars")}
+            {number(
+              "embargo_bars",
+              "Embargo",
+              "Left out between each training window and the window after it.",
+            )}
+            {number(
+              "label_horizon_bars",
+              "Label horizon",
+              "Training drops samples whose outcome window [t, t + h] reaches the next window.",
+            )}
+            <Segmented
+              name="composer-validation-nested-anchored"
+              legend="Inner training window"
+              value={nested.inner_anchored ? "anchored" : "rolling"}
+              options={[
+                { value: "rolling", label: "Rolling" },
+                { value: "anchored", label: "Anchored" },
+              ]}
+              onChange={(mode) =>
+                onChange({ ...nested, inner_anchored: mode === "anchored" })
+              }
+            />
+          </div>
+          {issues["validation.nested"] ? (
+            <p
+              className="registry-error registry-block-error"
+              data-issue="nested"
+              tabIndex={-1}
+            >
+              {issues["validation.nested"]}
+            </p>
+          ) : sized ? (
+            <p className={inner ? "registry-hint" : "registry-warning"}>
+              {inner
+                ? `Each outer training window ends ${gap} bars before its test window (${purged} purged, ${gap - purged} embargoed) and holds ${inner} inner validation ${inner === 1 ? "window" : "windows"}.`
+                : `A ${trainBars}-bar training window cannot hold ${nested.inner_train_bars} inner training bars, a ${MIN_INNER_VALIDATION}-bar validation window and the ${gap}-bar gap, so nested selection would be skipped.`}
+            </p>
+          ) : null}
+        </>
+      ) : null}
     </>
   );
 }

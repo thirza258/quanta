@@ -46,7 +46,7 @@ The work happens in this order.
 
    A **failed configuration** keeps its place in the grid, with no signals and no metrics. It still counts as a trial in the deflated Sharpe ratio (with an undefined Sharpe ratio). It is never selected by the train/test split or by walk-forward, it is left out of the probability of backtest overfitting, and its point on the parameter surface has null metrics. The results then carry `failed_configurations`, a list of `{index, params, error}`. The key is present only when a configuration failed, so the results of every other run, and the digests of stored runs, are unchanged.
 5. **Headline.** The look-ahead comparison runs first. Then the base configuration is backtested, with buy-and-hold and a trend baseline beside it.
-6. **Validation** (stage `validation`). The train/test split runs, then walk-forward selection unless it is switched off.
+6. **Validation** (stage `validation`). The train/test split runs, then walk-forward selection unless it is switched off, then [nested walk-forward](#nested-walk-forward-m6) when the specification sets it.
 7. **Robustness** (stage `robustness`). This stage covers the parameter surface and stability score, transaction-cost stress, and alternative market paths.
 8. **Diagnostics** (stage `diagnostics`). This stage covers the trial count, the deflated Sharpe ratio, the probability of backtest overfitting, the random-timing test and profit concentration.
 9. **Red team** (stage `red team`). The checks and the research-risk level are computed.
@@ -137,6 +137,12 @@ An experiment's specification has four parts. The API validates every field.
 | | `anchored` | `false` | Rolling or anchored training windows |
 | | `permutations` | 200 | 0–500; random re-timings, where 0 switches the test off |
 | | `seed_paths` | 5 | 0–10; alternative synthetic paths, where 0 switches them off |
+| | `nested` | absent | Opt-in [nested walk-forward](#nested-walk-forward-m6). Absent or `null` switches it off, and is then left out of the stored specification. An object turns it on; its fields are below. |
+| | `nested.inner_train_bars` | 126 | 42–2,520 |
+| | `nested.inner_validation_bars` | 63 | 21–1,260 |
+| | `nested.inner_anchored` | `false` | Rolling or anchored inner training windows |
+| | `nested.embargo_bars` | 5 | 0–63; must be shorter than `inner_train_bars` |
+| | `nested.label_horizon_bars` | 0 | 0–63; must be shorter than `inner_train_bars` |
 
 The grid expands in row-major order: the last parameter varies fastest. Synthetic data uses the sandbox generators on a weekday calendar starting 2 January 2020, with 252 bars per year; a 3-year dataset has 756 bars. Historical data is the **first** `years × 252` bars of the imported Parquet file, ordered by time. It is not the most recent stretch.
 
@@ -211,6 +217,94 @@ The aggregate reports:
 - `untested_tail_bars`: bars after the last full test window, fewer than 63, which no fold tests.
 
 *Why:* repeating selection and testing through time makes a single lucky holdout less persuasive. The stitched account is what a researcher who re-selected on that schedule would have earned.
+
+### Nested walk-forward (M6)
+
+Nested walk-forward is off by default. Setting `validation.nested` turns it on (gap analysis milestone M6; PRD §6.2 B). Its result is stored in `results.validation.nested`, beside the single-level walk-forward, which is still computed exactly as before. The code is in `domain/research/nested.py`.
+
+**Method.**
+
+1. **Outer loop.** The outer folds are the walk-forward folds: the same `train_bars`, `test_bars` and `anchored` settings, and the same test windows (`validation.folds`). The mode is skipped when walk-forward is switched off, or when there are fewer than two outer folds.
+2. **Gap.** Each outer training window loses its last `g = max(k, h)` bars, where `k` is `embargo_bars` and `h` is `label_horizon_bars`. The test windows do not move.
+3. **Inner loop.** The kept training samples `[a, e)` are split again by walk-forward:
+   - The first validation window starts `inner_train_bars` after `a`.
+   - The windows are consecutive and `inner_validation_bars` long. The last one may be shorter, but not shorter than 21 bars.
+   - Each inner training window is the `inner_train_bars` bars before its validation window (rolling), or every sample from `a` (anchored). The same gap of `g` bars is carved from its end.
+   - At most 12 inner folds are kept: the latest ones, closest to the outer test window.
+   - If an outer training window cannot hold an inner fold, the whole mode is skipped. The skip reason states the training-window length it needs: `inner_train_bars + 21 + g`.
+4. **Selection.**
+   - Each configuration scores the mean of its Sharpe ratios on the inner validation windows.
+   - By convention, a window where the Sharpe ratio is undefined scores 0. An undefined Sharpe means the equity never moved: the configuration held cash, which earns nothing in this engine. Without the convention, one window in which every configuration sat in cash would leave no configuration with a score.
+   - The convention has a bias. Held cash falls short of the 3% risk-free rate, so its true excess return is negative. Scoring it 0 therefore favours sitting a window out over trading it at a slightly negative excess Sharpe.
+   - A configuration undefined on every window has no score.
+   - The highest score wins. A configuration with no score never wins, a failed configuration is never chosen, and ties go to the configuration that comes first in the grid.
+5. **Outer test.** The chosen configuration is evaluated once on the untouched outer test window, with the base configuration beside it. The stitched out-of-sample account chains the outer test windows exactly as walk-forward does.
+
+**Fold layout.** Every split is four consecutive half-open ranges of bar indices: `train | purged | embargo | evaluate`. Here `c` is the first bar of the evaluation window, which is the outer test window or an inner validation window.
+
+```text
+train    [s, c − g)        samples a strategy may learn from (g = max(k, h))
+purged   [c − g, c − k)    samples whose label window [t, t + h] reaches the evaluation window; empty when h ≤ k
+embargo  [c − k, c)        k bars used by neither side
+evaluate [c, d)            the outer test window, or an inner validation window
+```
+
+- **Embargo.** The `k` bars between each training window and the window after it, in both loops. They are neither trained on nor evaluated.
+- **Purging.** Sample `t` has the label window `[t, t + h]`. It is purged when `t + h ≥ c`, so its label would reach the evaluation window, and it is not already embargoed. A kept sample's label therefore always ends before `c`. When `h ≤ k`, every such sample is already inside the embargo and nothing is purged.
+
+**Worked example.** Take 756 bars with the default walk-forward settings (252 training and 126 test bars, rolling), and set `k = 5` and `h = 10`, so `g = 10`.
+
+- **Outer folds.** The test windows start at bars 252, 378, 504 and 630. The first outer fold has train `[0, 242)`, purged `[242, 247)`, embargo `[247, 252)` and test `[252, 378)`.
+- **Inner folds of the first outer fold.** The inner validation windows are `[126, 189)` and `[189, 242)`, the second cut at 242.
+  - The first inner fold has train `[0, 116)`, purged `[116, 121)` and embargo `[121, 126)`.
+  - The second has train `[63, 179)`, purged `[179, 184)` and embargo `[184, 189)`.
+
+With the enabled defaults (`k = 5`, `h = 0`), every outer fold of the default experiment holds two inner folds.
+
+**Output.** `results.validation.nested` mirrors the walk-forward result, and adds the fields below.
+
+- **Per outer fold**, beside the walk-forward fold fields:
+  - `bars`: the outer split's index ranges (`train`, `purged`, `embargo`, `test`);
+  - `inner`: each inner split's ranges (`train`, `purged`, `embargo`, `validation`);
+  - `inner_validation_sharpes`: every configuration's inner score, in grid order;
+  - `inner_validation_sharpe`: the chosen configuration's inner score.
+
+  `train` and `in_sample_sharpe` cover the kept training samples `[a, e)` only.
+- **Settings echo.** `inner` echoes the inner settings: `mode`, `train_bars`, `validation_bars`, `embargo_bars` and `label_horizon_bars`.
+- **Aggregate.** The walk-forward aggregate fields are computed from the outer folds only. They are joined by `mean_inner_validation_sharpe` and by `inner_validation_decay`, which is the decay from that mean to the stitched out-of-sample Sharpe.
+- **Stability.**
+  - `choices`: how many outer folds chose each configuration, most frequent first;
+  - `modal_share`: the most frequent configuration's share of the outer folds;
+  - `out_of_sample_sharpe`: the minimum, median, maximum, mean and sample standard deviation of the outer test Sharpe ratios.
+
+**In and out of sample.**
+
+- **In sample.** The inner validation scores and the in-sample Sharpe are in sample with respect to the outer fold: they chose the configuration. They are named `inner_validation_*` and `in_sample_*`, and the report and the web view label them in sample.
+- **Out of sample.** Only the outer test windows, the per-fold `out_of_sample_*` fields and the stitched account are out of sample.
+
+**Reduction.** With one configuration and no embargo or purge (`k = h = 0`), the result reduces to walk-forward: the same folds, aggregate and equity curve (`test_nested_validation.py`).
+
+**Multiple testing.**
+
+- **Trial count.** Nested mode evaluates the same grid. The trial keys hash the code, the data and the parameters, not the validation settings. So the mode adds no trials, and the trial count in the deflated Sharpe ratio is unchanged.
+- **Unchanged diagnostics.** The deflated Sharpe ratio and the PBO are computed on the full history, exactly as without the mode, and do not depend on its layout.
+- **Not deflated.** The nested out-of-sample figures are free of in-run selection bias, because the choice never saw the outer test window. They are still not deflated for the trials across runs.
+- **Random-timing seed.** A nested specification has its own `config_sha256` and random-timing seed, because both hash the specification. Its random-timing output therefore differs from the same specification without the mode.
+
+**Leakage guarantees (tested).**
+
+- Perturbing an outer test window, or every bar from it to the end, never changes that fold's or an earlier fold's training: layout, inner scores, choice and in-sample Sharpe.
+- Perturbing bars inside an outer embargo or purge gap never changes training. As a control, perturbing the training samples does change it.
+- For random settings, no training range of either loop meets a gap or a later window.
+
+**Limits.**
+
+- **Nothing is fitted yet.** Signals are computed once on the full history, so an inner training window carries no information: it only positions its validation window. Purging only shortens training, by `max(0, h − k)` bars. The layout (`nested.Fold`) is the per-fold contract that fitted strategies (milestone M7) will use: fit on `train`, predict `evaluate`.
+- **Labels of fitted models.** For a fitted strategy, a kept sample's label may read bars inside the purge or embargo gap, but never the evaluation window.
+- **Red team and quality score.** They still judge the single-level walk-forward; neither reads the nested result yet.
+- **Unvalidated bars.** At most 12 inner folds are kept per outer fold. A remainder shorter than 21 bars at the end of an outer training window is not validated. The outer folds keep the walk-forward limits: at most 40 folds, and an untested tail.
+- **Cost.** The inner loop backtests every configuration on every inner validation window: up to 60 × 12 × 40 window backtests.
+- **Engine fingerprint.** Adding `nested.py` to the engine fingerprint changes `engine.sha256`. A rerun of a run stored before M6 therefore lists "Research engine" as a changed input. Its verdict still comes from the result digest, and default results are byte-identical.
 
 ### Decay
 
@@ -488,7 +582,7 @@ Each run records SHA-256 digests. A digest of a structure is taken over canonica
 | `dataset.version_sha256` | The dataset version's content. For synthetic data this is the same bars digest. For an import it is the bytes of the whole Parquet file. |
 | `strategy.sha256` | The strategy source text (UTF-8), the same digest as its strategy version |
 | `config_sha256` | The dataset kind and parameters, the grid and base, costs and validation settings. It excludes the strategy name and code, which `strategy.sha256` covers. |
-| `engine.sha256` | Twelve source files, read in this order: `domain/analytics.py`, `domain/research/{__init__, diagnostics, metrics, pipeline, redteam, robustness, spec, validation}.py`, `execution/native_worker.py`, `execution/runner.py`, `execution/sandbox_worker.py`. Each file is hashed as its path, then its bytes, each followed by a NUL. |
+| `engine.sha256` | Thirteen source files, read in this order: `domain/analytics.py`, `domain/research/{__init__, diagnostics, metrics, nested, pipeline, redteam, robustness, spec, validation}.py`, `execution/native_worker.py`, `execution/runner.py`, `execution/sandbox_worker.py`. Each file is hashed as its path, then its bytes, each followed by a NUL. |
 | `environment.sha256` | The Python version and implementation, the NumPy version, and the operating system and machine. Only these four: the lineage facts recorded beside them are not covered (see [Lineage and artifacts](#lineage-and-artifacts-m1)). |
 | `result_sha256` | The whole results document |
 
@@ -910,6 +1004,7 @@ The Quanta Research Platform PRD is a separate document from [PRD.md](../PRD.md)
 | Rerun and reproduce | `POST /runs/{run_id}/rerun` (current data) and `POST /runs/{run_id}/reproduce` (the original dataset version); `provenance.compare`; frozen prior-trial count |
 | Train/test split | `domain/research/validation.py::train_test` |
 | Walk-forward validation | `validation.folds` and `validation.walk_forward`, rolling or anchored, with a stitched out-of-sample account |
+| Nested walk-forward with embargo and purging (M6) | `domain/research/nested.py`; opt-in `validation.nested` |
 | Benchmark comparison | Benchmark rows in `domain/research/pipeline.py`; comparison metrics in `metrics.HEADLINE` (cited in code as PRD 8.5); the `benchmark` red-team check |
 | Parameter sweeps | Grid and limits in `domain/research/spec.py`; `robustness.surface` and `robustness.stability` |
 | Transaction-cost stress | `robustness.cost_stress` |
