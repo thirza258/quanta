@@ -8,8 +8,23 @@ export const emptyWorkspace = (): WorkspaceState => ({
   submissions: {},
   examDrafts: {},
   examAttempts: {},
+  exerciseChecks: {},
   runs: 0,
 });
+
+/** Lists of criterion ids by exercise id; anything else is dropped. */
+function exerciseChecks(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string[]> = {};
+  for (const [exercise, ids] of Object.entries(raw)) {
+    if (!Array.isArray(ids)) continue;
+    const kept = [
+      ...new Set(ids.filter((id): id is string => typeof id === "string")),
+    ];
+    if (kept.length) out[exercise] = kept;
+  }
+  return out;
+}
 export function normalize(raw: Partial<WorkspaceState> | null): WorkspaceState {
   const base = emptyWorkspace();
   if (!raw || typeof raw !== "object") return base;
@@ -42,5 +57,6 @@ export function normalize(raw: Partial<WorkspaceState> | null): WorkspaceState {
             ),
           )
         : {},
+    exerciseChecks: exerciseChecks(raw.exerciseChecks),
   };
 }

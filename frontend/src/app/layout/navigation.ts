@@ -12,6 +12,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Library,
+  ListChecks,
   Microscope,
   Network,
   ShieldAlert,
@@ -104,6 +105,15 @@ export const nav: NavItem[] = [
     path: "/course-map",
     label: "Course map",
     icon: Network,
+    group: "platform",
+    parent: "/curriculum",
+  },
+  {
+    // PRD §16: the labs' exercises are practical modules attached to the
+    // curriculum, so they sit with it rather than beside the labs of §11.2.
+    path: "/labs/exercises",
+    label: "Lab exercises",
+    icon: ListChecks,
     group: "platform",
     parent: "/curriculum",
   },
@@ -264,6 +274,7 @@ function subPageFor(pathname: string, item: NavItem): string | null {
   if (pathname.startsWith("/models/")) return "Model";
   if (pathname.startsWith("/certifications/")) return "Certificate";
   if (pathname.startsWith("/simulator/markets/")) return "Simulation";
+  if (pathname.startsWith("/labs/exercises/")) return "Exercise";
   if (pathname !== item.path && pathname.startsWith(`${item.path}/`)) {
     const tail = pathname.slice(item.path.length + 1).split("/")[0];
     const declared = item.sections?.find(([path]) => path === tail);

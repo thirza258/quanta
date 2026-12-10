@@ -15,6 +15,25 @@
 }
 
 /* ------------------------------------------------------------ shared */
+/* The registry's title actions: a new experiment, and the lab's exercises
+   below it, so the title keeps the width it had. */
+.registry-title-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  /* The title row wraps here; the two sit side by side under the title. */
+  .registry-title-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    max-width: 100%;
+  }
+}
 .registry-label {
   display: block;
   font-size: var(--text-xs);

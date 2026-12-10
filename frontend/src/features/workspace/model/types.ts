@@ -14,6 +14,8 @@ export type WorkspaceState = {
   submissions: Record<string, { answer: number; correct: boolean }>;
   examDrafts: Record<string, ExamDraft>;
   examAttempts: Record<string, ExamAttempt[]>;
+  /** Ticked evaluation criteria of the labs' exercises, by exercise id. */
+  exerciseChecks: Record<string, string[]>;
   runs: number;
 };
 

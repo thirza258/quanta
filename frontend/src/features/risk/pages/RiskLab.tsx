@@ -2,6 +2,7 @@ import { riskSections } from "@/app/layout/navigation";
 import { Button, PageHeader } from "@/design-system";
 import "@/features/data/data-lab.css";
 import { useLoad } from "@/features/data/hooks/useLoad";
+import { LabExercisesLink } from "@/features/labs/components/LabExercisesLink";
 import { riskApi } from "@/features/risk/api/client";
 import { ReportComposer } from "@/features/risk/components/ReportComposer";
 import {
@@ -165,6 +166,7 @@ export default function RiskLab() {
           eyebrow="Research platform"
           title="Risk Management Lab"
           subtitle="Portfolio risk, VaR and ES by five methods, hypothetical stress, Monte Carlo, factor, liquidity and counterparty analysis: computed on the server, stored with methodology and provenance."
+          actions={<LabExercisesLink lab="risk-lab" />}
         />
         <div className="dl-toolbar">
           <label className="dl-grow">

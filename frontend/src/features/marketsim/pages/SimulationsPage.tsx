@@ -5,6 +5,7 @@ import {
   type Column,
 } from "@/design-system";
 import { useLoad } from "@/features/data/hooks/useLoad";
+import { LabExercisesLink } from "@/features/labs/components/LabExercisesLink";
 import { marketApi, SimulationRefused } from "@/features/marketsim/api/client";
 import {
   RefusalBox,
@@ -145,6 +146,7 @@ export default function SimulationsPage() {
         eyebrow="Research platform · Trading Simulator"
         title="Market Simulator"
         subtitle="Simulated participants trading on a simulated order book: makers, execution algorithms, momentum, mean reversion and retail flow, with call auctions, halts and volatility interruptions. Runs are deterministic from their seed and stored as a tape you replay here."
+        actions={<LabExercisesLink lab="market-simulator" />}
       />
       <SimulatedNotice label={defaults.data?.label} />
       <section className="dl-panel">

@@ -61,6 +61,8 @@ const MarketSimLab = lazy(
 );
 const DataLab = lazy(() => import("@/features/data/pages/DataLab"));
 const RiskLab = lazy(() => import("@/features/risk/pages/RiskLab"));
+const LabExercises = lazy(() => import("@/features/labs/pages/ExercisesPage"));
+const LabExercise = lazy(() => import("@/features/labs/pages/ExerciseDetail"));
 const LegalPage = lazy(() => import("@/features/legal/LegalPage"));
 export default function App() {
   return (
@@ -94,6 +96,11 @@ export default function App() {
               <Route path="simulator/markets/*" element={<MarketSimLab />} />
               <Route path="data-lab/*" element={<DataLab />} />
               <Route path="risk/*" element={<RiskLab />} />
+              <Route path="labs/exercises" element={<LabExercises />} />
+              <Route
+                path="labs/exercises/:exerciseId"
+                element={<LabExercise />}
+              />
               <Route path="lab" element={<StrategyLab />} />
               <Route path="notebook" element={<Notebook />} />
               <Route path="experiments" element={<Experiments />} />

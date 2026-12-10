@@ -53,3 +53,73 @@ test("the market simulator runs a simulation and replays its snapshots", async (
   await expect(page.getByLabel("Order book").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("the lab exercises filter, open a guided exercise and keep a ticked criterion", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  // A lab's landing page links to its own exercises.
+  await page.goto("/data-lab");
+  await page.getByRole("link", { name: "Exercises for this lab" }).click();
+  await expect(page).toHaveURL(/\/labs\/exercises\?lab=data-lab$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Lab exercises" }),
+  ).toBeVisible();
+  const labs = page.getByRole("group", { name: "Filter by lab" });
+  await expect(
+    labs.getByRole("button", { name: /^Financial Data Lab/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // Back to every lab, then filter by mode and search a title.
+  await labs.getByRole("button", { name: /^All/ }).click();
+  const status = page.getByRole("status").filter({ hasText: /exercises/ });
+  await expect(status).toHaveText(/^\d+ exercises in 4 labs/);
+  await labs.getByRole("button", { name: /^Financial Data Lab/ }).click();
+  await page
+    .getByRole("group", { name: "Filter by mode" })
+    .getByRole("button", { name: /^Guided Lab/ })
+    .click();
+  await expect(page).toHaveURL(/lab=data-lab/);
+  await expect(page).toHaveURL(/mode=guided/);
+  await expect(status).toHaveText(/^\d+ of \d+ exercises/);
+  await page.getByLabel("Search exercises by title").fill("duplicate");
+  await expect(status).toHaveText(/^1 of \d+ exercises/);
+
+  await page
+    .getByRole("link", {
+      name: "Detect duplicate and inconsistent market records",
+    })
+    .click();
+  await expect(page).toHaveURL(/\/labs\/exercises\/data-duplicates$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Detect duplicate and inconsistent market records",
+  );
+  await expect(page.getByText("Guided Lab").first()).toBeVisible();
+  // Prerequisites link to the lesson reader, with the lesson's title.
+  const lesson = page
+    .getByRole("region", { name: "Prerequisite lessons" })
+    .getByRole("link")
+    .first();
+  await expect(lesson).toHaveAttribute("href", /^\/learn\/\d+\.\d+$/);
+  await expect(lesson).toHaveText(/^Lesson \d+\.\d+ · \S/);
+
+  // Tick a criterion; it survives a reload, as other learner state does.
+  const steps = page.getByRole("region", { name: "Steps" });
+  await expect(steps.getByText("POST /api/v1/data/ingest?")).toBeVisible();
+  const criterion = page.getByRole("checkbox", {
+    name: /duplicates_dropped is 1/,
+  });
+  await criterion.check();
+  const progress = page
+    .getByRole("region", { name: "Evaluation criteria" })
+    .getByRole("status");
+  await expect(progress).toHaveText(/^1 of \d+ met$/);
+  await page.reload();
+  await expect(
+    page.getByRole("checkbox", { name: /duplicates_dropped is 1/ }),
+  ).toBeChecked();
+  await expect(progress).toHaveText(/^1 of \d+ met$/);
+  expect(errors).toEqual([]);
+});

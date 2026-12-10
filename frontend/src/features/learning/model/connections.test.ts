@@ -20,6 +20,7 @@ const emptyState: WorkspaceState = {
   submissions: {},
   examDrafts: {},
   examAttempts: {},
+  exerciseChecks: {},
   runs: 0,
 };
 

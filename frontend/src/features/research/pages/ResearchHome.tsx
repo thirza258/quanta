@@ -1,3 +1,4 @@
+import { LabExercisesLink } from "@/features/labs/components/LabExercisesLink";
 import { ComparePicker } from "@/features/research/components/registry/ComparePicker";
 import { ExperimentCard } from "@/features/research/components/registry/ExperimentCard";
 import { ResearchLoop } from "@/features/research/components/registry/ResearchLoop";
@@ -96,10 +97,13 @@ export default function ResearchHome() {
             needed to reproduce the verdict.
           </p>
         </div>
-        <Link className="button primary" to="/research/new">
-          <Plus size={16} />
-          New experiment
-        </Link>
+        <div className="registry-title-actions">
+          <Link className="button primary" to="/research/new">
+            <Plus size={16} />
+            New experiment
+          </Link>
+          <LabExercisesLink lab="research-workbench" />
+        </div>
       </div>
       <ResearchLoop />
       {experiments === null ? (

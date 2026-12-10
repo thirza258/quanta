@@ -6,6 +6,7 @@ import { DataLabContext, type DataLabState } from "@/features/data/context";
 import "@/features/data/data-lab.css";
 import { useLoad } from "@/features/data/hooks/useLoad";
 import { showsSyntheticNotice } from "@/features/data/model/labels";
+import { LabExercisesLink } from "@/features/labs/components/LabExercisesLink";
 import { Loading } from "@/shared/components/ui";
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import { NavLink, Route, Routes, useSearchParams } from "react-router-dom";
@@ -63,6 +64,7 @@ export default function DataLab() {
           eyebrow="Research platform"
           title="Financial Data Lab"
           subtitle="Versioned, point-in-time datasets: ingest your own files, compare versions, trace lineage and check quality."
+          actions={<LabExercisesLink lab="data-lab" />}
         />
         <nav className="dl-tabs" aria-label="Data Lab pages">
           {TABS.map((tab) => (

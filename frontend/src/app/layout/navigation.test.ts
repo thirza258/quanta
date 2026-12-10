@@ -61,6 +61,12 @@ describe("navigation model", () => {
     expect(nav.find((item) => item.path === "/course-map")?.parent).toBe(
       "/curriculum",
     );
+    // PRD §16: the labs' exercises are practical modules of the curriculum,
+    // so they sit with it rather than as a ninth top-level entry.
+    const exercises = nav.find((item) => item.path === "/labs/exercises");
+    expect(exercises?.label).toBe("Lab exercises");
+    expect(exercises?.parent).toBe("/curriculum");
+    expect(exercises?.group).toBe("platform");
     // A child comes straight after its parent (or a sibling), never elsewhere.
     for (const child of nav.filter((item) => item.parent)) {
       const index = nav.indexOf(child);
@@ -186,6 +192,24 @@ describe("breadcrumbsFor", () => {
       { label: "Research platform" },
       { label: "Trading Simulator", path: "/simulator" },
     ]);
+  });
+
+  it("files the lab exercises under the curriculum, one exercise as a sub-page", () => {
+    expect(breadcrumbsFor("/labs/exercises")).toEqual([
+      { label: "Research platform" },
+      { label: "Curriculum", path: "/curriculum" },
+      { label: "Lab exercises", path: "/labs/exercises" },
+    ]);
+    // Not the slug ("Sim twap"): every exercise is "Exercise", as every
+    // experiment is "Experiment".
+    expect(breadcrumbsFor("/labs/exercises/sim-twap")).toEqual([
+      { label: "Research platform" },
+      { label: "Curriculum", path: "/curriculum" },
+      { label: "Lab exercises", path: "/labs/exercises" },
+      { label: "Exercise" },
+    ]);
+    expect(pageTitleFor("/labs/exercises")).toBe("Lab exercises");
+    expect(pageTitleFor("/labs/exercises/data-duplicates")).toBe("Exercise");
   });
 
   it("distinguishes a new experiment from an existing one", () => {
