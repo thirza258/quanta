@@ -24,8 +24,8 @@ const emptyState: WorkspaceState = {
 };
 
 describe("courseConnections model", () => {
-  it("covers all 35 tracks from curriculum.json", () => {
-    expect(tracks.length).toBe(35);
+  it("covers all 36 tracks from curriculum.json", () => {
+    expect(tracks.length).toBe(36);
     expect(courseConnections.length).toBe(tracks.length);
 
     const trackIds = new Set(tracks.map((t) => t.id));

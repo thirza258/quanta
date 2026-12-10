@@ -427,7 +427,7 @@ function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
               }
             >
               {isC ? (
-                <LocalCodeLab lesson={lesson} />
+                <LocalCodeLab lesson={lesson} trackId={track.id} />
               ) : (
                 <Sandbox
                   key={`${lesson.id}-${templateVersion}`}

@@ -323,7 +323,7 @@ export const learningResources: LearningResource[] = [
       "The classic long paper on CPU caches, memory bandwidth and non-uniform memory access (NUMA). It explains why data layout can matter more than arithmetic in a research engine.",
     access: "Free PDF.",
     url: "https://www.akkadia.org/drepper/cpumemory.pdf",
-    courses: ["c-hpc-trading"],
+    courses: ["c-hpc-trading", "hpc-trading-systems"],
   },
   {
     id: "mastering-bitcoin",

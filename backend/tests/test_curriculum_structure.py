@@ -10,7 +10,7 @@ def _by_id():
 def test_catalog_is_ordered_by_explicit_sequence():
     sequences = [course["sequence"] for course in CATALOG]
     assert sequences == sorted(sequences)
-    assert len(sequences) == len(set(sequences)) == 35
+    assert len(sequences) == len(set(sequences)) == 36
     assert sequences == [10 * (index + 1) for index in range(len(CATALOG))]
     assert CATALOG[0]["id"] == "trading-fundamentals"
     assert CATALOG[-1]["id"] == "algorithm-evaluation"
