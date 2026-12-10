@@ -1,5 +1,5 @@
 """Optimizers behind one interface: in-house grid, random and successive halving, and an
-Optuna adapter for TPE and Hyperband.
+Optuna adapter for TPE, Hyperband and NSGA-II (several objectives, labs M14).
 
 An optimizer proposes configurations and decides which to stop early. It never
 evaluates anything itself: the study context (`study.Context`) starts trials (one
@@ -21,6 +21,12 @@ fixed seed when trials are told in order; the adapter asks `parallelism` trials 
 time and tells them in trial-number order, so the sequence depends on that frozen
 setting, never on the machine. Optuna's storage is in memory: the study's own tables
 hold the record.
+
+Resume (labs M14). An optimizer never needs to know that a study resumed: it runs again
+from its seed, and the context serves the trials an earlier attempt stored instead of
+running them. Every proposal and every result it is told is then what a fresh run would
+propose and be told, so the samplers' random state, Hyperband's brackets and successive
+halving's rungs all follow the same path. No trial is injected into Optuna.
 """
 
 from __future__ import annotations
@@ -190,8 +196,8 @@ def suggest(trial, space) -> dict:
 
 
 class OptunaSearch(Optimizer):
-    """TPE (`tpe`) or random sampling with Hyperband pruning (`hyperband`), through
-    Optuna with in-memory storage."""
+    """TPE (`tpe`), random sampling with Hyperband pruning (`hyperband`) or NSGA-II over
+    several objectives (`nsga2`), through Optuna with in-memory storage."""
 
     engine = "optuna"
 
@@ -209,6 +215,16 @@ class OptunaSearch(Optimizer):
             # learns to avoid infeasible regions.
             sampler = optuna.samplers.TPESampler(seed=self.seed)
             pruner = optuna.pruners.NopPruner()
+        elif self.algorithm == "nsga2":
+            # Deb et al. (2002). The first generation is random; later ones breed from the
+            # non-dominated, least crowded trials. Result constraints reach it through
+            # Trial.set_constraint, as constrained domination: a feasible trial beats an
+            # infeasible one, and of two infeasible trials the smaller violation wins.
+            # Optuna does not prune multi-objective trials.
+            sampler = optuna.samplers.NSGAIISampler(
+                seed=self.seed, population_size=self.settings.population()
+            )
+            pruner = optuna.pruners.NopPruner()
         else:
             # Hyperband as Li et al. define it: random configurations, successive-halving
             # brackets. Pruning decisions use the intermediate values reported so far.
@@ -218,12 +234,13 @@ class OptunaSearch(Optimizer):
                 max_resource=ctx.steps,
                 reduction_factor=self.settings.halving.reduction_factor,
             )
+        goal = {"directions": ctx.directions} if ctx.multi else {"direction": ctx.direction}
         return optuna, optuna.create_study(
             study_name=OPTUNA_STUDY,
             storage=optuna.storages.InMemoryStorage(),
             sampler=sampler,
             pruner=pruner,
-            direction=ctx.direction,
+            **goal,
         )
 
     def run(self, ctx) -> None:
@@ -256,7 +273,8 @@ class OptunaSearch(Optimizer):
                     study.tell(trial, state=state.PRUNED)
                     continue
                 ctx.complete(started)
-                if started.value is None:
+                values = started.values if ctx.multi else [started.value]
+                if any(value is None for value in values):
                     # An undefined objective (a Sharpe ratio of a flat curve) teaches the
                     # sampler nothing; the trial is recorded complete with no value.
                     study.tell(trial, state=state.FAIL)
@@ -264,7 +282,7 @@ class OptunaSearch(Optimizer):
                     if self.settings.result_constraints:
                         for i, amount in enumerate(started.violation_amounts):
                             trial.set_constraint(f"result_{i}", amount)
-                    study.tell(trial, started.value)
+                    study.tell(trial, values if ctx.multi else values[0])
             if ctx.stopped == "constraints":
                 return
 
@@ -288,7 +306,7 @@ def make(algorithm: str, space, constraints, seed: int, settings) -> Optimizer:
         return RandomSearch(space, constraints, seed, settings)
     if algorithm == "successive_halving":
         return SuccessiveHalving(space, constraints, seed, settings)
-    if algorithm in ("tpe", "hyperband"):
+    if algorithm in ("tpe", "hyperband", "nsga2"):
         return OptunaSearch(algorithm, space, constraints, seed, settings)
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
 

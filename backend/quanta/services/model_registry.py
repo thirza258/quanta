@@ -5,7 +5,8 @@ configuration of Quanta's built-in strategy types, never user-supplied training 
 the experiment's own strategy with fixed parameters, registered from the completed run
 that trained it. That run is an experiment run (its train/test-selected or its base
 configuration) or an M7 study (the parameters of one complete trial, the best by
-default). Each version keeps its lineage (PRD §9.3): the training experiment and run,
+default; a multi-objective study has no best, so its version names a trial of its
+Pareto front, labs M14). Each version keeps its lineage (PRD §9.3): the training experiment and run,
 the study trial, the dataset version it read, the strategy version, the code revision
 and environment, the artifacts, and a validation report frozen at registration.
 
@@ -135,7 +136,8 @@ class VersionSource(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
     run_id: str = Field(min_length=1, max_length=64)
-    # A study's trial; omitted, the study's best trial.
+    # A study's trial; omitted, the study's best trial. Required for a multi-objective
+    # study, and on its Pareto front.
     trial_number: int | None = Field(None, ge=0)
     # An experiment run's configuration; omitted, the train/test selection when there is one.
     configuration: Literal["selected", "base"] | None = None
@@ -449,6 +451,13 @@ def _training(db: Session, owner: str, source: VersionSource) -> _Training:
                 "`trial_number`, not `configuration`.",
             )
         number = source.trial_number
+        front = _front(results)
+        if front is not None and number is None:
+            raise HTTPException(
+                422,
+                "A multi-objective study has no single best trial. Choose a trial from its "
+                f"Pareto front: give `trial_number`, one of {sorted(front)}.",
+            )
         if number is None:
             number = (results.get("best") or {}).get("number")
         if number is None:
@@ -465,6 +474,12 @@ def _training(db: Session, owner: str, source: VersionSource) -> _Training:
         if trial.status != "complete":
             raise HTTPException(
                 409, f"Trial {number} is {trial.status}. Only a complete trial can be registered."
+            )
+        if front is not None and number not in front:
+            raise HTTPException(
+                409,
+                f"Trial {number} is not on the study's Pareto front: another trial is at least "
+                f"as good on every objective. Choose one of {sorted(front)}.",
             )
         # The strategy received exactly these parameters, nothing merged into them.
         return _Training(run, trial, dict(trial.params), "trial")
@@ -524,16 +539,39 @@ def _run_sources(results: dict, selection: str) -> list[dict]:
     return found
 
 
-def _study_sources(results: dict, trial: ResearchTrial) -> tuple[list[dict], str | None]:
+def _front(results: dict) -> dict[int, dict] | None:
+    """A multi-objective study's Pareto-front trials by number (labs M14); None otherwise."""
+    front = results.get("pareto_front")
+    return None if front is None else {m["number"]: m for m in front["members"]}
+
+
+def _tested(results: dict, number: int) -> dict | None:
+    """The study's record of trial `number` on the test window: the best trial, or a
+    Pareto-front trial; None when that trial was not run there."""
+    front = _front(results)
+    if front is not None:
+        return front.get(number)
     best = results.get("best") or {}
-    if best.get("number") != trial.number:
+    return best if best.get("number") == number else None
+
+
+def _study_sources(results: dict, trial: ResearchTrial) -> tuple[list[dict], str | None]:
+    best = _tested(results, trial.number)
+    if best is None:
         return [], (
-            f"Only the study's best trial (trial {best.get('number')}) was evaluated on the "
-            f"test window; trial {trial.number} was not, so it has no out-of-sample result. "
-            "Run an experiment with these parameters to validate it."
+            f"Only the study's best trial (trial {(results.get('best') or {}).get('number')}) "
+            f"was evaluated on the test window; trial {trial.number} was not, so it has no "
+            "out-of-sample result. Run an experiment with these parameters to validate it."
         )
     if best.get("out_of_sample") is None:
-        return [], f"The best trial's run on the test window failed: {best.get('error')}"
+        if _front(results) is not None and "error" not in best:
+            evaluated = results["pareto_front"]["evaluated"]
+            return [], (
+                f"Only the first {evaluated} Pareto-front trials by the first objective were "
+                f"run on the test window; trial {trial.number} was not. Run an experiment "
+                "with these parameters to validate it."
+            )
+        return [], f"The trial's run on the test window failed: {best.get('error')}"
     test = results["selection"]["test"]
     span = {"start": test["start"], "end": test["end"], "bars": test["bars"]}
     return [
@@ -554,17 +592,33 @@ def _report(owner: str, training: _Training, dataset: dict) -> dict:
     tried = experiments.tried(owner, name)
     if trial is not None:
         sources, missing = _study_sources(results, trial)
-        best = results.get("best") or {}
-        causal = best.get("causal") if best.get("number") == trial.number else None
+        tested = _tested(results, trial.number) or {}
         look_ahead = {
-            "test": "The best trial's signals before the test window did not change once "
+            "test": "The trial's signals before the test window did not change once "
             "the test window was visible.",
-            "passed": causal,
+            "passed": tested.get("causal"),
         }
         in_sample = trial.metrics
         run_trials, deflation_n = results["trials"]["total"], None
         deflated = pbo = risk = None
+        # Labs M14: the study's own multiple-testing diagnostics, over its trials. Older
+        # studies have none.
+        found = results.get("diagnostics") or {}
+        own = tested.get("deflated_sharpe") if _front(results) else found.get("deflated_sharpe")
+        own = _completed(own) if tested else None
+        if own is not None:
+            deflated = {
+                k: own[k] for k in ("dsr", "psr", "sharpe", "expected_max_sharpe", "trials")
+            }
+            deflation_n = found["trials"]["total"]
+        overfit = _completed(found.get("pbo"))
+        pbo = None if overfit is None else overfit["pbo"]
         extra = {"trial": {"feasible": trial.feasible, "violations": trial.violations}}
+        if _front(results) is not None:
+            extra["pareto_front"] = {
+                "size": results["pareto_front"]["size"],
+                "evaluated": results["pareto_front"]["evaluated"],
+            }
     else:
         sources = _run_sources(results, training.selection)
         missing = (
@@ -1029,6 +1083,14 @@ def _scopes(db: Session, version: ModelVersion, run: ResearchRun) -> dict:
         best = results.get("best") or {}
         if best.get("number") == version.trial_number:
             return comparison.scopes(results)
+        member = (_front(results) or {}).get(version.trial_number)
+        if member is not None:
+            return {
+                "full": None,
+                "in_sample": member["selection"],
+                "out_of_sample": member["out_of_sample"],
+                "walk_forward": None,
+            }
         trial = db.get(ResearchTrial, version.trial_id)
         return {
             "full": None,

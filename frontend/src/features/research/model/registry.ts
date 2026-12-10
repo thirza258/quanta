@@ -540,7 +540,7 @@ export type RunDetail = RunSummary & {
 // ---------------------------------------------------------------- studies (M7)
 
 export type StudyAlgorithm =
-  "grid" | "random" | "successive_halving" | "tpe" | "hyperband";
+  "grid" | "random" | "successive_halving" | "tpe" | "hyperband" | "nsga2";
 
 export type StudyObjective =
   "sharpe" | "sortino" | "max_drawdown" | "turnover" | "cost_adjusted_return";
@@ -576,17 +576,42 @@ export type StudyRequest = {
   steps?: number;
   parallelism?: number;
   cost_multiplier?: number;
+  /** NSGA-II (labs M14): two or three objectives; `objective` is the first. */
+  objectives?: StudyObjective[];
+  population_size?: number;
+  /** Retries of a failed trial, 0 to 3 (default 1). */
+  retries?: number;
 };
 
+/** Frozen settings. Studies from before labs M14 have none of the optional keys. */
 export type StudySettings = Required<
-  Omit<StudyRequest, "search_space" | "result_constraints">
+  Omit<
+    StudyRequest,
+    | "search_space"
+    | "result_constraints"
+    | "objectives"
+    | "population_size"
+    | "retries"
+  >
 > & {
   search_space: SearchSpace;
   result_constraints: ResultConstraint[];
   halving: { reduction_factor: number; min_steps: number };
+  objectives?: StudyObjective[];
+  population_size?: number;
+  retries?: number;
 };
 
-export type TrialStatus = "complete" | "failed" | "pruned" | "cancelled";
+/** `running` while a trial runs; `interrupted` when its study ended without it. */
+export type TrialStatus =
+  "complete" | "failed" | "pruned" | "cancelled" | "running" | "interrupted";
+
+/** A failed try a retry followed, or an attempt that stopped while the trial ran. */
+export type TrialEvent = {
+  attempt: number;
+  outcome: "failed" | "interrupted";
+  error?: string;
+};
 
 export type Trial = {
   number: number;
@@ -605,6 +630,9 @@ export type Trial = {
   cpu_seconds: number | null;
   sandbox_cpu_seconds: number | null;
   created_at: string;
+  /** Several objectives: one value each (labs M14). Absent on older studies. */
+  objective_values?: (number | null)[] | null;
+  history?: TrialEvent[];
 };
 
 export type StudyImportance =
@@ -635,7 +663,16 @@ export type StudyResults = {
     number
   >;
   stopped: string | null;
-  failed_trials: { number: number; params: Trial["params"]; error: string }[];
+  failed_trials: {
+    number: number;
+    params: Trial["params"];
+    error: string;
+    tries?: number;
+  }[];
+  /** Several objectives (labs M14). */
+  objectives?: ObjectiveView[];
+  pareto_front?: ParetoFront;
+  diagnostics?: StudyDiagnostics;
   best: {
     number: number;
     params: Trial["params"];
@@ -656,6 +693,45 @@ export type StudyResults = {
   }[];
   importance: StudyImportance;
   trial_sequence_sha256: string;
+};
+
+export type ObjectiveView = {
+  metric: StudyObjective;
+  direction: "maximize" | "minimize";
+  label: string;
+};
+
+export type ParetoMember = {
+  number: number;
+  params: Trial["params"];
+  params_sha256: string;
+  values: number[];
+  selection: Partial<MetricSet> | null;
+  out_of_sample: Partial<MetricSet> | null;
+  decay: number | null;
+  causal: boolean | null;
+  deflated_sharpe: DeflatedSharpe;
+  error?: string;
+};
+
+export type ParetoFront = {
+  size: number;
+  evaluated: number;
+  members: ParetoMember[];
+};
+
+export type StudyDiagnostics = {
+  trials: { study: number; prior: number; total: number };
+  deflated_sharpe: DeflatedSharpe;
+  pbo: Overfitting;
+};
+
+/** What a resumed attempt recovered, from the run's provenance (labs M14). */
+export type StudyRecovery = {
+  attempt: number;
+  replayed: number;
+  interrupted: number[];
+  diverged_at: number | null;
 };
 
 export type StudyRun = Omit<RunDetail, "results"> & {

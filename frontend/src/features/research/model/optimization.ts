@@ -7,7 +7,9 @@ import type {
   SearchSpace,
   StudyAlgorithm,
   StudyObjective,
+  StudyRecovery,
   Trial,
+  TrialEvent,
   TrialStatus,
 } from "@/features/research/model/registry";
 import type { Tone } from "@/features/research/model/experiment";
@@ -43,7 +45,39 @@ export const ALGORITHMS: {
     label: "Hyperband",
     note: "Optuna's Hyperband pruner over random samples: halving at several rates.",
   },
+  {
+    id: "nsga2",
+    label: "Multi-objective (NSGA-II)",
+    note: "Optuna's NSGA-II: searches two or three objectives at once and keeps the Pareto front.",
+  },
 ];
+
+/**
+ * The bounds the server applies (StudySpec and services/studies.py). A guest
+ * runs at most 50 trials and 600 seconds; the server answers 422 beyond that.
+ */
+export const STUDY_LIMITS = {
+  maxTrials: 200,
+  minWallSeconds: 5,
+  maxWallSeconds: 3600,
+  defaultWallSeconds: 600,
+  maxParallelism: 8,
+  maxRetries: 3,
+  defaultRetries: 1,
+  guestTrials: 50,
+  guestWallSeconds: 600,
+} as const;
+
+/** A whole number clamped to [low, high]; `fallback` when it is not a number. */
+export function clampInteger(
+  value: number,
+  low: number,
+  high: number,
+  fallback: number,
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(high, Math.max(low, Math.round(value)));
+}
 
 export const OBJECTIVES: {
   id: StudyObjective;
@@ -67,6 +101,8 @@ export const TRIAL_STATUS: Record<TrialStatus, { label: string; tone: Tone }> =
     failed: { label: "Failed", tone: "fail" },
     pruned: { label: "Pruned", tone: "neutral" },
     cancelled: { label: "Cancelled", tone: "warn" },
+    running: { label: "Running", tone: "active" },
+    interrupted: { label: "Interrupted", tone: "warn" },
   };
 
 export const RUN_KIND: Record<RunKind, string> = {
@@ -170,6 +206,8 @@ export function trialCounts(trials: Pick<Trial, "status">[]) {
     failed: 0,
     pruned: 0,
     cancelled: 0,
+    running: 0,
+    interrupted: 0,
   };
   for (const trial of trials) counts[trial.status] += 1;
   return counts;
@@ -191,6 +229,151 @@ export function formatTrialParams(
       return `${key}=${typeof value === "number" && !Number.isInteger(value) ? Number(value.toPrecision(4)) : String(value)}`;
     })
     .join(" · ");
+}
+
+// ---------------------------------------------------------------- study views (labs M14)
+
+type Plotted = Pick<
+  Trial,
+  "number" | "status" | "value" | "feasible" | "params" | "objective_values"
+>;
+
+/** Objective `index` of a trial: `value` for the first, else `objective_values`. */
+export function objectiveValue(trial: Plotted, index = 0): number | null {
+  const value = index === 0 ? trial.value : trial.objective_values?.[index];
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
+export type ParameterPoint = {
+  number: number;
+  x: number | string;
+  value: number;
+  feasible: boolean;
+};
+
+/** Complete trials that set `parameter` and have a value: one point each. */
+export function parameterPoints(
+  trials: Plotted[],
+  parameter: string,
+  index = 0,
+): ParameterPoint[] {
+  const out: ParameterPoint[] = [];
+  for (const trial of trials) {
+    if (trial.status !== "complete" || !(parameter in trial.params)) continue;
+    const value = objectiveValue(trial, index);
+    if (value == null) continue;
+    const raw = trial.params[parameter];
+    out.push({
+      number: trial.number,
+      x: typeof raw === "number" ? raw : String(raw),
+      value,
+      feasible: trial.feasible !== false,
+    });
+  }
+  return out;
+}
+
+export type Axis =
+  | { kind: "linear"; min: number; max: number }
+  | { kind: "category"; categories: string[] };
+
+/**
+ * The x axis of a parameter plot: linear when every value is a number,
+ * otherwise one band per distinct value, in the search space's order when known.
+ */
+export function parameterAxis(
+  points: Pick<ParameterPoint, "x">[],
+  choices?: (number | string | boolean)[],
+): Axis {
+  if (points.length && points.every((p) => typeof p.x === "number")) {
+    const xs = points.map((p) => p.x as number);
+    return { kind: "linear", min: Math.min(...xs), max: Math.max(...xs) };
+  }
+  const seen = points.map((p) => String(p.x));
+  const ordered = (choices ?? []).map(String).filter((c) => seen.includes(c));
+  return {
+    kind: "category",
+    categories: [...new Set([...ordered, ...seen])],
+  };
+}
+
+/** Map a value in [d0, d1] onto [r0, r1]; a zero-width domain maps to the middle. */
+export function scale(
+  [d0, d1]: [number, number],
+  [r0, r1]: [number, number],
+): (value: number) => number {
+  if (d1 === d0) return () => (r0 + r1) / 2;
+  return (value) => r0 + ((value - d0) / (d1 - d0)) * (r1 - r0);
+}
+
+export type ParetoPoint = {
+  number: number;
+  x: number;
+  y: number;
+  onFront: boolean;
+  feasible: boolean;
+};
+
+/**
+ * One point per complete trial with both objectives defined; `onFront` marks the
+ * study's stored front. Infeasible trials are kept, and drawn apart.
+ */
+export function paretoPoints(
+  trials: Plotted[],
+  front: number[],
+  xIndex = 0,
+  yIndex = 1,
+): ParetoPoint[] {
+  const members = new Set(front);
+  const out: ParetoPoint[] = [];
+  for (const trial of trials) {
+    if (trial.status !== "complete") continue;
+    const x = objectiveValue(trial, xIndex);
+    const y = objectiveValue(trial, yIndex);
+    if (x == null || y == null) continue;
+    out.push({
+      number: trial.number,
+      x,
+      y,
+      onFront: members.has(trial.number),
+      feasible: trial.feasible !== false,
+    });
+  }
+  return out;
+}
+
+/**
+ * The front's points in the order a line joins them: by the x objective, best
+ * first, so the line traces the trade-off.
+ */
+export function frontLine(
+  points: ParetoPoint[],
+  xDirection: "maximize" | "minimize",
+): ParetoPoint[] {
+  return points
+    .filter((p) => p.onFront)
+    .sort((a, b) => (xDirection === "maximize" ? b.x - a.x : a.x - b.x));
+}
+
+/** A short note on a trial's retries and interruptions, or null. */
+export function historyNote(history: TrialEvent[] | undefined): string | null {
+  if (!history?.length) return null;
+  const failed = history.filter((e) => e.outcome === "failed").length;
+  const stopped = history
+    .filter((e) => e.outcome === "interrupted")
+    .map((e) => e.attempt);
+  const parts = [];
+  if (failed) parts.push(`${failed} failed ${failed === 1 ? "try" : "tries"}`);
+  if (stopped.length)
+    parts.push(`interrupted in attempt ${stopped.join(", ")}`);
+  return parts.join(" · ");
+}
+
+/** A resumed study's recovery record, from its provenance; null otherwise. */
+export function studyRecovery(provenance: unknown): StudyRecovery | null {
+  const study = (provenance as { study?: { recovery?: StudyRecovery } } | null)
+    ?.study;
+  return study?.recovery ?? null;
 }
 
 export function formatComparison(

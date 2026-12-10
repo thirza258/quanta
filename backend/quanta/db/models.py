@@ -176,6 +176,12 @@ class ResearchTrial(SQLModel, table=True):
     measure the trial (its sandbox process included); `attempt` is the job attempt that
     recorded it. Self-contained like `researchjob`: no foreign key, so deleting runs
     deletes their trials explicitly (services.experiments.delete).
+
+    Labs M14 (revision 0008): a trial is written `running` when it starts, so a worker
+    that dies leaves a trace of the trials it was running. `objective_values` holds a
+    multi-objective study's value per objective (`value` is the first), `signals` the
+    bit-packed selection-window signals a resumed study replays the trial from, and
+    `history` the failed tries a retry followed and the attempts that were interrupted.
     """
 
     __table_args__ = (UniqueConstraint("run_id", "number", name="uq_researchtrial_run_number"),)
@@ -200,6 +206,9 @@ class ResearchTrial(SQLModel, table=True):
     cpu_seconds: float | None = None
     sandbox_cpu_seconds: float | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    objective_values: list | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    signals: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    history: list | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 # ---------------------------------------------------------------- model registry (M8)

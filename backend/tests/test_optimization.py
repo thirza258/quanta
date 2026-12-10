@@ -757,8 +757,13 @@ def test_the_same_study_twice_gives_the_same_trial_sequence_through_the_worker(c
     }
     first = finish(client, queue_study(client, detail["id"], **settings)["id"])
     second = finish(client, queue_study(client, detail["id"], **settings)["id"])
-    assert first["results"] == second["results"]
-    assert first["provenance"]["result_sha256"] == second["provenance"]["result_sha256"]
+    # The second study counts the first one's trials as earlier trials (labs M14), so only
+    # its deflated Sharpe ratio's N differs.
+    searched = first["results"]["diagnostics"]["trials"]["study"]
+    assert second["results"]["diagnostics"]["trials"]["prior"] == searched
+    assert {k: v for k, v in first["results"].items() if k != "diagnostics"} == {
+        k: v for k, v in second["results"].items() if k != "diagnostics"
+    }
     one, two = (
         trial_table(client, first["id"])["trials"],
         trial_table(client, second["id"])["trials"],
@@ -806,7 +811,12 @@ def test_cancelling_a_study_mid_search_records_its_running_trials_as_cancelled(
         },
     )
     run_id = started["id"]
-    until(lambda: trial_table(client, run_id)["trials"], 60, "the first trials")
+    # Trials are written `running` as they start (labs M14): wait for one to finish.
+    until(
+        lambda: any(r["status"] == "complete" for r in trial_table(client, run_id)["trials"]),
+        60,
+        "the first trials",
+    )
     until(lambda: any(p.poll() is None for p in slow_sandbox), 30, "a live sandbox process")
     assert cancel(client, run_id)["job"]["state"] == "cancelling"
     run = wait(client, run_id)

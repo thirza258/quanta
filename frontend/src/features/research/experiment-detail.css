@@ -1703,6 +1703,31 @@
   margin: 0 0 6px;
   font-size: var(--text-xs);
 }
+/* Labs M14: the Pareto scatter and the search-space plots. */
+.xd-study-pareto h4,
+.xd-study-space h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.xd-study-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px 20px;
+  margin-top: 8px;
+}
+.xd-study-pareto svg {
+  max-width: 480px;
+}
+.xd-study-plots svg {
+  max-width: 420px;
+}
+.xd-study-plots .xd-figure + .xd-figure {
+  margin-top: 0;
+}
+.xd-study-importance ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
 
 /* -------------------------------------------------------------- comparison (M7) */
 .xd-compare th[scope="col"] small {

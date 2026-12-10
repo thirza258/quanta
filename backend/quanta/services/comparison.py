@@ -126,6 +126,12 @@ def run_level(run: ResearchRun) -> dict:
         "pbo": None,
     }
     if results.get("kind") == studies.STUDY:
+        # Labs M14: a study's diagnostics over its own trials, when it has them.
+        found = results.get("diagnostics") or {}
+        deflated = _completed(found.get("deflated_sharpe"))
+        pbo = _completed(found.get("pbo"))
+        out["deflated_sharpe"] = deflated["dsr"] if deflated else None
+        out["pbo"] = pbo["pbo"] if pbo else None
         return out
     out["break_even_bps"] = results["robustness"]["costs"].get("break_even_bps")
     walk = _completed(results["validation"].get("walk_forward"))

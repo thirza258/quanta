@@ -812,7 +812,7 @@ Each attempt has `QUANTA_RUN_DEADLINE` seconds (default 900) from its claim; a g
 
 - **Renewal.** A worker holds each claimed job under a lease of `QUANTA_JOB_LEASE` seconds (default 30) and renews it every third of that. Each renewal also refreshes the run's heartbeat. A long silent stage is therefore no longer reported interrupted while its worker lives.
 - **Recovery.** Any worker that polls (the external worker on every poll, the embedded one every `QUANTA_WORKER_POLL` seconds) recovers jobs whose lease has expired:
-  - with attempts left (`QUANTA_JOB_ATTEMPTS`, default 2), the job and its run return to `queued`, and the run starts again from the beginning;
+  - with attempts left (`QUANTA_JOB_ATTEMPTS`, default 2), the job and its run return to `queued`, and the run starts again from the beginning (a study resumes from its stored trials instead: [Recovery](#recovery-retries-and-diagnostics-m14));
   - out of attempts, the job fails and the run is reported `interrupted`, with the same message as before;
   - a job being cancelled is cancelled.
 - **A stale worker.** A worker that comes back after losing its lease finds at its next check that it no longer holds the job. It stops, and writes nothing.
@@ -852,7 +852,7 @@ The embedded worker does not release on shutdown. Its jobs are recovered from th
 
 - **Isolation.** In external mode a registry run's orchestration (pipeline, metrics, diagnostics) runs in the worker container, not the API. Strategy code still runs in guided subprocesses of the worker, under the same limits as before. Under Compose the worker has no Docker runtime either, so full scientific Python has no stronger isolation boundary yet (gap analysis open question 4).
 - **Other computation in the API.** The Strategy lab's `POST /api/v1/sandbox/execute`, the analytics endpoints and the simulator still compute in the API process. M3 moved registry runs only.
-- **Retries.** A retry starts the run again from the beginning. There is no checkpoint, and a recovered run repeats its sandbox calls.
+- **Retries.** A retry starts the run again from the beginning. There is no checkpoint, and a recovered run repeats its sandbox calls. Studies are the exception since M14: they resume from their stored trials.
 - **Cancellation inside a step.** A stop waits for the current pipeline step to end, as described above.
 - **Usage accuracy.** With several jobs in one worker, the sandbox CPU and memory figures are process-wide (`shared`).
 - **Embedded shutdown.** The embedded worker relies on lease recovery, not release, when the API stops.
@@ -950,8 +950,9 @@ The guided sandbox passes only numbers to a strategy, so a categorical parameter
 | `successive_halving` | Quanta | Samples `max_trials` configurations, scores them all at `halving.min_steps` steps, keeps the best `1/halving.reduction_factor` and prunes the rest, then multiplies the steps by the factor until the survivors have used all of them |
 | `tpe` | Optuna `TPESampler(seed)` | Tree-structured Parzen estimator, no pruning |
 | `hyperband` | Optuna `RandomSampler(seed)` with `HyperbandPruner(min_resource, max_resource=steps, reduction_factor)` | Prunes at the intermediate steps |
+| `nsga2` | Optuna `NSGAIISampler(seed, population_size)` | Two or three `objectives` at once (M14); no pruning |
 
-GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs PyTorch, which is not a Quanta dependency. Multi-objective studies are not implemented. Optuna (`optuna>=5.1,<6`, pinned 5.1.0) runs behind Quanta's `Optimizer` interface with `InMemoryStorage`, so it needs no database of its own; its study name is fixed, because Hyperband derives its brackets from the name.
+GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs PyTorch, which is not a Quanta dependency. Optuna (`optuna>=5.1,<6`, pinned 5.1.0) runs behind Quanta's `Optimizer` interface with `InMemoryStorage`, so it needs no database of its own; its study name is fixed, because Hyperband derives its brackets from the name.
 
 ### Execution
 
@@ -959,14 +960,14 @@ GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs P
 
 - **Limits.** `max_trials` (1–200, default 30) and `max_wall_seconds` (5–3,600, default 600) bound the search; the run deadline still applies. A study stopped by its wall budget completes with `stopped: "max_wall_seconds"`, and its unfinished trials are recorded as cancelled.
 - **Cancellation.** Cancelling the run stops it before the next trial starts and kills a running sandbox process. Trials that had not finished are recorded as `cancelled` with "The study stopped before this trial finished."; the run ends as cancelled, like any run.
-- **Failed trials.** A trial whose strategy raises is recorded as `failed` with its error, listed in `results.failed_trials`, and excluded from the best.
-- **Retries.** A retried attempt (after a lost lease) deletes the trials an earlier attempt recorded and starts again. Every trial write is fenced by the job this attempt holds.
+- **Failed trials.** A trial whose strategy raises is retried (below). If it still fails, it is recorded as `failed` with its error, listed in `results.failed_trials` with its `tries`, and excluded from the best.
+- **Recovery.** A retried attempt (after a lost lease, or a worker that shut down) resumes from the trials an earlier attempt stored ([Recovery](#recovery-retries-and-diagnostics-m14)). Every trial write is fenced by the job this attempt holds.
 - **Provenance.** The run's provenance has the experiment's `config_sha256`, dataset and engine, as any run, plus `study: {study_sha256, engine_sha256, optimizer}`. `engine_sha256` covers the research engine and the `hpo` modules. `seeds` is `{"study": seed}`.
 - **What a study is not.** It is never the experiment's current run, does not count toward `run_count`, and is not rerun or reproduced: both return 409 ("A study is not rerun. Start another study with the same settings and seed: it repeats the same trial sequence."). Deleting the experiment deletes its trials.
 
 ### Storage
 
-`researchtrial` has one row per trial: `run_id`, `experiment_id`, `owner`, `number` (0-based, the order the optimizer proposed it), `attempt`, `params` and `params_sha256`, `status` (`complete`, `failed`, `pruned` or `cancelled`), `value`, `intermediate`, the validation `metrics`, `feasible` and `violations`, `error`, `seed`, `wall_seconds`, `cpu_seconds` (the worker thread plus the trial's sandbox processes) and `sandbox_cpu_seconds` (from `os.wait4` on each process, so parallel trials are measured apart), and `created_at`. (run_id, number) is unique; there is no foreign key. `params_sha256` and the run id are the links the model registry (M8) needs from a model to the trial that chose it.
+`researchtrial` has one row per trial: `run_id`, `experiment_id`, `owner`, `number` (0-based, the order the optimizer proposed it), `attempt`, `params` and `params_sha256`, `status` (`complete`, `failed`, `pruned` or `cancelled`; since M14 also `running` while it runs, read as `interrupted` once its study has ended without it), `value`, `intermediate`, the validation `metrics`, `feasible` and `violations`, `error`, `seed`, `wall_seconds`, `cpu_seconds` (the worker thread plus the trial's sandbox processes) and `sandbox_cpu_seconds` (from `os.wait4` on each process, so parallel trials are measured apart), and `created_at`. Revision `0008` (M14) adds three nullable JSON columns: `objective_values` (one value per objective; `value` is the first), `signals` (the selection-window signals, bit-packed, which a resumed study replays) and `history` (failed tries and interruptions). The API never returns `signals`. (run_id, number) is unique; there is no foreign key. `params_sha256` and the run id are the links the model registry (M8) needs from a model to the trial that chose it.
 
 The run's results record the algorithm, the optimizer and its version, the objective and direction, the search space, the constraints, the seed, the limits, the selection windows, the dataset span, the counts by status, the failed trials, the best trial, the best value after each trial, the parameter importance and `trial_sequence_sha256`, a digest of (number, params digest, status, value) per trial. Timings are kept out of the results, so the same study gives the same `result_sha256`.
 
@@ -976,9 +977,11 @@ The run's results record the algorithm, the optimizer and its version, the objec
 
 The same seed and settings on the same data give the same trial sequence and the same results, for every algorithm. This holds through the worker too: trials run in parallel on the sandbox pool, but each batch is proposed before any of it runs and is reported back in trial-number order.
 
-- **TPE and Hyperband with `parallelism` above 1** ask that many trials before telling any result. The sequence is still reproducible for a fixed `parallelism`, but it differs from the sequential one, and TPE learns from fewer results per proposal. `parallelism` is part of the frozen settings.
+- **TPE, Hyperband and NSGA-II with `parallelism` above 1** ask that many trials before telling any result. The sequence is still reproducible for a fixed `parallelism`, but it differs from the sequential one, and TPE learns from fewer results per proposal. `parallelism` is part of the frozen settings.
 - **The wall budget** is not reproducible: where it stops depends on the machine and its load. A study that stopped on `max_wall_seconds` says so in `stopped`.
 - **Pruning** saves backtests, not sandbox calls: a trial's signals are computed once for its whole validation window, and only the scoring of later steps is skipped.
+- **A resumed study** gives the same results, byte for byte, as an uninterrupted one with the same seed: the replay tells the optimizer exactly what a fresh run would tell it. What the attempt recovered is in the provenance (`study.recovery`), not the results, so `result_sha256` is the same.
+- **A retry that recovers** leaves the trial sequence unchanged: the optimizer sees only the trial's last outcome.
 
 ### Comparison
 
@@ -986,18 +989,54 @@ The same seed and settings on the same data give the same trial sequence and the
 
 - **Items.** For each run: the experiment and its parent, the run kind and number, the strategy version, the dataset version, `config_sha256` and `result_sha256`, costs, validation settings, base parameters and, for a study, its algorithm, objective, seed and best parameters.
 - **Scoped categories** (return, risk, drawdown, trading): each metric in four scopes, labelled by sample: `full` (the base configuration over the whole history), `in_sample` (the selected configuration on the data it was selected on: the train/test split's in-sample window, or a study's validation window), `out_of_sample` (the same configuration on the test window) and `walk_forward` (the stitched walk-forward account). A study has no `full` or `walk_forward` figures.
-- **Run-level categories.** Execution: commission, slippage and the break-even cost from the cost stress. Robustness: the share of positive out-of-sample walk-forward folds, the parameter-stability score, the deflated Sharpe ratio and the probability of backtest overfitting.
+- **Run-level categories.** Execution: commission, slippage and the break-even cost from the cost stress. Robustness: the share of positive out-of-sample walk-forward folds, the parameter-stability score, the deflated Sharpe ratio and the probability of backtest overfitting. A study shows its own deflated Sharpe ratio and probability of backtest overfitting over its trials (M14).
 - **Not shown,** and listed in `unavailable`: drawdown duration and recovery (runs store a downsampled curve), slippage paid and fill ratio (the backtest fills at the next open with fixed costs), and ML metrics (strategies are signal rules).
 
 The web app has a comparison page at `/research/compare`, reached by choosing experiments in the registry or from a study. The experiment page has an Optimization section to start a study and read its trials, the best-so-far curve, the parameter importance and the best trial in and out of sample.
 
+### Recovery, retries and diagnostics (M14)
+
+Build-queue items 3 and 7 of `docs/ADVANCED_LABS_STATUS.md` (PRD §6.5, §6.2 B and C, §6.3).
+
+**Resume.** Each trial is written `running` when it starts and rewritten when it ends. When a study's job is re-queued, the next attempt reads the stored rows:
+
+- `complete`, `failed` and `pruned` rows are replayed. The optimizer runs again from the same seed. When it proposes trial *k* with the stored parameters (`params_sha256`), the stored signals (or the stored error) stand in for the sandbox call, and the row is not written again. The intermediate values, metrics and objective values are recomputed from the signals, so the optimizer is told what a fresh run would tell it: TPE's and NSGA-II's random state, Hyperband's brackets and successive halving's rungs follow the same path. Nothing is injected into Optuna.
+- `running` and `cancelled` rows were interrupted: their worker died, or shut down and released the job. Those trials run again, under the same number, and their `history` gains `{"attempt": a, "outcome": "interrupted"}`.
+- If a proposal differs from the stored row (the code or a library changed between attempts), the rows from that number on are deleted and the search continues afresh from there (`diverged_at`).
+- A row stored before revision `0008` has no signals: that trial runs again.
+
+The run's provenance records `study.recovery`: `{attempt, replayed, interrupted, diverged_at}`. The web shows it on the study.
+
+**Retries.** A failed sandbox call (the strategy raised, the process was killed or timed out) runs again under the same trial number, before the optimizer sees the outcome, up to `retries` times: 0 to 3, default 1. Each failed try is kept in the trial's `history`, and `results.failed_trials[].tries` counts them. A strategy that raises for some parameters raises again, so a deterministic error costs one more sandbox call per retry. A replayed failed trial is not retried again.
+
+**Diagnostics over the study.** `results.diagnostics` holds two multiple-testing checks, on the selection window only (the search never saw the test window):
+
+- `deflated_sharpe`: the deflated Sharpe ratio (see [Deflated Sharpe ratio](#deflated-sharpe-ratio)) of the best trial's daily returns. `N` is `trials.total`: the distinct configurations that completed or failed in the study (`trials.study`; a configuration proposed twice counts once) plus `prior_trials` frozen with the run (`trials.prior`). `V` is the variance of the per-period Sharpe ratios of the complete configurations. Pruned and cancelled trials do not count.
+- `pbo`: the probability of backtest overfitting by CSCV over the complete configurations' daily returns (see [Probability of backtest overfitting](#probability-of-backtest-overfitting)).
+
+The comparison page and a model version registered from the study read them.
+
+**Several objectives.** `algorithm: "nsga2"` with `objectives` (two or three distinct objectives; `objective` is the first) runs Optuna's NSGA-II. Directions come from the objectives table, never from the request: "minimize drawdown" is `max_drawdown`, maximized because it is at most 0. `population_size` (4 to 100) defaults to a fifth of `max_trials`, from 4 to 50, so the search has about five generations; the first is random. It is frozen with the settings. Result constraints reach NSGA-II as constrained domination (`Trial.set_constraint`): a feasible trial beats an infeasible one.
+
+- Each complete trial stores `objective_values`. There is no best trial (`results.best` is null). `results.objectives` lists the objectives with their directions, and `results.pareto_front` the trials on the Pareto front: complete, feasible, every objective defined, and no other such trial at least as good on all objectives and better on one. A configuration proposed twice is one point, its earliest trial.
+- Each front trial, up to 16, the best first by the first objective, runs once on the full history. Its `out_of_sample` metrics, `decay`, look-ahead check (`causal`) and its own deflated Sharpe ratio are stored with it.
+- A model version from such a study must name `trial_number` (422 otherwise), and the trial must be on the front (409 otherwise). Its validation report carries that trial's test-window result and `pareto_front: {size, evaluated}`.
+- Every front trial was run on the test window, so choosing among them by their test results would select on the test window. The web shows the front's validation values only; the test-window result appears in the registered version's report.
+- Parameter importance and the best-so-far curve use the first objective.
+
+**The web.** The study form sets the wall-time budget, parallel trials, retries and the objectives of an NSGA-II study, within the bounds above (a guest gets at most 50 trials and 600 seconds; the server answers 422 beyond that). A study shows its recovery, the two diagnostics, a Pareto scatter with the front's table, the best-so-far curve, and one plot per parameter of the objective against the parameter's value.
+
 ### Limits
 
-- GP-based Bayesian optimization and multi-objective studies are not implemented.
+- GP-based Bayesian optimization is not implemented.
 - No per-fold fit/predict contract for models: a study tunes the parameters of the experiment's signal rule only.
 - Nested mode selects once on a single outer split; it does not re-optimize per outer walk-forward fold.
 - String categorical choices are refused under the guided runtime.
-- Since M8, the complete and failed trials of a study count toward the earlier-trial count of later runs ([Trial history](#trial-history)). A run completed before a study keeps the count it froze, and its probability of backtest overfitting covers its own grid only, because study trials store metrics, not return series.
+- Since M8, the complete and failed trials of a study count toward the earlier-trial count of later runs ([Trial history](#trial-history)). A run completed before a study keeps the count it froze, and its probability of backtest overfitting covers its own grid only: other runs' return series are not kept.
+- A study's `N` adds its own configurations to the frozen `prior_trials`. A configuration tried in an earlier run or study and tried again here counts twice, so the deflated Sharpe ratio errs on the strict side. The same study run twice by one owner therefore has a stricter `N` the second time.
+- `max_wall_seconds` applies per attempt: a resumed attempt's wall clock starts again. The run deadline is per attempt too.
+- A resumed study matches an uninterrupted one only while the code and Optuna's version are unchanged; otherwise it diverges at the first different proposal and runs the rest afresh.
+- NSGA-II does not prune, and its parameter importance reads the first objective only.
 
 ## M8 model registry
 

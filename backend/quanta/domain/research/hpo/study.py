@@ -32,10 +32,30 @@ nested mode a window where the Sharpe or Sortino ratio is undefined scores 0, as
 
 Result constraints (`{"metric": "turnover", "max": 12}`) are checked on the selection
 window's metrics. A trial that breaks one is complete but infeasible: it is never best.
+
+Labs M14 adds:
+
+- **Several objectives** (`algorithm: "nsga2"`, `objectives: [...]`, two or three). NSGA-II
+  searches them at once; there is no single best trial, but a Pareto front of complete,
+  feasible trials (hpo/pareto.py). Each front trial, up to FRONT_TESTED of them, is run
+  once on the test window.
+- **Retries.** A failed sandbox call is run again, under the same trial number and before
+  the optimizer sees the outcome, up to `retries` times (default 1, at most 3). A
+  strategy that raises for some parameters raises again: the retry only spends a call.
+- **Resume** (`Resume`). A study whose job is re-queued runs the optimizer again from the
+  same seed. A trial an earlier attempt stored is served from its row (its packed
+  signals, or its error) instead of the sandbox, so the optimizer is told exactly what a
+  fresh run would tell it and proposes the same next trials. Only the trials that never
+  finished run again.
+- **Diagnostics over the study.** The deflated Sharpe ratio of the best trial (of each
+  front trial when there are several objectives) and the probability of backtest
+  overfitting across the trials, both on the selection window, with every distinct
+  configuration that completed or failed counted as a trial.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import math
 import statistics
@@ -44,19 +64,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, model_validator
 
 from quanta.domain.analytics import strategy_data
+from quanta.domain.research import diagnostics as overfitting
 from quanta.domain.research import nested as nested_folds
 from quanta.domain.research import provenance
-from quanta.domain.research.hpo import optimizers
+from quanta.domain.research.hpo import optimizers, pareto
 from quanta.domain.research.hpo import space as spaces
-from quanta.domain.research.metrics import HEADLINE, evaluate
+from quanta.domain.research.metrics import HEADLINE, evaluate, per_period_sharpe
 from quanta.domain.research.pipeline import StrategyFailure
 from quanta.domain.research.spec import ExperimentSpec, referenced_parameters
 from quanta.domain.research.validation import decay, segment, span, split_point, subset
 
-ALGORITHMS = ("grid", "random", "successive_halving", "tpe", "hyperband")
+ALGORITHMS = ("grid", "random", "successive_halving", "tpe", "hyperband", "nsga2")
 UNAVAILABLE = {
     "gp": "Gaussian-process Bayesian optimization uses Optuna's GPSampler, which needs "
     "PyTorch. PyTorch is not a Quanta dependency, so it is not offered; use tpe.",
@@ -75,8 +97,18 @@ MIN_STEP_BARS = 21
 STATUSES = ("complete", "failed", "pruned", "cancelled")
 STOPPED_TRIAL = "The study stopped before this trial finished."
 OUT_OF_TIME = "The study reached its max_wall_seconds before this trial finished."
+# Retries of a failed sandbox call (labs M14): the default and the cap.
+DEFAULT_RETRIES = 1
+MAX_RETRIES = 3
+# NSGA-II searches two or three objectives.
+MIN_OBJECTIVES, MAX_OBJECTIVES = 2, 3
+# Pareto-front trials run on the test window, best first by the first objective.
+FRONT_TESTED = 16
+# Trials that count toward the deflated Sharpe ratio's N: the search saw their result
+# (services.experiments.COUNTED_TRIALS counts the same ones for later runs).
+COUNTED = ("complete", "failed")
 # The code a study's result depends on beyond the research engine itself.
-SOURCES = ("__init__.py", "optimizers.py", "space.py", "study.py")
+SOURCES = ("__init__.py", "optimizers.py", "pareto.py", "space.py", "study.py")
 
 
 def _engine_sha256() -> str:
@@ -148,9 +180,16 @@ class StudySpec(BaseModel):
     max_wall_seconds: int = Field(600, ge=5, le=3600)
     # Holdout mode: the validation window is scored in this many expanding steps.
     steps: int = Field(4, ge=1, le=12)
-    # TPE and Hyperband: trials asked and evaluated at once. Part of the sequence.
+    # TPE, Hyperband and NSGA-II: trials asked and evaluated at once. Part of the sequence.
     parallelism: int = Field(1, ge=1, le=8)
     halving: Halving = Field(default_factory=Halving)
+    # NSGA-II (labs M14): two or three objectives searched at once; `objective` is the
+    # first. Directions come from OBJECTIVES, never from the request.
+    objectives: list[Literal[tuple(OBJECTIVES)]] | None = None  # type: ignore[valid-type]
+    # NSGA-II: trials per generation. Omitted: a fifth of max_trials, from 4 to 50.
+    population_size: int | None = Field(None, ge=4, le=100)
+    # A failed sandbox call runs again, under the same trial number, up to this many times.
+    retries: int = Field(DEFAULT_RETRIES, ge=0, le=MAX_RETRIES)
 
     @model_validator(mode="after")
     def coherent(self):
@@ -158,10 +197,38 @@ class StudySpec(BaseModel):
             raise ValueError(UNAVAILABLE[self.algorithm])
         if self.algorithm not in ALGORITHMS:
             raise ValueError(f"The algorithm must be one of {', '.join(ALGORITHMS)}.")
+        if self.objectives is not None:
+            if self.algorithm != "nsga2":
+                raise ValueError("Several objectives need the nsga2 algorithm (NSGA-II).")
+            if len(set(self.objectives)) != len(self.objectives):
+                raise ValueError("The objectives must be distinct.")
+            if not MIN_OBJECTIVES <= len(self.objectives) <= MAX_OBJECTIVES:
+                raise ValueError("NSGA-II searches two or three objectives.")
+            if "objective" in self.model_fields_set and self.objective != self.objectives[0]:
+                raise ValueError("`objective` must be the first of `objectives`, or omitted.")
+            self.objective = self.objectives[0]
+        elif self.algorithm == "nsga2":
+            raise ValueError(
+                "NSGA-II searches two or three objectives: give `objectives`, such as "
+                '["sharpe", "turnover"].'
+            )
+        if self.population_size is not None and self.algorithm != "nsga2":
+            raise ValueError("`population_size` applies to the nsga2 algorithm only.")
         if self.search_space is not None:
             spaces.check(self.search_space)
             spaces.constraints(self.constraints, self.search_space)
         return self
+
+    def metrics(self) -> list[str]:
+        """The objectives searched, the first being `objective`."""
+        return list(self.objectives) if self.objectives else [self.objective]
+
+    def population(self) -> int:
+        """NSGA-II's generation size. Its first generation is random, so the default keeps
+        about five generations inside the trial budget."""
+        if self.population_size is not None:
+            return self.population_size
+        return max(4, min(50, self.max_trials // 5))
 
     def space_for(self, spec: ExperimentSpec) -> spaces.Space:
         if self.search_space is not None:
@@ -173,8 +240,18 @@ class StudySpec(BaseModel):
         return spaces.from_grid(spec.strategy.parameters)
 
     def frozen(self, spec: ExperimentSpec) -> dict:
-        """The request with defaults applied and the search space spelled out."""
+        """The request with defaults applied and the search space spelled out.
+
+        Settings added in labs M14 are frozen only when they apply or differ from their
+        default, so a single-objective study keeps the shape, and the digest, it had."""
         data = self.model_dump(mode="json", exclude={"search_space"})
+        for key in ("objectives", "population_size"):
+            if data[key] is None:
+                del data[key]
+        if self.algorithm == "nsga2":
+            data["population_size"] = self.population()
+        if data["retries"] == DEFAULT_RETRIES:
+            del data["retries"]
         return {**data, "search_space": spaces.normalized(self.space_for(spec))}
 
     def mode(self, spec: ExperimentSpec) -> str:
@@ -321,6 +398,25 @@ class Objective:
             return (1, 0.0, number)
         return (0, -value if self.direction == "maximize" else value, number)
 
+    def view(self) -> dict:
+        return {"metric": self.metric, "direction": self.direction, "label": self.label}
+
+
+# ---------------------------------------------------------------- stored signals
+
+
+def pack_signals(signals) -> dict:
+    """A trial's signals as a small JSON record: one bit per bar, base64."""
+    bits = np.packbits(np.asarray(signals, dtype=bool))
+    return {"bars": len(signals), "bits": base64.b64encode(bits.tobytes()).decode("ascii")}
+
+
+def unpack_signals(packed: dict | None) -> list[bool] | None:
+    if not packed:
+        return None
+    raw = np.frombuffer(base64.b64decode(packed["bits"]), dtype=np.uint8)
+    return [bool(v) for v in np.unpackbits(raw, count=packed["bars"])]
+
 
 # ---------------------------------------------------------------- trials
 
@@ -342,6 +438,13 @@ class Trial:
     cpu: float = 0.0
     sandbox_cpu: float | None = None
     windows: dict = field(default_factory=dict)
+    # Labs M14: one value per objective (several objectives only), the daily returns on
+    # the selection window (for the diagnostics), failed tries and interruptions, and the
+    # stored row a resumed study replayed this trial from.
+    values: list | None = None
+    returns: object = None
+    history: list = field(default_factory=list)
+    restored: dict | None = None
 
     @property
     def open(self) -> bool:
@@ -360,6 +463,7 @@ class Trial:
             "feasible": self.feasible,
             "violations": self.violations,
             "error": self.error,
+            "objective_values": self.values,
         }
 
 
@@ -373,6 +477,11 @@ class Hooks:
     - `record(row)`: persist a finished trial (`Trial.view()` plus timings and seed).
     - `progress(stage, done, total)`: report progress; raises to stop the study.
     - `stop(reason)`: raise the host's stop exception for a stopped sandbox call.
+    - `begin(rows)` (optional): the trials about to run, as `running` rows, so a host that
+      dies leaves a trace of them.
+    - `discard(number)` (optional): drop the stored trials from `number` on; a resumed
+      study's proposals no longer match them.
+    - `attempt`: the job attempt running the study, for the trials' history.
     """
 
     run_batch: Callable[[list[tuple[dict, dict]]], list[dict]]
@@ -380,6 +489,35 @@ class Hooks:
     progress: Callable[[str, int, int], None]
     stop: Callable[[str], None]
     clock: Callable[[], float] = time.monotonic
+    begin: Callable[[list[dict]], None] | None = None
+    discard: Callable[[int], None] | None = None
+    attempt: int = 1
+
+
+@dataclass
+class Resume:
+    """What earlier attempts of a re-queued study stored (labs M14).
+
+    `trials` maps a trial number to its stored row (complete, failed or pruned). A row is
+    replayed when the optimizer proposes the same parameters under the same number: the
+    sandbox is not called, its stored signals (or its error) stand in for the call, and
+    the row is not written again. `interrupted` maps the numbers of trials an earlier
+    attempt left running (or cancelled when its worker shut down) to that attempt; they
+    run again. The study fills in `replayed` and `diverged_at`, the first number whose
+    stored parameters differed from the new proposal: the rows from there on are dropped.
+    """
+
+    trials: dict[int, dict] = field(default_factory=dict)
+    interrupted: dict[int, int] = field(default_factory=dict)
+    replayed: list[int] = field(default_factory=list)
+    diverged_at: int | None = None
+
+    def view(self) -> dict:
+        return {
+            "replayed": len(self.replayed),
+            "interrupted": sorted(self.interrupted),
+            "diverged_at": self.diverged_at,
+        }
 
 
 class Context:
@@ -395,10 +533,20 @@ class Context:
         result_constraints,
         hooks: Hooks,
         has_parameters: bool,
+        resume: Resume | None = None,
     ):
         self.study = study
         self.window = window
         self.objective = objective
+        # The first objective drives pruning, ranking and `value`; NSGA-II also gets the
+        # others, measured the same way on the same windows.
+        self.objectives = [objective] + [
+            Objective(metric, objective.costs, objective.multiplier)
+            for metric in study.metrics()[1:]
+        ]
+        self.directions = [o.direction for o in self.objectives]
+        self.multi = len(self.objectives) > 1
+        self.resume = resume if resume is not None else Resume()
         self.data = data
         self.bars = bars
         self.result_constraints = result_constraints
@@ -448,32 +596,84 @@ class Context:
     # ------------------------------------------------------------ trial operations
 
     def start(self, batch: list[dict]) -> list[Trial]:
-        """Run the strategy once per configuration, on the selection bars only."""
+        """Run the strategy once per configuration, on the selection bars only.
+
+        A trial a resumed study stored is replayed instead (`_replay`). A failed call is
+        retried up to `retries` times before the trial is recorded failed, so the
+        optimizer only ever sees the last outcome."""
         trials = [Trial(len(self.trials) + i, params) for i, params in enumerate(batch)]
         self.trials += trials
-        outputs = self.hooks.run_batch([(self.data, params) for params in batch])
-        stopped = None
-        for trial, output in zip(trials, outputs):
-            usage = output.get("usage") or {}
-            trial.wall += usage.get("wall_seconds", 0.0)
-            if usage.get("cpu_seconds") is not None:
-                trial.sandbox_cpu = usage["cpu_seconds"]
-                trial.cpu += usage["cpu_seconds"]
-            if "stopped" in output:
-                stopped = output["stopped"]
-            elif "error" in output:
-                trial.status, trial.error = "failed", str(output["error"])[:1000]
-                self._finish(trial)
-            else:
-                if self.has_parameters and output.get("arity", 2) < 2:
-                    raise StrategyFailure(
-                        "strategy(data) ignores the search space. Declare strategy(data, params) "
-                        'and read values such as params["fast"].'
+        pending = [trial for trial in trials if not self._replay(trial)]
+        if pending and self.hooks.begin is not None:
+            self.hooks.begin([self._row(trial) for trial in pending])
+        stopped, tries = None, 0
+        while pending:
+            outputs = self.hooks.run_batch([(self.data, trial.params) for trial in pending])
+            again = []
+            for trial, output in zip(pending, outputs):
+                usage = output.get("usage") or {}
+                trial.wall += usage.get("wall_seconds", 0.0)
+                if usage.get("cpu_seconds") is not None:
+                    trial.sandbox_cpu = (trial.sandbox_cpu or 0.0) + usage["cpu_seconds"]
+                    trial.cpu += usage["cpu_seconds"]
+                if "stopped" in output:
+                    stopped = output["stopped"]
+                elif "error" in output:
+                    error = str(output["error"])[:1000]
+                    trial.history.append(
+                        {"attempt": self.hooks.attempt, "outcome": "failed", "error": error}
                     )
-                trial.signals = [bool(s) for s in output["signals"]]
+                    if tries < self.study.retries:
+                        again.append(trial)
+                    else:
+                        trial.status, trial.error = "failed", error
+                        self._finish(trial)
+                else:
+                    if self.has_parameters and output.get("arity", 2) < 2:
+                        raise StrategyFailure(
+                            "strategy(data) ignores the search space. Declare strategy(data, "
+                            'params) and read values such as params["fast"].'
+                        )
+                    trial.signals = [bool(s) for s in output["signals"]]
+            if stopped is not None:
+                break
+            pending, tries = again, tries + 1
         if stopped is not None:
             self.hooks.stop(stopped)
         return trials
+
+    def _replay(self, trial: Trial) -> bool:
+        """Serve a trial from the row an earlier attempt stored; False to run it."""
+        resume = self.resume
+        stored = resume.trials.get(trial.number)
+        if stored is not None and stored["params_sha256"] != spaces.params_sha256(trial.params):
+            # The optimizer proposed something else (the code or a library changed between
+            # attempts): nothing stored from here on describes this search.
+            resume.diverged_at = trial.number
+            resume.trials = {n: r for n, r in resume.trials.items() if n < trial.number}
+            resume.interrupted = {n: a for n, a in resume.interrupted.items() if n < trial.number}
+            if self.hooks.discard is not None:
+                self.hooks.discard(trial.number)
+            stored = None
+        if stored is None:
+            if trial.number in resume.interrupted:
+                trial.history.append(
+                    {"attempt": resume.interrupted[trial.number], "outcome": "interrupted"}
+                )
+            return False
+        if stored["status"] == "failed":
+            trial.history = list(stored.get("history") or [])
+            trial.status, trial.error, trial.restored = "failed", stored["error"], stored
+            resume.replayed.append(trial.number)
+            self._finish(trial)
+            return True
+        signals = unpack_signals(stored.get("signals"))
+        if signals is None or len(signals) != len(self.data["close"]):
+            return False  # stored before revision 0008, or for other data: run it again
+        trial.signals, trial.restored = signals, stored
+        trial.history = list(stored.get("history") or [])
+        resume.replayed.append(trial.number)
+        return True
 
     def advance(self, trial: Trial, step: int) -> float | None:
         """The trial's value over the first `step` steps, computing the ones missing."""
@@ -485,25 +685,32 @@ class Context:
         trial.cpu += time.thread_time() - cpu
         return trial.intermediate[step - 1]["value"]
 
-    def step_value(self, trial: Trial, step: int) -> float | None:
-        """The objective over the windows of `step` (1-based), each window computed once."""
+    def step_value(self, trial: Trial, step: int, index: int = 0) -> float | None:
+        """Objective `index` over the windows of `step` (1-based), each window computed
+        once."""
+        objective = self.objectives[index]
         values = []
         for start, end in self.window.steps[step - 1]:
-            if (start, end) not in trial.windows:
-                trial.windows[(start, end)] = self.objective.measure(
-                    self.bars, trial.signals, start, end
-                )[0]
-            values.append(trial.windows[(start, end)])
-        return self.objective.aggregate(values, self.window.mode == "nested")
+            key = (index, start, end)
+            if key not in trial.windows:
+                trial.windows[key] = objective.measure(self.bars, trial.signals, start, end)[0]
+            values.append(trial.windows[key])
+        return objective.aggregate(values, self.window.mode == "nested")
 
     def selection_metrics(self, trial: Trial) -> dict:
-        """The headline metrics over the whole selection window, for result constraints."""
-        metrics = segment(self.bars, trial.signals, 0, self.window.data_end, self.objective.costs)
-        return subset(metrics["metrics"])
+        """The headline metrics over the whole selection window, for result constraints.
+        Keeps the trial's daily returns there for the study's diagnostics."""
+        found = segment(self.bars, trial.signals, 0, self.window.data_end, self.objective.costs)
+        trial.returns = found["returns"]
+        return subset(found["metrics"])
 
     def complete(self, trial: Trial) -> None:
         trial.value = self.advance(trial, self.steps)
         clock, cpu = self.hooks.clock(), time.thread_time()
+        if self.multi:
+            trial.values = [trial.value] + [
+                self.step_value(trial, self.steps, i) for i in range(1, len(self.objectives))
+            ]
         trial.metrics = self.selection_metrics(trial)
         amounts, broken = [], []
         for constraint in self.result_constraints:
@@ -538,10 +745,12 @@ class Context:
                 self._finish(trial)
 
     def cancel_open(self) -> None:
+        """Record the trials still running as cancelled. A replayed trial keeps its row."""
         for trial in self.trials:
             if trial.open:
                 trial.status, trial.error = "cancelled", STOPPED_TRIAL
-                self.hooks.record(self._row(trial))
+                if trial.restored is None:
+                    self.hooks.record(self._row(trial))
 
     def _row(self, trial: Trial) -> dict:
         return {
@@ -552,17 +761,25 @@ class Context:
             "sandbox_cpu_seconds": None
             if trial.sandbox_cpu is None
             else round(trial.sandbox_cpu, 6),
+            "signals": None if trial.signals is None else pack_signals(trial.signals),
+            "history": list(trial.history),
         }
 
     def _finish(self, trial: Trial) -> None:
+        row = self._row(trial)
         trial.signals = trial.signals if trial.status == "complete" else None
-        self.hooks.record(self._row(trial))
+        # A replayed trial that ended as it was stored is not written again.
+        if trial.restored is None or trial.restored["status"] != trial.status:
+            self.hooks.record(row)
         self.finished += 1
         self.hooks.progress("search", self.finished, self.max_trials + 1)
 
     # ------------------------------------------------------------ the outcome
 
     def best(self) -> Trial | None:
+        """The best trial of a single-objective study; several objectives have a front."""
+        if self.multi:
+            return None
         candidates = [
             t for t in self.trials if t.status == "complete" and t.feasible and t.value is not None
         ]
@@ -578,6 +795,11 @@ class Context:
             "infeasible": sum(1 for t in self.trials if t.feasible is False),
             "rejected_samples": self.rejected,
         }
+
+    def front(self) -> list[Trial]:
+        """The trials on the Pareto front (several objectives), in trial order."""
+        numbers = set(pareto.front([t.view() for t in self.trials], self.directions))
+        return [t for t in self.trials if t.number in numbers]
 
     def best_so_far(self) -> list[dict]:
         out, best = [], None
@@ -600,9 +822,18 @@ class Context:
 # ---------------------------------------------------------------- the study
 
 
-def execute(spec: ExperimentSpec, study: StudySpec, bars: list[dict], hooks: Hooks) -> dict:
+def execute(
+    spec: ExperimentSpec,
+    study: StudySpec,
+    bars: list[dict],
+    hooks: Hooks,
+    resume: Resume | None = None,
+    prior_trials: int = 0,
+) -> dict:
     """Run a study; the results document is deterministic for a seed and specification
-    (unless the wall-time budget stopped it)."""
+    (unless the wall-time budget stopped it), and the same when `resume` replays stored
+    trials. `prior_trials` is the frozen count of this strategy's earlier trials, for the
+    deflated Sharpe ratio's N."""
     space, constraints = prepare(spec, study)
     window = selection(spec, study, bars)
     objective = Objective(study.objective, spec.costs, study.cost_multiplier)
@@ -616,6 +847,7 @@ def execute(spec: ExperimentSpec, study: StudySpec, bars: list[dict], hooks: Hoo
         study.result_constraints,
         hooks,
         bool(space),
+        resume,
     )
     optimizer = optimizers.make(study.algorithm, space, constraints, study.seed, study)
     hooks.progress("search", 0, study.max_trials + 1)
@@ -623,46 +855,98 @@ def execute(spec: ExperimentSpec, study: StudySpec, bars: list[dict], hooks: Hoo
     best = ctx.best()
     hooks.progress("evaluation", ctx.finished, study.max_trials + 1)
     trials = [t.view() for t in sorted(ctx.trials, key=lambda t: t.number)]
-    return {
+    counted, sharpes = _counted(ctx)
+    total = prior_trials + len(counted)
+    results = {
         "kind": "study",
         "algorithm": study.algorithm,
         "optimizer": {"engine": optimizer.engine, "version": optimizer.version()},
-        "objective": {
-            "metric": objective.metric,
-            "direction": objective.direction,
-            "label": objective.label,
-            "cost_multiplier": study.cost_multiplier,
-        },
-        "search_space": spaces.normalized(space),
-        "constraints": list(study.constraints),
-        "result_constraints": [c.model_dump(mode="json") for c in study.result_constraints],
-        "seed": study.seed,
-        "limits": {
-            "max_trials": study.max_trials,
-            "max_wall_seconds": study.max_wall_seconds,
-            "parallelism": study.parallelism,
-            "steps": ctx.steps,
-            **(
-                {"halving": study.halving.model_dump()}
-                if study.algorithm in ("successive_halving", "hyperband")
-                else {}
+        "objective": {**objective.view(), "cost_multiplier": study.cost_multiplier},
+    }
+    if ctx.multi:
+        results["objectives"] = [o.view() for o in ctx.objectives]
+    results.update(
+        {
+            "search_space": spaces.normalized(space),
+            "constraints": list(study.constraints),
+            "result_constraints": [c.model_dump(mode="json") for c in study.result_constraints],
+            "seed": study.seed,
+            "limits": {
+                "max_trials": study.max_trials,
+                "max_wall_seconds": study.max_wall_seconds,
+                "parallelism": study.parallelism,
+                "steps": ctx.steps,
+                "retries": study.retries,
+                **(
+                    {"halving": study.halving.model_dump()}
+                    if study.algorithm in ("successive_halving", "hyperband")
+                    else {}
+                ),
+                **({"population_size": study.population()} if study.algorithm == "nsga2" else {}),
+            },
+            "selection": window.view,
+            "dataset": {"bars": len(bars), "start": bars[0]["time"], "end": bars[-1]["time"]},
+            "trials": ctx.counts(),
+            "stopped": ctx.stopped,
+            "failed_trials": [
+                {
+                    "number": t.number,
+                    "params": t.params,
+                    "error": t.error,
+                    "tries": sum(1 for h in t.history if h["outcome"] == "failed"),
+                }
+                for t in sorted(ctx.trials, key=lambda t: t.number)
+                if t.status == "failed"
+            ],
+            "best": _evaluate_best(ctx, best, spec, bars, hooks),
+        }
+    )
+    if ctx.multi:
+        results["pareto_front"] = _evaluate_front(ctx, spec, bars, hooks, sharpes, total)
+    results.update(
+        {
+            "best_so_far": ctx.best_so_far(),
+            "importance": optimizers.importance(space, trials, objective.direction),
+            "diagnostics": _diagnostics(ctx, best, counted, sharpes, prior_trials),
+            "trial_sequence_sha256": provenance.digest(
+                [
+                    [t["number"], t["params_sha256"], t["status"], t["value"]]
+                    + ([t["objective_values"]] if ctx.multi else [])
+                    for t in trials
+                ]
             ),
-        },
-        "selection": window.view,
-        "dataset": {"bars": len(bars), "start": bars[0]["time"], "end": bars[-1]["time"]},
-        "trials": ctx.counts(),
-        "stopped": ctx.stopped,
-        "failed_trials": [
-            {"number": t["number"], "params": t["params"], "error": t["error"]}
-            for t in trials
-            if t["status"] == "failed"
-        ],
-        "best": _evaluate_best(ctx, best, spec, bars, hooks),
-        "best_so_far": ctx.best_so_far(),
-        "importance": optimizers.importance(space, trials, objective.direction),
-        "trial_sequence_sha256": provenance.digest(
-            [[t["number"], t["params_sha256"], t["status"], t["value"]] for t in trials]
-        ),
+        }
+    )
+    return results
+
+
+# ---------------------------------------------------------------- the test window
+
+
+def _full_history(spec, bars, params_list, hooks: Hooks) -> list[dict]:
+    if not params_list:
+        return []
+    data = strategy_data(bars, spec.dataset.params.window)
+    outputs = hooks.run_batch([(data, params) for params in params_list])
+    for output in outputs:
+        if "stopped" in output:
+            hooks.stop(output["stopped"])
+    return outputs
+
+
+def _tested(ctx: Context, trial: Trial, output: dict, spec, bars) -> dict:
+    """A trial's metrics on the test window, from its run on the full history."""
+    if "error" in output:
+        return {"out_of_sample": None, "decay": None, "error": str(output["error"])[:1000]}
+    window = ctx.window
+    signals = [bool(s) for s in output["signals"]]
+    oos = subset(segment(bars, signals, window.cut, window.n, spec.costs)["metrics"])
+    return {
+        "out_of_sample": oos,
+        "decay": decay((trial.metrics or {}).get("sharpe"), oos.get("sharpe")),
+        # The strategy gave the same signals on the selection bars with the test window
+        # visible: it did not read ahead (false flags a look-ahead).
+        "causal": signals[: window.data_end] == trial.signals,
     }
 
 
@@ -670,10 +954,7 @@ def _evaluate_best(ctx: Context, best: Trial | None, spec, bars, hooks: Hooks) -
     """Run the best configuration once on the full history; report the test window."""
     if best is None:
         return None
-    window = ctx.window
-    output = hooks.run_batch([(strategy_data(bars, spec.dataset.params.window), best.params)])[0]
-    if "stopped" in output:
-        hooks.stop(output["stopped"])
+    [output] = _full_history(spec, bars, [best.params], hooks)
     view = {
         "number": best.number,
         "params": best.params,
@@ -683,15 +964,98 @@ def _evaluate_best(ctx: Context, best: Trial | None, spec, bars, hooks: Hooks) -
         "out_of_sample": None,
         "decay": None,
     }
-    if "error" in output:
-        return {**view, "error": str(output["error"])[:1000]}
-    signals = [bool(s) for s in output["signals"]]
-    oos = subset(segment(bars, signals, window.cut, window.n, spec.costs)["metrics"])
+    tested = _tested(ctx, best, output, spec, bars)
+    if "error" in tested:
+        return {**view, "error": tested["error"]}
+    return {**view, **tested}
+
+
+def _evaluate_front(ctx: Context, spec, bars, hooks: Hooks, sharpes, total: int) -> dict:
+    """The Pareto front, each trial run once on the full history (labs M14).
+
+    At most FRONT_TESTED trials are tested, the best by the first objective first. Every
+    front trial is shown its test-window result, so choosing among them by it would be
+    selection on the test window: the front is chosen on validation values alone."""
+    members = ctx.front()
+    ranked = sorted(members, key=lambda t: ctx.rank(t.value, t.number))[:FRONT_TESTED]
+    outputs = dict(
+        zip(
+            [t.number for t in ranked],
+            _full_history(spec, bars, [t.params for t in ranked], hooks),
+        )
+    )
+    views = []
+    for trial in members:
+        view = {
+            "number": trial.number,
+            "params": trial.params,
+            "params_sha256": spaces.params_sha256(trial.params),
+            "values": trial.values,
+            "selection": trial.metrics,
+            "out_of_sample": None,
+            "decay": None,
+            "causal": None,
+            "deflated_sharpe": _deflated(trial, sharpes, total),
+        }
+        if trial.number in outputs:
+            view.update(_tested(ctx, trial, outputs[trial.number], spec, bars))
+        views.append(view)
+    return {"size": len(members), "evaluated": len(ranked), "members": views}
+
+
+# ---------------------------------------------------------------- diagnostics
+
+
+def _counted(ctx: Context) -> tuple[dict, list]:
+    """The distinct configurations that count as trials (complete or failed), the earliest
+    trial of each, and the per-period Sharpe ratios of the complete ones."""
+    counted: dict[str, Trial] = {}
+    for trial in sorted(ctx.trials, key=lambda t: t.number):
+        if trial.status in COUNTED:
+            counted.setdefault(spaces.params_sha256(trial.params), trial)
+    sharpes = [
+        per_period_sharpe(t.returns)
+        for t in counted.values()
+        if t.status == "complete" and t.returns is not None
+    ]
+    return counted, sharpes
+
+
+def _deflated(trial: Trial, sharpes: list, total: int) -> dict:
+    if trial.returns is None:
+        return {"status": "skipped", "reason": "The trial's returns were not kept."}
+    return overfitting.deflated_sharpe(trial.returns, sharpes, total)
+
+
+def _diagnostics(ctx: Context, best: Trial | None, counted: dict, sharpes, prior: int) -> dict:
+    """Multiple-testing diagnostics over the study's own trials, on the selection window.
+
+    - The deflated Sharpe ratio (Bailey and López de Prado 2014) of the best trial, with
+      N the distinct configurations that completed or failed plus the strategy's earlier
+      trials frozen with the run, and the spread of Sharpe ratios from the complete ones.
+    - The probability of backtest overfitting by CSCV (Bailey et al. 2017) over the
+      complete configurations' daily returns.
+    Pruned and cancelled trials do not count: the search never saw their full result."""
+    total = prior + len(counted)
+    complete = [t for t in counted.values() if t.status == "complete"]
+    if ctx.multi:
+        deflated = {
+            "status": "skipped",
+            "reason": "A multi-objective study has no single best trial; each Pareto-front "
+            "trial carries its own deflated Sharpe ratio.",
+        }
+    elif best is None:
+        deflated = {"status": "skipped", "reason": "The study has no best trial."}
+    else:
+        deflated = _deflated(best, sharpes, total)
+    if any(t.returns is None for t in complete):
+        pbo = {"status": "skipped", "reason": "The trials' returns were not kept."}
+    elif not complete:
+        pbo = {"status": "skipped", "reason": "No trial completed."}
+    else:
+        pbo = overfitting.probability_of_overfitting(np.column_stack([t.returns for t in complete]))
     return {
-        **view,
-        "out_of_sample": oos,
-        "decay": decay((best.metrics or {}).get("sharpe"), oos.get("sharpe")),
-        # The strategy gave the same signals on the selection bars with the test window
-        # visible: it did not read ahead (false flags a look-ahead).
-        "causal": signals[: window.data_end] == best.signals,
+        "trials": {"study": len(counted), "prior": prior, "total": total},
+        "deflated_sharpe": deflated,
+        "pbo": pbo,
     }

@@ -10,6 +10,14 @@ fenced like every worker write: only while this attempt still holds the job.
 
 Guests run short studies only (labs M13): fewer trials and a shorter wall-time budget
 than `StudySpec` allows an account (`limits`, docs/LABS_OPERATIONS.md).
+
+Recovery (labs M14). A trial is written `running` when it starts and rewritten when it
+ends. An attempt whose job was re-queued (its worker died, or shut down and released
+it) does not start again: it reads what earlier attempts stored and hands it to the
+study as a `Resume`. Complete, failed and pruned trials are replayed, never run again;
+`running` and `cancelled` ones were interrupted and run again. The provenance block
+records what the attempt recovered; the results do not, so a resumed study has the same
+`result_sha256` as an uninterrupted one.
 """
 
 from __future__ import annotations
@@ -48,7 +56,14 @@ TRIAL_FIELDS = (
     "wall_seconds",
     "cpu_seconds",
     "sandbox_cpu_seconds",
+    "objective_values",
+    "signals",
+    "history",
 )
+# Stored trials a resumed study replays; the others (running, cancelled) were interrupted.
+REPLAYED = ("complete", "failed", "pruned")
+# Run states in which a `running` trial is really running.
+LIVE = ("queued", "running")
 
 
 # An account gets StudySpec's own bounds; a guest gets these.
@@ -121,35 +136,86 @@ def start(
 # ---------------------------------------------------------------- the worker
 
 
+def row_dict(row: ResearchTrial) -> dict:
+    """A stored trial as the study replays it."""
+    return {**{key: getattr(row, key) for key in TRIAL_FIELDS}, "attempt": row.attempt}
+
+
+def resumable(rows) -> tuple[dict[int, dict], dict[int, int]]:
+    """Split an earlier attempt's rows: those to replay, by number, and the interrupted
+    ones, by number, with the attempt they were interrupted in."""
+    restored, interrupted = {}, {}
+    for row in rows:
+        if row.status in REPLAYED:
+            restored[row.number] = row_dict(row)
+        else:
+            interrupted[row.number] = row.attempt
+    return restored, interrupted
+
+
 class _Trials:
     """Writes a study's trials, fenced by the job this attempt holds."""
 
     def __init__(self, run_id: str, experiment_id: str, owner: str, held: jobs.Claim | None):
         self.run_id, self.experiment_id, self.owner, self.held = run_id, experiment_id, owner, held
+        self.attempt = held.attempts if held is not None else 1
 
     def _owned(self, db: Session) -> None:
         if self.held is not None and jobs.owned(db, self.held) is None:
             raise job_control.Stopped("lost")
 
-    def clear(self) -> None:
-        """A retried attempt starts the study again: drop what an earlier one recorded."""
+    def _rows(self):
+        return select(ResearchTrial).where(ResearchTrial.run_id == self.run_id)
+
+    def load(self) -> tuple[studies.Resume, bool, int]:
+        """What earlier attempts stored, whether there was anything, and the strategy's
+        earlier trial count frozen with the run."""
         with Session(engine) as db:
             self._owned(db)
-            db.exec(sql_delete(ResearchTrial).where(ResearchTrial.run_id == self.run_id))
+            run = db.get(ResearchRun, self.run_id)
+            prior = (run.spec or {}).get("prior_trials", 0) if run is not None else 0
+            rows = db.exec(self._rows().order_by(ResearchTrial.number)).all()
+            restored, interrupted = resumable(rows)
+        return studies.Resume(trials=restored, interrupted=interrupted), bool(rows), prior
+
+    def _write(self, db: Session, row: dict) -> None:
+        fields = {key: row[key] for key in TRIAL_FIELDS}
+        existing = db.exec(self._rows().where(ResearchTrial.number == row["number"])).first()
+        if existing is None:
+            existing = ResearchTrial(
+                id=str(uuid.uuid4()),
+                run_id=self.run_id,
+                experiment_id=self.experiment_id,
+                owner=self.owner,
+                **fields,
+            )
+        else:
+            for key, value in fields.items():
+                setattr(existing, key, value)
+        existing.attempt, existing.created_at = self.attempt, _now()
+        db.add(existing)
+
+    def begin(self, rows: list[dict]) -> None:
+        """Trials about to run, written `running` so a dead worker leaves a trace."""
+        with Session(engine) as db:
+            self._owned(db)
+            for row in rows:
+                self._write(db, row)
             db.commit()
 
     def record(self, row: dict) -> None:
         with Session(engine) as db:
             self._owned(db)
-            db.add(
-                ResearchTrial(
-                    id=str(uuid.uuid4()),
-                    run_id=self.run_id,
-                    experiment_id=self.experiment_id,
-                    owner=self.owner,
-                    attempt=self.held.attempts if self.held is not None else 1,
-                    created_at=_now(),
-                    **{key: row[key] for key in TRIAL_FIELDS},
+            self._write(db, row)
+            db.commit()
+
+    def discard(self, number: int) -> None:
+        """Drop the stored trials from `number` on: the resumed search diverged there."""
+        with Session(engine) as db:
+            self._owned(db)
+            db.exec(
+                sql_delete(ResearchTrial).where(
+                    ResearchTrial.run_id == self.run_id, ResearchTrial.number >= number
                 )
             )
             db.commit()
@@ -198,7 +264,7 @@ def execute(
     """Run a study in the worker. Returns its results and its provenance block."""
     settings = studies.StudySpec.model_validate(frozen)
     sink = _Trials(run_id, experiment_id, owner, held)
-    sink.clear()
+    resume, resumed, prior = sink.load()
 
     def stop(reason: str):
         raise job_control.Stopped(reason)
@@ -212,18 +278,30 @@ def execute(
             record=sink.record,
             progress=progress,
             stop=stop,
+            begin=sink.begin,
+            discard=sink.discard,
+            attempt=sink.attempt,
         ),
+        resume=resume,
+        prior_trials=prior,
     )
-    return results, {
+    # An earlier attempt may have started trials this one never reached (a wall-time
+    # stop that came sooner): they are not part of the study.
+    sink.discard(results["trials"]["total"])
+    block = {
         "study_sha256": provenance.digest(frozen),
         "engine_sha256": studies.ENGINE_SHA256,
         "optimizer": results["optimizer"],
     }
+    if resumed or sink.attempt > 1:
+        block["recovery"] = {"attempt": sink.attempt, **resume.view()}
+    return results, block
 
 
 def summary(results: dict) -> dict:
     best = results.get("best") or {}
     selection = best.get("selection") or {}
+    several = "objectives" in results
     return {
         "risk": None,
         "valid": None,
@@ -239,6 +317,14 @@ def summary(results: dict) -> dict:
             "best_value": best.get("value"),
             "best_params": best.get("params"),
             "trials": results["trials"],
+            **(
+                {
+                    "objectives": [o["metric"] for o in results["objectives"]],
+                    "pareto_size": results["pareto_front"]["size"],
+                }
+                if several
+                else {}
+            ),
         },
     }
 
@@ -246,14 +332,21 @@ def summary(results: dict) -> dict:
 # ---------------------------------------------------------------- reading
 
 
-def trial_view(row: ResearchTrial) -> dict:
+def trial_view(row: ResearchTrial, live: bool = True) -> dict:
+    """A trial as the API shows it. Its packed signals stay internal. A trial still
+    `running` in a study that is no longer live was interrupted, and nothing resumed it."""
+    status = row.status
+    if status == "running" and not live:
+        status = "interrupted"
     return {
         "number": row.number,
         "attempt": row.attempt,
         "params": row.params,
         "params_sha256": row.params_sha256,
-        "status": row.status,
+        "status": status,
         "value": row.value,
+        "objective_values": row.objective_values,
+        "history": row.history or [],
         "intermediate": row.intermediate,
         "metrics": row.metrics,
         "feasible": row.feasible,
@@ -279,7 +372,12 @@ def trials(db: Session, owner: str, run_id: str) -> dict:
         select(ResearchTrial).where(ResearchTrial.run_id == run.id).order_by(ResearchTrial.number)
     ).all()
     view = experiments._run_view(run, full=True, job=jobs.for_runs(db, [run.id]).get(run.id))
-    return {"run": view, "study": run.spec.get("study"), "trials": [trial_view(r) for r in rows]}
+    live = run.status in LIVE
+    return {
+        "run": view,
+        "study": run.spec.get("study"),
+        "trials": [trial_view(r, live) for r in rows],
+    }
 
 
 def delete_for_runs(db: Session, run_ids: list[str]) -> None:

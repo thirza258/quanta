@@ -22,14 +22,20 @@ export function RegisterModel({
   bestTrial,
   configurations = false,
   defaultName,
+  hint,
 }: {
   runId: string;
-  /** A study's complete trials; the best is preselected. */
+  /**
+   * A study's complete trials; the best is preselected. Without a best (a
+   * multi-objective study's front), the user must choose one.
+   */
   trials?: { number: number; label: string }[];
   bestTrial?: number | null;
   /** Offer the train/test selection or the base configuration of a run. */
   configurations?: boolean;
   defaultName: string;
+  /** A note shown under the fields. */
+  hint?: string;
 }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -154,8 +160,14 @@ export function RegisterModel({
             Trial
             <select
               value={trial ?? ""}
+              required
               onChange={(event) => setTrial(Number(event.target.value))}
             >
+              {trial == null ? (
+                <option value="" disabled>
+                  Choose a trial
+                </option>
+              ) : null}
               {trials.map((t) => (
                 <option key={t.number} value={t.number}>
                   {t.label}
@@ -173,6 +185,7 @@ export function RegisterModel({
           />
         </label>
       </div>
+      {hint ? <p className="xd-hint">{hint}</p> : null}
       {trials && trial != null && bestTrial != null && trial !== bestTrial ? (
         <p className="xd-hint">
           Only the best trial was run on the test window. Another trial has no
@@ -188,7 +201,11 @@ export function RegisterModel({
         <button
           type="submit"
           className="button primary small"
-          disabled={busy || (target === NEW && !name.trim())}
+          disabled={
+            busy ||
+            (target === NEW && !name.trim()) ||
+            (trials != null && trial == null)
+          }
         >
           {busy ? (
             <LoaderCircle size={14} className="spin" aria-hidden="true" />
