@@ -2,11 +2,13 @@
 
 The trading simulator's computation, in C++17: the generated market and the original six-path generator, the execution engine with its exact decimal ledger, and the per-bar desk analytics. The API loads it in-process as a shared library through `backend/quanta/engine` (ctypes, so no Python build dependency). It replaced Python and numpy implementations, and it reproduces them to the cent and the character: runs stored before the port replay against the same bars and settle to the same balances, reasons and identifiers.
 
+It also holds a limit order book and matching engine (`src/orderbook.cpp`, the `qs_book_*` functions), separate from the paper-trading engine and specified in [docs/ORDER_BOOK.md](../../docs/ORDER_BOOK.md).
+
 ## Build and test
 
 ```sh
 make            # build/libquanta_sim.dylib (macOS) or build/libquanta_sim.so (Linux)
-make test       # golden fixtures, refusals, serial/parallel equality
+make test       # golden fixtures, refusals, serial/parallel equality; then the order book's tests
 make sanitize   # the same tests under AddressSanitizer + UndefinedBehaviorSanitizer
 make bench      # five paired serial/parallel timings; refuses to report if outputs differ
 ```
@@ -35,11 +37,13 @@ make replay CORPUS=/tmp/engine.corpus   # byte-identical responses, under ASan +
 | `src/analytics.cpp` | SMA, EMA, Wilder RSI and MACD series; the account and the equal-weighted index marked on every bar. |
 | `src/numeric.cpp`, `libm.cpp` | numpy's summation orders, CPython's `round(x, 2)`, and run-time C library calls. |
 | `src/parallel.hpp` | Deterministic `parallel_for` over independent tasks. |
+| `src/orderbook.cpp` | The limit order book: price-time or pro-rata matching, market, limit, IOC, FOK, post-only, stop, stop-limit, iceberg and hidden orders, per-participant cash and inventory, and a replayable binary event log. A book is a handle its caller owns; one handle must not be used on two threads at once. |
 | `tests/test_main.cpp` | Hand-calculated fixtures, invalid-input refusals, serial/parallel equality for 1-32 workers. |
+| `tests/test_orderbook.cpp` | The order book: every order type and lifecycle path, each rejection reason, the L1/L2/L3 views, hand-worked pro-rata allocations, the event log and the C interface's buffer rules. |
 | `tests/replay.cpp` | Replays a recorded corpus of engine calls. |
 | `bench/bench.cpp` | Paired benchmark. |
 
-On the Python side, `quanta/engine` owns the library handle and the conversion of run state into arrays and JSON; `quanta/domain/simulator.py` keeps the functions the services always called (`validate_order`, `advance_state`, `reservations`, ...) and writes the engine's changes back into the stored run. HTTP routes, persistence, idempotency, the newsroom's headline text and schedule, generated statements, missions, and the monitor tools (tape, book, heat map, participants) remain Python, as do the vectorized numpy statistics of the screener and the shared `summarize()` the research courses also use.
+On the Python side, `quanta/engine` owns the library handle and the conversion of run state into arrays and JSON, and `quanta/engine/orderbook.py` wraps the order book; `quanta/domain/simulator.py` keeps the functions the services always called (`validate_order`, `advance_state`, `reservations`, ...) and writes the engine's changes back into the stored run. HTTP routes, persistence, idempotency, the newsroom's headline text and schedule, generated statements, missions, and the monitor tools (tape, book, heat map, participants) remain Python, as do the vectorized numpy statistics of the screener and the shared `summarize()` the research courses also use.
 
 ## The contract: identical results
 
@@ -70,7 +74,8 @@ A failure there means the image's numpy and glibc disagree in the last place, an
 
 ## Verification
 
-- `make test`: 170 checks: PRD SIM-AC-03 (buy 10 at $100, sell at $110, $1 fees: $98,999 then $100,098, $98 realized), short round trips, a sale crossing zero, one session's borrow fee ($9.92 on 1,000 shares at $50), a trailing stop ratcheting to $104.50, FIFO volume sharing with one commission, decimal rounding and signed zeros, numpy/CPython stream values, the DST transitions of the session clock, malformed and out-of-range input.
+- `make test`: 170 engine checks, then 358 order-book checks. The engine checks cover PRD SIM-AC-03 (buy 10 at $100, sell at $110, $1 fees: $98,999 then $100,098, $98 realized), short round trips, a sale crossing zero, one session's borrow fee ($9.92 on 1,000 shares at $50), a trailing stop ratcheting to $104.50, FIFO volume sharing with one commission, decimal rounding and signed zeros, numpy/CPython stream values, the DST transitions of the session clock, malformed and out-of-range input.
+- `backend/tests/test_orderbook.py`: the order book against an independent Python implementation (`backend/tests/reference/orderbook.py`) on seeded streams of 2,500 events, comparing every report and view after every event; the PRD §14 invariants on the engine's own reports; and replay from the saved log.
 - `backend/tests/test_engine_parity.py`: generated blocks, the session clock, the six paths, bucketing, indicator series and the mark-to-market equal the original implementations kept in `backend/tests/reference/`; 40,000 random decimal operations equal Python's; 28 randomized trading scenarios (generated and hand-built markets, cash and margin, every order type, brackets, amendments, cancellations, DAY expiry, gaps, borrow, buy-ins, event stops) produce byte-identical run state after every action through both engines, plus each rejection branch. Breaking one rounding rule in the engine fails 26 of these tests.
 - The library and tests build warning-free with `-Wall -Wextra -Werror -pedantic` under Apple Clang 21 and GCC 16; the parity suite passes against both builds.
 - Sanitizers: `make sanitize` passes, and a corpus of 6,980 engine calls recorded from the parity, simulator and mission tests replays under ASan and UBSan with identical responses.

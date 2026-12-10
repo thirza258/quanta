@@ -5,7 +5,9 @@
  * qs_last_error() describes the problem on the calling thread; output buffers
  * are then unspecified and must be discarded. No function keeps a pointer it
  * was given after it returns, and none holds global mutable state, so calls on
- * different threads are independent.
+ * different threads are independent. The one exception to "no state" is the
+ * order book (qs_book_*): a book is state its caller owns through a handle, and
+ * one handle must not be used on two threads at once.
  */
 #ifndef QUANTA_SIM_H
 #define QUANTA_SIM_H
@@ -17,7 +19,7 @@
 extern "C" {
 #endif
 
-#define QS_ABI_VERSION 1
+#define QS_ABI_VERSION 2
 
 int qs_abi_version(void);
 const char* qs_last_error(void);
@@ -100,6 +102,188 @@ int qs_decimal(const char* op, const char* a, const char* b, char* out, size_t c
 int qs_round_hundredths(double value, int64_t* out);
 int qs_standard_normals(const uint64_t* entropy, int32_t words, int64_t n, double* out);
 int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, int64_t* integers);
+
+/* ------------------------------------------------------------------------
+ * Limit order book and matching engine (docs/ORDER_BOOK.md). Every field is
+ * int64 so the layouts match on every platform without padding rules.
+ *
+ * An order-level refusal is not an error: qs_book_apply returns 0 and the
+ * event's reports hold a REJECTED report with a reason code. A nonzero return
+ * means misuse (a null handle, a short buffer) or a failed book.
+ *
+ * Sized getters write `*count` (or `*length`) always. Pass a null buffer with
+ * capacity 0 to learn the size; a nonzero capacity smaller than the size is an
+ * error. */
+
+/* Bumped whenever a rule change would make an existing log produce different
+ * reports; a log is only replayed under the rules version it was written with. */
+#define QS_BOOK_RULES_VERSION 1
+#define QS_BOOK_LOG_FORMAT 1
+
+#define QS_BOOK_MAX_PRICE 1000000000
+#define QS_BOOK_MAX_QUANTITY 1000000000
+
+#define QS_MATCH_PRICE_TIME 0
+#define QS_MATCH_PRO_RATA 1
+
+#define QS_SIDE_BUY 1
+#define QS_SIDE_SELL 2
+
+#define QS_ORDER_MARKET 1
+#define QS_ORDER_LIMIT 2
+#define QS_ORDER_IOC 3
+#define QS_ORDER_FOK 4
+#define QS_ORDER_POST_ONLY 5
+#define QS_ORDER_STOP 6
+#define QS_ORDER_STOP_LIMIT 7
+#define QS_ORDER_ICEBERG 8
+#define QS_ORDER_HIDDEN 9
+
+#define QS_EVENT_SUBMIT 1
+#define QS_EVENT_AMEND 2
+#define QS_EVENT_CANCEL 3
+
+#define QS_REPORT_ACCEPTED 1
+#define QS_REPORT_REJECTED 2
+#define QS_REPORT_FILL 3
+#define QS_REPORT_CANCELLED 4
+#define QS_REPORT_AMENDED 5
+#define QS_REPORT_TRIGGERED 6
+#define QS_REPORT_REPLENISHED 7
+
+#define QS_FLAG_PRIORITY_LOST 1
+
+/* Rejections (1-15) and cancellations (32-35). */
+#define QS_REASON_NONE 0
+#define QS_REASON_INVALID_EVENT 1
+#define QS_REASON_INVALID_SIDE 2
+#define QS_REASON_INVALID_TYPE 3
+#define QS_REASON_INVALID_PARTICIPANT 4
+#define QS_REASON_INVALID_QUANTITY 5
+#define QS_REASON_LOT_SIZE 6
+#define QS_REASON_INVALID_PRICE 7
+#define QS_REASON_TICK_SIZE 8
+#define QS_REASON_INVALID_STOP_PRICE 9
+#define QS_REASON_STOP_TICK_SIZE 10
+#define QS_REASON_INVALID_DISPLAY 11
+#define QS_REASON_POST_ONLY_WOULD_CROSS 12
+#define QS_REASON_UNKNOWN_ORDER 13
+#define QS_REASON_ORDER_CLOSED 14
+#define QS_REASON_NOT_AMENDABLE 15
+#define QS_REASON_CANCEL_REQUESTED 32
+#define QS_REASON_UNFILLED_IOC 33
+#define QS_REASON_UNFILLED_MARKET 34
+#define QS_REASON_FOK_UNFILLABLE 35
+
+typedef struct qs_book qs_book;
+
+typedef struct {
+  int64_t tick_size;
+  int64_t lot_size;
+  int64_t matching;
+} qs_book_config;
+
+/* Submit reads side..display; amend reads order_id, price, quantity (the new
+ * open quantity); cancel reads order_id. A submit's order id is assigned. */
+typedef struct {
+  int64_t kind;
+  int64_t side;
+  int64_t type;
+  int64_t order_id;
+  int64_t participant;
+  int64_t price;
+  int64_t stop_price;
+  int64_t quantity;
+  int64_t display;
+} qs_book_event;
+
+typedef struct {
+  int64_t sequence;
+  int64_t event;
+  int64_t kind;
+  int64_t reason;
+  int64_t side;
+  int64_t flags;
+  int64_t order_id;
+  int64_t participant;
+  int64_t price;
+  int64_t quantity;
+  int64_t remaining;
+  int64_t resting_order;
+  int64_t resting_participant;
+  int64_t resting_remaining;
+} qs_book_report;
+
+/* L1. 0 means none: prices are always at least 1. */
+typedef struct {
+  int64_t bid;
+  int64_t bid_quantity;
+  int64_t ask;
+  int64_t ask_quantity;
+  int64_t spread;
+  int64_t last_price;
+  int64_t last_quantity;
+} qs_book_top;
+
+/* L2: visible is displayed quantity, total adds iceberg reserves and hidden orders. */
+typedef struct {
+  int64_t side;
+  int64_t price;
+  int64_t visible;
+  int64_t total;
+  int64_t orders;
+} qs_book_level;
+
+/* L3, and waiting stops (position -1, priority 0). quantity is the open quantity. */
+typedef struct {
+  int64_t order_id;
+  int64_t participant;
+  int64_t side;
+  int64_t type;
+  int64_t price;
+  int64_t stop_price;
+  int64_t quantity;
+  int64_t visible;
+  int64_t display;
+  int64_t filled;
+  int64_t priority;
+  int64_t position;
+} qs_book_order;
+
+typedef struct {
+  int64_t participant;
+  int64_t position;
+  int64_t cash;
+  int64_t bought;
+  int64_t sold;
+} qs_book_account;
+
+typedef struct {
+  int64_t events;
+  int64_t reports;
+  int64_t last_reports;
+  int64_t bid_levels;
+  int64_t ask_levels;
+  int64_t orders;
+  int64_t stops;
+  int64_t accounts;
+} qs_book_stats;
+
+int qs_book_create(const qs_book_config* config, qs_book** book);
+void qs_book_destroy(qs_book* book);
+/* Applies one event; *sequence is its event number, *reports how many reports it made. */
+int qs_book_apply(qs_book* book, const qs_book_event* event, int64_t* sequence, int64_t* reports);
+/* The reports of the most recent qs_book_apply. */
+int qs_book_reports(const qs_book* book, qs_book_report* out, int64_t capacity, int64_t* count);
+int qs_book_summary(const qs_book* book, qs_book_stats* out);
+int qs_book_l1(const qs_book* book, qs_book_top* out);
+int qs_book_l2(const qs_book* book, qs_book_level* out, int64_t capacity, int64_t* count);
+int qs_book_l3(const qs_book* book, qs_book_order* out, int64_t capacity, int64_t* count);
+int qs_book_stops(const qs_book* book, qs_book_order* out, int64_t capacity, int64_t* count);
+int qs_book_accounts(const qs_book* book, qs_book_account* out, int64_t capacity, int64_t* count);
+/* The event log in the documented binary format; qs_book_load replays one. */
+int qs_book_save(const qs_book* book, uint8_t* out, size_t capacity, size_t* length);
+int qs_book_load(const uint8_t* log, size_t length, qs_book** book);
 
 #ifdef __cplusplus
 }

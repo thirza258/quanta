@@ -25,7 +25,7 @@ import numpy as np
 
 from quanta.domain.errors import DomainError
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 _NAME = "libquanta_sim.dylib" if sys.platform == "darwin" else "libquanta_sim.so"
 LIBRARY = Path(__file__).resolve().parents[2] / "engine" / "build" / _NAME
 EASTERN = ZoneInfo("America/New_York")
@@ -104,6 +104,19 @@ _SIGNATURES = {
     "qs_round_hundredths": ([ctypes.c_double, ctypes.POINTER(_I64)], ctypes.c_int),
     "qs_standard_normals": ([_P, _I32, _I64, _P], ctypes.c_int),
     "qs_python_random": ([ctypes.c_uint64, _I64, _P, _P, _P], ctypes.c_int),
+    # The limit order book (docs/ORDER_BOOK.md); quanta.engine.orderbook wraps it.
+    "qs_book_create": ([_P, _P], ctypes.c_int),
+    "qs_book_destroy": ([_P], None),
+    "qs_book_apply": ([_P, _P, _P, _P], ctypes.c_int),
+    "qs_book_reports": ([_P, _P, _I64, _P], ctypes.c_int),
+    "qs_book_summary": ([_P, _P], ctypes.c_int),
+    "qs_book_l1": ([_P, _P], ctypes.c_int),
+    "qs_book_l2": ([_P, _P, _I64, _P], ctypes.c_int),
+    "qs_book_l3": ([_P, _P, _I64, _P], ctypes.c_int),
+    "qs_book_stops": ([_P, _P, _I64, _P], ctypes.c_int),
+    "qs_book_accounts": ([_P, _P, _I64, _P], ctypes.c_int),
+    "qs_book_save": ([_P, _P, ctypes.c_size_t, _P], ctypes.c_int),
+    "qs_book_load": ([_P, ctypes.c_size_t, _P], ctypes.c_int),
 }
 
 
@@ -115,15 +128,19 @@ def _load():
             "Run `make -C backend/engine` (or `npm run setup`)."
         )
     lib = ctypes.CDLL(str(path))
-    for name, (arguments, result) in _SIGNATURES.items():
-        function = getattr(lib, name)
-        function.argtypes = arguments
-        function.restype = result
+    # The version first: a stale library lacks newer functions, and the message
+    # should say to rebuild it rather than name a missing symbol.
+    lib.qs_abi_version.argtypes = []
+    lib.qs_abi_version.restype = ctypes.c_int
     if lib.qs_abi_version() != ABI_VERSION:
         raise RuntimeError(
             f"{path} implements engine ABI {lib.qs_abi_version()}, but this API expects "
             f"{ABI_VERSION}. Rebuild it with `make -C backend/engine`."
         )
+    for name, (arguments, result) in _SIGNATURES.items():
+        function = getattr(lib, name)
+        function.argtypes = arguments
+        function.restype = result
     return lib
 
 

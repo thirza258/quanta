@@ -19,9 +19,10 @@ else
 endif
 
 SOURCES = src/analytics.cpp src/calendar.cpp src/capi.cpp src/decimal.cpp src/engine.cpp \
-          src/json.cpp src/libm.cpp src/market.cpp src/numeric.cpp src/rng.cpp
+          src/json.cpp src/libm.cpp src/market.cpp src/numeric.cpp src/orderbook.cpp src/rng.cpp
 HEADERS = $(wildcard src/*.hpp) include/quanta_sim.h
 TESTS = tests/test_main.cpp
+BOOK_TESTS = tests/test_orderbook.cpp
 
 .PHONY: all test sanitize replay bench clean
 
@@ -33,15 +34,22 @@ $(LIBRARY): $(SOURCES) $(HEADERS) | $(BUILD)
 $(BUILD)/quanta-sim-test: $(TESTS) $(SOURCES) $(HEADERS) | $(BUILD)
 	$(CXX) $(BASE) $(CXXFLAGS) $(TESTS) $(SOURCES) -o $@
 
-test: $(BUILD)/quanta-sim-test
+$(BUILD)/quanta-book-test: $(BOOK_TESTS) $(SOURCES) $(HEADERS) | $(BUILD)
+	$(CXX) $(BASE) $(CXXFLAGS) $(BOOK_TESTS) $(SOURCES) -o $@
+
+test: $(BUILD)/quanta-sim-test $(BUILD)/quanta-book-test
 	./$(BUILD)/quanta-sim-test
+	./$(BUILD)/quanta-book-test
 
 # AddressSanitizer and UndefinedBehaviorSanitizer over the same tests. Needs a
 # compiler that ships both runtimes; the ordinary build does not.
-sanitize: $(TESTS) $(SOURCES) $(HEADERS) | $(BUILD)
+sanitize: $(TESTS) $(BOOK_TESTS) $(SOURCES) $(HEADERS) | $(BUILD)
 	$(CXX) $(BASE) -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined \
 	  -fno-sanitize-recover=all $(TESTS) $(SOURCES) -o $(BUILD)/quanta-sim-sanitize
 	./$(BUILD)/quanta-sim-sanitize
+	$(CXX) $(BASE) -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined \
+	  -fno-sanitize-recover=all $(BOOK_TESTS) $(SOURCES) -o $(BUILD)/quanta-book-sanitize
+	./$(BUILD)/quanta-book-sanitize
 
 # Replays every engine call a Python test run recorded (QUANTA_ENGINE_CORPUS)
 # through the sanitizer build, requiring byte-identical responses.

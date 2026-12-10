@@ -1,4 +1,5 @@
 // The C boundary: argument checks, exception capture and buffer handover.
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -12,6 +13,7 @@
 #include "engine.hpp"
 #include "market.hpp"
 #include "numeric.hpp"
+#include "orderbook.hpp"
 #include "parallel.hpp"
 #include "rng.hpp"
 
@@ -42,6 +44,39 @@ int guarded(Body&& body) {
     return 1;
   }
 }
+
+// A sized copy out: the size is always reported; a null buffer with capacity 0
+// asks for the size only, and any other buffer must hold everything.
+template <class T>
+void copy_out(const std::vector<T>& items, T* out, int64_t capacity, int64_t* count) {
+  quanta::require(count != nullptr, "count is missing");
+  const auto size = static_cast<int64_t>(items.size());
+  *count = size;
+  if (out == nullptr && capacity == 0) return;
+  quanta::require(out != nullptr && capacity >= size, "the buffer is too small");
+  std::copy(items.begin(), items.end(), out);
+}
+
+const quanta::orderbook::Book& checked(const qs_book* book);
+
+}  // namespace
+
+struct qs_book {
+  quanta::orderbook::Book book;
+};
+
+namespace {
+
+const quanta::orderbook::Book& checked(const qs_book* book) {
+  quanta::require(book != nullptr, "the order book handle is missing");
+  return book->book;
+}
+
+static_assert(sizeof(qs_book_config) == 24 && sizeof(qs_book_event) == 72 &&
+                  sizeof(qs_book_report) == 112 && sizeof(qs_book_top) == 56 &&
+                  sizeof(qs_book_level) == 40 && sizeof(qs_book_order) == 96 &&
+                  sizeof(qs_book_account) == 40 && sizeof(qs_book_stats) == 64,
+              "order-book structs must have their documented layouts");
 
 }  // namespace
 
@@ -213,6 +248,81 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
       gauss[i] = rng.gauss(0.0, 1.0);
       integers[i] = rng.randint(2000, 30000);
     }
+  });
+}
+
+int qs_book_create(const qs_book_config* config, qs_book** book) {
+  return guarded([&] {
+    quanta::require(config != nullptr && book != nullptr, "order book arguments are missing");
+    *book = nullptr;
+    *book = new qs_book{quanta::orderbook::Book(*config)};
+  });
+}
+
+void qs_book_destroy(qs_book* book) { delete book; }
+
+int qs_book_apply(qs_book* book, const qs_book_event* event, int64_t* sequence, int64_t* reports) {
+  return guarded([&] {
+    quanta::require(book != nullptr, "the order book handle is missing");
+    quanta::require(event != nullptr && sequence != nullptr && reports != nullptr,
+                    "order book arguments are missing");
+    const auto& produced = book->book.apply(*event);
+    *sequence = book->book.events();
+    *reports = static_cast<int64_t>(produced.size());
+  });
+}
+
+int qs_book_reports(const qs_book* book, qs_book_report* out, int64_t capacity, int64_t* count) {
+  return guarded([&] { copy_out(checked(book).reports(), out, capacity, count); });
+}
+
+int qs_book_summary(const qs_book* book, qs_book_stats* out) {
+  return guarded([&] {
+    quanta::require(out != nullptr, "stats buffer is missing");
+    *out = checked(book).stats();
+  });
+}
+
+int qs_book_l1(const qs_book* book, qs_book_top* out) {
+  return guarded([&] {
+    quanta::require(out != nullptr, "top buffer is missing");
+    *out = checked(book).top();
+  });
+}
+
+int qs_book_l2(const qs_book* book, qs_book_level* out, int64_t capacity, int64_t* count) {
+  return guarded([&] { copy_out(checked(book).depth(), out, capacity, count); });
+}
+
+int qs_book_l3(const qs_book* book, qs_book_order* out, int64_t capacity, int64_t* count) {
+  return guarded([&] { copy_out(checked(book).orders(), out, capacity, count); });
+}
+
+int qs_book_stops(const qs_book* book, qs_book_order* out, int64_t capacity, int64_t* count) {
+  return guarded([&] { copy_out(checked(book).stops(), out, capacity, count); });
+}
+
+int qs_book_accounts(const qs_book* book, qs_book_account* out, int64_t capacity, int64_t* count) {
+  return guarded([&] { copy_out(checked(book).accounts(), out, capacity, count); });
+}
+
+int qs_book_save(const qs_book* book, uint8_t* out, size_t capacity, size_t* length) {
+  return guarded([&] {
+    quanta::require(length != nullptr, "length is missing");
+    const std::string log = checked(book).save();
+    *length = log.size();
+    if (out == nullptr && capacity == 0) return;
+    quanta::require(out != nullptr && capacity >= log.size(), "the buffer is too small");
+    std::memcpy(out, log.data(), log.size());
+  });
+}
+
+int qs_book_load(const uint8_t* log, size_t length, qs_book** book) {
+  return guarded([&] {
+    quanta::require(log != nullptr && book != nullptr, "order book arguments are missing");
+    *book = nullptr;
+    const std::string_view bytes(reinterpret_cast<const char*>(log), length);
+    *book = new qs_book{quanta::orderbook::Book::load(bytes)};
   });
 }
 

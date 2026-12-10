@@ -73,6 +73,7 @@ if(NOT MSVC)
         "${ENGINE_DIR}/src/libm.cpp"
         "${ENGINE_DIR}/src/market.cpp"
         "${ENGINE_DIR}/src/numeric.cpp"
+        "${ENGINE_DIR}/src/orderbook.cpp"
         "${ENGINE_DIR}/src/rng.cpp"
     )
     add_library(quanta_sim_engine STATIC ${ENGINE_SOURCES})
