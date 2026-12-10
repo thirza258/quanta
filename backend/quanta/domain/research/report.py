@@ -94,6 +94,16 @@ def _limitations(run) -> list[str]:
             "The data is a synthetic stochastic path; it shows how the rule behaves, not how it "
             "would have behaved in any real market."
         )
+    elif run["provenance"]["dataset"]["kind"] == "universe_snapshot":
+        notes.append(
+            "The data is one member of an as-of universe from the data lab"
+            + (
+                ", built from a labelled synthetic fixture: it is not historical and says "
+                "nothing about any real market."
+                if run["provenance"]["dataset"].get("synthetic")
+                else "."
+            )
+        )
     else:
         notes.append(
             "Imported history is one asset without a point-in-time universe, corporate-action "

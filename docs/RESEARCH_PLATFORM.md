@@ -6,6 +6,8 @@ Every backtest goes through the same long/cash engine the Strategy lab and the c
 
 The registry at `/research` is separate from **Saved experiments** at `/experiments`, which keeps Strategy lab snapshots in workspace state.
 
+The data lab ([DATA_LAB.md](DATA_LAB.md), milestone M4) adds a point-in-time security store with corporate actions, adjusted views, as-of universes and quality rules, on a labelled synthetic fixture. A run can read one member of an as-of universe from it ([M4 data lab](#m4-data-lab)).
+
 ## The research loop
 
 1. **Register.** Give a title and a hypothesis of 12 to 2,000 characters. The hypothesis is stamped with the time it was registered. It can be rewritten, and is re-stamped, until the first run completes; after that it is locked, so a claim cannot be refitted to its result. What was learned goes in the conclusion instead.
@@ -803,9 +805,17 @@ The worker verifies the bytes again when it runs, because they can change after 
 - **Temporary copy.** The worker writes the retained bytes to the system temporary directory (`TMPDIR`; a 64 MB tmpfs under Compose) while it reads them. A larger import needs a larger tmpfs.
 - **Frontend.** The registry UI shows a reproduction as a run and offers no reproduce or fork action yet. The run `kind` `reproduce` is new to its contract, which types it `run | rerun`.
 
+## M4 data lab
+
+Milestone M4 is documented in [DATA_LAB.md](DATA_LAB.md): the storage model and why it splits rows from Parquet, the timestamp semantics, the adjustment formulas, the quality rules, the API under `/api/v1/data` and the limits. Its tables come from revision `0004`; no existing table changes. For the registry, it changes three things:
+
+- **Run on the store.** `POST /experiments/{experiment_id}/runs` takes an optional body `{"store": {dataset_id, universe, as_of, view, security_id}}`. The request materializes the as-of universe snapshot (or reuses it) and pins it in `spec.dataset_version` with the member, as a reproduction pins its version. The specification is untouched, so `config_sha256` equals that of the same specification on any data. The pipeline sees the run as single-path: no alternative synthetic paths are generated from the unread dataset section, and the random-timing seed is therefore the store run's own ([DATA_LAB.md](DATA_LAB.md#research-runs-on-an-as-of-universe)). Without a body the request is unchanged.
+- **Provenance.** A store run's `provenance.dataset` has `kind: "universe_snapshot"`, the snapshot's key, version id and digest, a label that says it is synthetic, `synthetic: true`, and `store` (store dataset, universe, instant, view, security, snapshot dataset). `compare` does not read the new keys.
+- **Reruns, reproductions and trials.** A rerun repeats the store request and a reproduction reads the pinned snapshot's bytes; both report `identical` on an unchanged store. A store run's trial keys use the snapshot digest and the security instead of the specification's dataset, so a run on other data is a new trial. Every other run's keys are unchanged.
+
 ## Data model
 
-Seven SQLModel tables are created by the start-up migrations, alongside the existing tables. Timestamps are ISO-8601 UTC strings.
+Seven SQLModel tables are created by the start-up migrations, alongside the existing tables. The data lab adds eight more, described in [DATA_LAB.md](DATA_LAB.md#tables). Timestamps are ISO-8601 UTC strings.
 
 | Table | Fields | Notes |
 | --- | --- | --- |
@@ -837,7 +847,7 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | GET | `/experiments/{experiment_id}` | 200 | Detail: specification, write-up, lifecycle, research quality, strategy versions, runs, the active run, the full current run, the reproduction, and the lineage (`parent`, `children`) |
 | PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec` and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
 | DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running |
-| POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. Returns 409 with an active run, 503 when the queue is full, and 429 |
+| POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. The optional body `{"store": {…}}` runs it on one member of an as-of universe from the data lab ([M4](#m4-data-lab)); 422 when the security is not a member then, 404 for another owner's dataset. Returns 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results |
 | POST | `/runs/{run_id}/rerun` | 202 | Run a completed run again on the current data. Returns 409 when it has not completed or another run is active, 503 when the queue is full, and 429 |
 | POST | `/runs/{run_id}/reproduce` | 202 | Run a completed run again on the dataset version it read ([M2](#m2-reproduce-and-fork)). Returns 409 when it has not completed, another run is active, or the version's bytes cannot be read back and verified; 503 when the queue is full, and 429 |
@@ -914,8 +924,8 @@ The Quanta Research Platform PRD is a separate document from [PRD.md](../PRD.md)
 
 These Phase 2 and Phase 3 items are outside this release:
 
-- **Point-in-time universes.** An experiment uses one symbol's bars. There are no historical constituent lists and no availability timestamps.
-- **Corporate actions and survivorship protection.** Imported prices are used as supplied, with no split or dividend audit and no delisted securities. The ±25% integrity flag is only a hint.
+- **Point-in-time universes on real data.** The data lab ([DATA_LAB.md](DATA_LAB.md)) has as-of universes, availability timestamps and delisted securities, but only on its synthetic fixture. Imports still carry one `time` column and no constituent list, and a run reads one member of a universe, not the universe as a portfolio.
+- **Corporate actions on imports.** The data lab applies splits, reverse splits, stock and cash dividends on read, without touching raw records, but only to its own store. Imported prices are still used as supplied, with no split or dividend audit; the ±25% integrity flag is only a hint. Mergers, spin-offs and rights issues are deferred.
 - **Counterfactual replay.** It is not implemented. The nearest tool is the alternative-path test on synthetic data.
 - **Behavioural trading analytics.** The registry does not analyse a learner's own trading, for example simulator journals.
 - **Research copilot.** No AI assistant is connected to the registry. The course assistant is separate.

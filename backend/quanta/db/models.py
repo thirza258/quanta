@@ -220,6 +220,151 @@ class Artifact(SQLModel, table=True):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+# ---------------------------------------------------------------- data lab (M4)
+#
+# Self-contained like `artifact`: no foreign key and no column on an existing table.
+# Every row below `Dataset` carries its `dataset_id`; the service checks
+# `Dataset.owner` before reading any of them. Times are ISO-8601 strings in UTC with an
+# explicit offset, dates are `YYYY-MM-DD` (domain/data/timeline.py). Rows are written
+# once, when a store is registered, and never updated: a store's raw bars live in a
+# content-addressed Parquet file, and adjusted views are computed on read.
+
+
+class Dataset(SQLModel, table=True):
+    """A dataset with an owner: the parent of its versions and their lineage.
+
+    `kind` is `security_store` (a point-in-time security store: master, tickers,
+    corporate actions, observations, membership and raw bars) or `universe_snapshot`
+    (an as-of universe materialized from a store). `synthetic` and `label` say what the
+    data is; a synthetic dataset is never presented as historical.
+    """
+
+    __table_args__ = (UniqueConstraint("owner", "name", name="uq_dataset_owner_name"),)
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    name: str
+    kind: str
+    synthetic: bool
+    label: str
+    source: str
+    schema_version: int
+    lineage: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class DatasetVersionLink(SQLModel, table=True):
+    """Version `number` of a dataset is the `DatasetVersion` `version_id`, with its lineage.
+
+    `lineage` holds the source, original source ids, transformation steps, schema
+    version, parent versions and code revision. `DatasetVersion` keeps its columns.
+    """
+
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "version_id", name="uq_datasetversionlink_dataset_version"),
+    )
+    dataset_id: str = Field(primary_key=True)
+    number: int = Field(primary_key=True)
+    version_id: str = Field(index=True)
+    lineage: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class Security(SQLModel, table=True):
+    """The security master: an id that never changes, whatever its ticker."""
+
+    dataset_id: str = Field(primary_key=True)
+    id: str = Field(primary_key=True)
+    name: str
+    asset_class: str
+    currency: str
+    listed_on: str
+
+
+class SymbolHistory(SQLModel, table=True):
+    """A ticker valid from `valid_from` (inclusive) to `valid_to` (exclusive, or open)."""
+
+    __table_args__ = (Index("ix_symbolhistory_dataset_ticker", "dataset_id", "ticker"),)
+    dataset_id: str = Field(primary_key=True)
+    security_id: str = Field(primary_key=True)
+    valid_from: str = Field(primary_key=True)
+    ticker: str
+    valid_to: str | None = None
+    published_at: str
+
+
+class CorporateAction(SQLModel, table=True):
+    """A raw corporate action as published; adjustments read it and never change it.
+
+    `type` is split, reverse_split, stock_dividend (with `ratio`, new shares per old),
+    cash_dividend (`amount` per share), delisting (`reason`, `proceeds`) or
+    symbol_change (`new_ticker`). It takes effect on `ex_date`.
+    """
+
+    __table_args__ = (Index("ix_corporateaction_dataset_security", "dataset_id", "security_id"),)
+    dataset_id: str = Field(primary_key=True)
+    id: str = Field(primary_key=True)
+    security_id: str
+    type: str
+    ex_date: str
+    published_at: str
+    ingested_at: str | None = None
+    ratio: float | None = None
+    amount: float | None = None
+    new_ticker: str | None = None
+    proceeds: float | None = None
+    reason: str | None = None
+
+
+class PitObservation(SQLModel, table=True):
+    """One revision of a fact (security, field, period) with its four times."""
+
+    __table_args__ = (
+        Index("ix_pitobservation_dataset_security_field", "dataset_id", "security_id", "field"),
+    )
+    dataset_id: str = Field(primary_key=True)
+    id: str = Field(primary_key=True)
+    security_id: str
+    field: str
+    period: str
+    value: float | None = None
+    event_time: str
+    published_at: str
+    ingested_at: str | None = None
+    effective_at: str | None = None
+
+
+class UniverseMembership(SQLModel, table=True):
+    """A security joins (`member`) or leaves a universe from `effective_at`."""
+
+    __table_args__ = (Index("ix_universemembership_dataset_universe", "dataset_id", "universe"),)
+    dataset_id: str = Field(primary_key=True)
+    id: str = Field(primary_key=True)
+    universe: str
+    security_id: str
+    member: bool
+    effective_at: str
+    published_at: str
+    ingested_at: str | None = None
+
+
+class DataQualityResult(SQLModel, table=True):
+    """One stored run of the quality rules: what was checked, how, and what was found.
+
+    `trigger` is `registration` (run when the store was registered) or `request`.
+    """
+
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    dataset_id: str = Field(index=True)
+    version_id: str
+    trigger: str
+    status: str
+    config: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    config_sha256: str
+    results: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class AnalyticsEvent(SQLModel, table=True):
     """CS-8 Analytics event persistence."""
 

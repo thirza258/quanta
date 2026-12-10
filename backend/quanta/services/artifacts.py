@@ -101,6 +101,19 @@ def retain_dataset(source: Path, sha256: str) -> bool:
         return False
 
 
+def keep_dataset(data: bytes) -> str:
+    """Keep bytes Quanta produced (a data-lab store or snapshot) and return their SHA-256.
+
+    Same store and checks as `retain_dataset`, but the caller holds the bytes, so there
+    is no source file to change under it. Unlike `retain_dataset`, an I/O error is
+    raised: the dataset cannot be registered without its bytes."""
+    sha256 = _sha256(data)
+    target = dataset_path(sha256)
+    if not (target.is_file() and _sha256(target.read_bytes()) == sha256):
+        _write_atomically(target, data)
+    return sha256
+
+
 def read_dataset(sha256: str) -> bytes:
     """The kept bytes of a version, verified against its SHA-256."""
     try:

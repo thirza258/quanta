@@ -475,7 +475,8 @@ def test_revision_0003_adds_the_link_table_to_earlier_and_legacy_databases(tmp_p
     for each in (earlier, legacy):
         assert "experimentlink" in inspect(each).get_table_names()
         with each.connect() as connection:
-            assert migrations.current(connection) == migrations.head() == "0003"
+            # Upgraded past 0003 to head (0004 adds the data lab tables, M4).
+            assert migrations.current(connection) == migrations.head()
             assert migrations.drift(connection) == []
         each.dispose()
     assert "experimentlink" not in migrations.BASELINE_TABLES

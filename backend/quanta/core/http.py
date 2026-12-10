@@ -34,6 +34,7 @@ async def request_guards(request: Request, call_next):
             "/api/v1/assistant",
             "/api/v1/certificates",
             "/api/v1/research",
+            "/api/v1/data",
         )
     ):
         response.headers["Cache-Control"] = "no-store"

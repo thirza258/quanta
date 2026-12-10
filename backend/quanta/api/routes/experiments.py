@@ -82,13 +82,17 @@ def delete(experiment_id: str, account: str = Depends(owner), db: Session = Depe
 def start(
     experiment_id: str,
     request: Request,
+    payload: service.RunRequest | None = None,
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
     idempotency_key: str | None = IdempotencyKey,
 ):
+    """Queue a run. The optional body `{"store": {dataset_id, universe, as_of, view,
+    security_id}}` runs it on one member of an as-of universe from the data lab."""
     _limit_runs(request, user)
-    return service.start_run(db, account, experiment_id, idempotency_key)
+    store = payload.store if payload is not None else None
+    return service.start_run(db, account, experiment_id, idempotency_key, store)
 
 
 @router.get("/runs/{run_id}")

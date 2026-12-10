@@ -57,7 +57,7 @@ from quanta.domain.research.spec import (
 )
 from quanta.execution import control as job_control
 from quanta.execution import runner
-from quanta.services import artifacts, jobs, market_data
+from quanta.services import artifacts, datasets, jobs, market_data
 
 log = logging.getLogger("quanta.research")
 if not log.handlers:
@@ -111,6 +111,14 @@ class ExperimentFork(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     title: str | None = Field(None, min_length=1, max_length=TITLE_MAX)
     hypothesis: str | None = Field(None, min_length=HYPOTHESIS_MIN, max_length=HYPOTHESIS_MAX)
+
+
+class RunRequest(BaseModel):
+    """Optional body of a run request. `store` reads one member of an as-of universe
+    from a data lab store (M4) instead of the specification's dataset; it is frozen
+    beside the specification, never inside it, so no fingerprint moves."""
+
+    store: datasets.StoreSource | None = None
 
 
 class ExperimentUpdate(BaseModel):
@@ -695,7 +703,7 @@ def _enqueue(
     if kind in COPIES:
         prior = db.get(ResearchRun, rerun_of).spec.get("prior_trials", 0)
     else:
-        prior = _prior_trials(owner, spec, strategy.sha256)
+        prior = _prior_trials(owner, spec, strategy.sha256, pin)
     number = (
         db.exec(
             select(func.max(ResearchRun.number)).where(ResearchRun.experiment_id == exp.id)
@@ -761,13 +769,42 @@ def _enqueue(
     return run, job
 
 
-def start_run(db: Session, owner: str, experiment_id: str, key: str | None = None) -> dict:
+def start_run(
+    db: Session,
+    owner: str,
+    experiment_id: str,
+    key: str | None = None,
+    store: datasets.StoreSource | None = None,
+) -> dict:
+    """Queue a run of the current specification, on its dataset or, with `store`, on one
+    member of an as-of universe snapshot from the data lab (materialized now)."""
     exp = _owned(db, owner, experiment_id)
     replayed = key and _replay(db, owner, key, "run", experiment_id=exp.id)
     if not replayed:
-        replayed = _enqueue(db, owner, exp, ExperimentSpec.model_validate(exp.spec), "run", key=key)
+        spec = ExperimentSpec.model_validate(exp.spec)
+        pin = None
+        if store is not None:
+            _guard_active(db, owner)
+            pin = _store_pin(db, owner, store)
+        replayed = _enqueue(db, owner, exp, spec, "run", key=key, pin=pin)
     run, job = replayed
     return _run_view(run, job=job)
+
+
+def _store_pin(db: Session, owner: str, store: datasets.StoreSource) -> dict:
+    """The snapshot version a store run reads, frozen like a reproduction's pin, with
+    the member it reads and the request that made it (for a rerun to repeat)."""
+    version, extra = datasets.run_source(db, owner, store)
+    return {**_pin(version), **extra}
+
+
+def _store_request(run: ResearchRun) -> datasets.StoreSource | None:
+    frozen = (run.spec or {}).get("dataset_version") or {}
+    request = frozen.get("store")
+    if not request:
+        return None
+    fields = ("dataset_id", "universe", "as_of", "view", "security_id")
+    return datasets.StoreSource(**{name: request[name] for name in fields})
 
 
 def _original(db: Session, owner: str, run_id: str) -> tuple[ResearchRun, ResearchExperiment]:
@@ -788,7 +825,11 @@ def rerun(db: Session, owner: str, run_id: str, key: str | None = None) -> dict:
     replayed = key and _replay(db, owner, key, "rerun", rerun_of=original.id)
     if not replayed:
         spec = ExperimentSpec.model_validate(original.spec["experiment"])
-        replayed = _enqueue(db, owner, exp, spec, "rerun", rerun_of=original.id, key=key)
+        # A store run reruns on the store as it is now: the same request, materialized
+        # again (the same snapshot while the store is unchanged).
+        store = _store_request(original)
+        pin = _store_pin(db, owner, store) if store is not None else None
+        replayed = _enqueue(db, owner, exp, spec, "rerun", rerun_of=original.id, key=key, pin=pin)
     run, job = replayed
     return _run_view(run, job=job)
 
@@ -805,8 +846,12 @@ def reproduce(db: Session, owner: str, run_id: str, key: str | None = None) -> d
         version = _version_read_by(db, original)
         _ensure_retained(version)
         spec = ExperimentSpec.model_validate(original.spec["experiment"])
+        pin = _pin(version)
+        if version.kind == datasets.SNAPSHOT:
+            frozen = original.spec["dataset_version"]
+            pin.update(security_id=frozen["security_id"], store=frozen["store"])
         replayed = _enqueue(
-            db, owner, exp, spec, "reproduce", rerun_of=original.id, key=key, pin=_pin(version)
+            db, owner, exp, spec, "reproduce", rerun_of=original.id, key=key, pin=pin
         )
     run, job = replayed
     return _run_view(run, job=job)
@@ -849,7 +894,16 @@ def _ensure_retained(version: DatasetVersion) -> None:
     Bytes never kept (a version registered before M1) are first kept from the current
     file when it still hashes to the version, as any run reading it would (M1's
     backfill). Kept bytes that no longer verify are refused, never silently replaced.
-    Generated data keeps no bytes: the worker regenerates and verifies it."""
+    Generated data keeps no bytes: the worker regenerates and verifies it. A data-lab
+    snapshot always kept its bytes, and has no file to keep them from again."""
+    if version.kind == datasets.SNAPSHOT:
+        try:
+            artifacts.read_dataset(version.sha256)
+            return
+        except (artifacts.ContentNotRetained, artifacts.ContentMismatch) as error:
+            raise HTTPException(
+                409, f"{error} This run cannot be reproduced with its original data."
+            ) from None
     if version.kind != "historical":
         return
     name = f"{version.key} v{version.version}"
@@ -1024,8 +1078,10 @@ def load_version(version: DatasetVersion) -> bytes:
     import's bytes were never kept, and artifacts.ContentMismatch when the bytes no
     longer hash to the version.
     """
-    if version.kind == "historical":
+    if version.kind in ("historical", datasets.SNAPSHOT):
         return artifacts.read_dataset(version.sha256)
+    if version.kind != "synthetic":
+        raise ValueError(f"Dataset version {version.key} has no single file to load.")
     return provenance.canonical(_regenerated(version))
 
 
@@ -1054,6 +1110,9 @@ def _pinned(pin: dict, spec: ExperimentSpec) -> tuple[DatasetVersion, dict, list
             f"Dataset version {pin['key']} v{pin['version']} is no longer registered, so the "
             "run cannot be reproduced with its original data."
         )
+    if version.kind == datasets.SNAPSHOT:
+        bars = datasets.snapshot_bars(load_version(version), pin["security_id"])
+        return version, datasets.describe_snapshot(version, pin), bars
     params = spec.dataset.params
     if version.kind == "historical":
         source = market_data.provider("historical")
@@ -1064,6 +1123,35 @@ def _pinned(pin: dict, spec: ExperimentSpec) -> tuple[DatasetVersion, dict, list
         )
     described = market_data.provider("synthetic").describe(params)
     return version, described, _regenerated(version)
+
+
+SINGLE_PATH = "Historical data has a single path; rely on walk-forward."
+SNAPSHOT_PATH = "A data-lab snapshot is a single path of its own data; rely on walk-forward."
+
+
+def _single_path(spec: ExperimentSpec) -> ExperimentSpec:
+    """The specification as the pipeline must see a data-lab run.
+
+    The run reads snapshot bars, not the specification's dataset, so the pipeline must
+    not generate alternative synthetic paths (or report a dataset seed) from that unread
+    dataset. Marking the copy single-path does that without touching the pipeline,
+    whose source is fingerprinted (gap analysis risk 3). The copy is not validated and
+    never stored: the run keeps the frozen specification, and `config_sha256` is taken
+    from it. The random-timing seed derives from this copy, so it differs from a run of
+    the same specification on its own synthetic data, and is the same for every rerun
+    and reproduction of the store run."""
+    return spec.model_copy(
+        update={"dataset": spec.dataset.model_copy(update={"kind": "historical"})}
+    )
+
+
+def _relabelled(value):
+    """Results of a data-lab run without the pipeline's wording for imported history."""
+    if isinstance(value, dict):
+        return {k: _relabelled(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_relabelled(v) for v in value]
+    return SNAPSHOT_PATH if value == SINGLE_PATH else value
 
 
 def _configuration(spec_json: dict) -> dict:
@@ -1083,21 +1171,31 @@ def _configuration(spec_json: dict) -> dict:
     }
 
 
-def _trial_keys(experiment: dict, strategy_sha: str) -> set[str]:
+def _store_data(pin: dict | None) -> dict | None:
+    """What a data-lab run read, for its trial keys: the snapshot and the member."""
+    if not pin or "store" not in pin:
+        return None
+    return {"snapshot_sha256": pin["sha256"], "security_id": pin["security_id"]}
+
+
+def _trial_keys(experiment: dict, strategy_sha: str, data: dict | None = None) -> set[str]:
     """One key per configuration a run evaluates: the code, the data it saw and its params.
 
     Re-running the same configuration is not a new trial, so keys, not run sizes, are
-    what the multiple-testing count adds up.
+    what the multiple-testing count adds up. `data` replaces the specification's dataset
+    for a run that read a data-lab snapshot; without it the keys are unchanged.
     """
     spec = ExperimentSpec.model_validate(experiment)
-    dataset = spec.dataset.model_dump(mode="json")
+    dataset = data if data is not None else spec.dataset.model_dump(mode="json")
     return {
         provenance.digest({"strategy": strategy_sha, "dataset": dataset, "params": params})[:24]
         for params in expand_grid(spec.strategy.parameters)
     }
 
 
-def _prior_trials(owner: str, spec: ExperimentSpec, strategy_sha: str) -> int:
+def _prior_trials(
+    owner: str, spec: ExperimentSpec, strategy_sha: str, pin: dict | None = None
+) -> int:
     """Distinct configurations of this strategy name tried in earlier completed runs,
     excluding the ones this run repeats."""
     name = spec.strategy.name
@@ -1112,8 +1210,12 @@ def _prior_trials(owner: str, spec: ExperimentSpec, strategy_sha: str) -> int:
     earlier: set[str] = set()
     for frozen in rows:
         if frozen["experiment"]["strategy"]["name"] == name:
-            earlier |= _trial_keys(frozen["experiment"], frozen["strategy"]["sha256"])
-    return len(earlier - _trial_keys(spec.model_dump(mode="json"), strategy_sha))
+            earlier |= _trial_keys(
+                frozen["experiment"],
+                frozen["strategy"]["sha256"],
+                _store_data(frozen.get("dataset_version")),
+            )
+    return len(earlier - _trial_keys(spec.model_dump(mode="json"), strategy_sha, _store_data(pin)))
 
 
 def _finish(
@@ -1239,9 +1341,16 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             version, described, bars = _pinned(pin, spec)
             bars_sha = provenance.digest(bars)
         record["dataset_version"] = f"{version.key}@v{version.version}"
+        store_run = "store" in described
         results = pipeline.execute(
-            spec, bars, _run_many(spec.strategy.code, control), _Progress(run_id, control), prior
+            _single_path(spec) if store_run else spec,
+            bars,
+            _run_many(spec.strategy.code, control),
+            _Progress(run_id, control),
+            prior,
         )
+        if store_run:
+            results = _relabelled(results)
         configuration = _configuration(spec.model_dump(mode="json"))
         commit, revision_source = provenance.code_revision()
         prov = {
@@ -1254,7 +1363,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             "git_commit": commit,
             "code_revision_source": revision_source,
             "dataset": {
-                "kind": spec.dataset.kind,
+                "kind": datasets.SNAPSHOT if "store" in described else spec.dataset.kind,
                 "key": version.key,
                 "label": described["label"],
                 "source": described["source"],
@@ -1267,6 +1376,12 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
                 "end": bars[-1]["time"],
                 # A reproduction read this version's retained bytes, not the current file.
                 **({"pinned": True} if pin is not None else {}),
+                # A data-lab run names the store, universe, instant, view and member.
+                **(
+                    {"store": described["store"], "synthetic": described["synthetic"]}
+                    if "store" in described
+                    else {}
+                ),
             },
             "strategy": strategy,
             "config_sha256": provenance.digest(configuration),
