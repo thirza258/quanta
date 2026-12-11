@@ -664,13 +664,13 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Data Catalog | Done | `DataLab.tsx:81`; `Catalog.tsx` | |
 | Dataset Explorer | Done | `DataLab.tsx:82`; `Explorer.tsx` | |
 | Data Ingestion Manager | Done | `DataLab.tsx:83`; `Ingestion.tsx` | CSV and Parquet upload. No REST form. |
-| Pipeline Designer | Missing | `frontend/src/app/layout/navigation.ts:65-74` | No page or route. |
+| Pipeline Designer | Done | `Pipelines.tsx`; `model/streams.ts`; `labs.spec.ts` | Templates or an earlier run as a start, a JSON editor with the server's checks as you type, a read-only graph, and a run as a lab job. The draft stays in the browser; no saved pipelines. |
 | Data Quality Dashboard | Done | `DataLab.tsx:86`; `Quality.tsx`; `QualityConfigPanel.tsx`; `DriftPanel.tsx`; `labs.spec.ts` | Runs the saved rules; edits and versions the rule configuration; drift per security with histograms. |
 | Corporate Actions Explorer | Done | `DataLab.tsx:87`; `Actions.tsx` | |
 | Point-in-Time Explorer | Done | `DataLab.tsx:88`; `PointInTime.tsx` | |
 | Data Lineage Viewer | Done | `DataLab.tsx:85`; `Lineage.tsx` | |
-| Dataset Version Manager | Done | `DataLab.tsx:84`; `Versions.tsx` | Diff and delete. No restore. |
-| Streaming Monitor | Missing | `navigation.ts:65-74` | No page or route. |
+| Dataset Version Manager | Done | `DataLab.tsx:84`; `Versions.tsx`; `RestoreDialog.tsx` | Diff, delete and an audited restore. |
+| Streaming Monitor | Done | `Streams.tsx`; `labs.spec.ts` | Runs, per-stage metrics, a timeline in virtual time, dead letters and late events; open a run in the designer, run its simulator sink, delete it. |
 
 ### §8.5 Acceptance
 
@@ -864,7 +864,7 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 8. **Done (`6e48eb9`). Corporate actions and sectors** (P1; §8.2B, §8.2C). Rights issues, mergers, acquisitions and spin-offs on the synthetic corporate-events fixture; point-in-time sectors.
 9. **Definition-of-Done gates** (§17, §16, §12). Done: the exercises web page (`b6d1f22`) and CI with `pip-audit` and `npm audit` (`0d7903d`). Done (`22efb6b`): simulations, risk reports and ingestion run as lab jobs (`labjob`, migration 0011) with deadlines, cancellation, idempotency and their own slots, so they do not block research runs; the web app shows their progress and a Cancel job button.
 10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Done (`ee6acc1`): GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Done (`9ed8796`): adverse-selection and order-flow-imbalance metrics. Done (`0242cb4`): approval thresholds on drawdown, DSR and PBO; the `sma_{window}` feature schema; drawdown duration and recovery, transaction costs and directional ML metrics in the comparison; comparison of any run or dataset version in the UI; prediction-error and transaction-cost objectives; output artifacts on runs; simulated executions linked to runs. Done (`48b49bb`): opt-in quality rules (robust outliers, KS and PSI distribution drift with a sample-size bound, historical revisions, cross-asset consistency, market calendar, trading session, schema), versioned per-dataset rule configuration, the rule catalog and the drift view. Done (`f469123`): the rule editor and drift panel on the Quality page.
-11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). Done (`1b53c0d`): a simulated, replayed and hand-written event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, run as a lab job, writing a dataset version or feeding the market simulator. To do: the Streaming Monitor and Pipeline Designer pages. A simplified FVA (done, `ee6acc1`). Resizable panels, persisted layouts, shortcuts and exports on lab pages.
+11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). Done (`1b53c0d`): a simulated, replayed and hand-written event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, run as a lab job, writing a dataset version or feeding the market simulator. Done (commit pending): the Pipeline Designer and Streaming Monitor pages. A simplified FVA (done, `ee6acc1`). Resizable panels, persisted layouts, shortcuts and exports on lab pages.
 12. **Done (`55746ee`). Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab. Research Overview, Hyperparameter Optimization and Walk-Forward Validation (§6.3) are tabs of it; `/lab` redirects to `/workbench/sandbox`.
 
 ## Needs a user decision

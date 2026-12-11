@@ -616,7 +616,7 @@ A new historical simulator run keeps its bars in the dataset store: one blob add
 
 ## Pages (M5)
 
-The Financial Data Lab (`/data-lab`, in the Research platform navigation group) has eight pages sharing a dataset choice (`?dataset=`):
+The Financial Data Lab (`/data-lab`, in the Research platform navigation group) has ten pages sharing a dataset choice (`?dataset=`):
 
 | Page | Path | What it shows |
 | --- | --- | --- |
@@ -628,6 +628,8 @@ The Financial Data Lab (`/data-lab`, in the Research platform navigation group) 
 | Quality | `/data-lab/quality` | Rule results per run, with counts, examples, notes and the config version, and an ingestion's validation; run the saved rules again. The rule editor includes, enables and sets the severity and parameters of each rule and the calendar, checks bounds and ordered pairs before saving, and saves the next version (history listed). The drift panel compares windows or versions per security, with return and volume histograms |
 | Corporate actions | `/data-lab/actions` | Actions known at an instant, with their terms, filtered by type and security |
 | Point in time | `/data-lab/point-in-time` | Securities and tickers, universe members (with `ALL` for an ingested store), the sectors in force and published, and the latest fundamentals revision known at an instant. A panel starts a research run on a member of the universe as of the instant, under a chosen view, in one of the owner's experiments |
+| Pipeline designer | `/data-lab/pipelines` | Start from a template (a replay template takes the chosen dataset) or from an earlier run, edit the specification as JSON, see every problem from `POST /streams/validate` as you type and the graph in columns, set the event bound and a title, and run it as a lab job with its progress and a Cancel job button. The draft is kept in this browser only ([Streaming pipelines](#streaming-pipelines)) |
+| Streaming monitor | `/data-lab/streams` | The owner's runs; for one run its label, headline counts, how it ended and whether it is reproducible, the replayed and written versions, a timeline of emitted, processed, queued and dead-lettered events in virtual time, per-stage metrics, dead letters and late events (each exportable as CSV). Open the run in the designer, queue the simulation its simulator sink made ready, or delete it |
 
 Synthetic data carries a "Synthetic — not historical" badge everywhere it appears, and a page notice when any dataset is synthetic; user-supplied data carries "User-supplied — unverified". The badge always has words and a symbol, never colour alone. The client is `features/data/api/client.ts`; uploads send the raw file with a 120 s timeout. The page logic (diff rows, pager, badge, lineage, as-of, action terms, factors, validation, universes and the store-run request) is tested in `features/data/**/*.test.ts`.
 

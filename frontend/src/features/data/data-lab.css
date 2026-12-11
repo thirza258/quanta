@@ -525,3 +525,73 @@
 .dl-rule legend .dl-check {
   display: inline-flex;
 }
+
+/* Stream pipelines: the designer's editor, its check and graph; the monitor. */
+.dl-spec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-dense);
+  font-weight: var(--weight-medium);
+}
+.dl-spec textarea {
+  width: 100%;
+  min-height: 420px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  resize: vertical;
+}
+.dl-spec textarea[aria-invalid="true"] {
+  border-color: var(--negative);
+}
+.dl-ok {
+  color: var(--positive);
+  font-size: var(--text-dense);
+  overflow-wrap: anywhere;
+}
+.dl-problems {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-dense);
+  overflow-wrap: anywhere;
+}
+.dl-problems li + li {
+  margin-top: var(--space-1);
+}
+.dl-dag {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dl-dag-col {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.dl-dag-col + .dl-dag-col::before {
+  content: "↓";
+  flex-basis: 100%;
+  color: var(--muted);
+  text-align: center;
+}
+.dl-dag .dl-node {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.dl-dag .dl-node span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dl-panel .dl-actions {
+  margin: var(--space-3) 0;
+}

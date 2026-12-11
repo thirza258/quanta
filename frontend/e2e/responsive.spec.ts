@@ -30,6 +30,10 @@ const ROUTES = [
   "/workbench/walk-forward",
   "/workbench/comparisons",
   "/workbench/sandbox",
+  // The Data Lab's stream pages (labs item 11): the designer's editor and graph,
+  // and the monitor's empty state; labs.spec.ts measures the monitor with a run.
+  "/data-lab/pipelines",
+  "/data-lab/streams",
 ];
 
 /**

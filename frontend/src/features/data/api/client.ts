@@ -10,6 +10,13 @@ import {
 } from "@/features/labs/api/jobs";
 import { api, ApiError, post } from "@/shared/api/client";
 import type {
+  PipelineSpec,
+  StreamRunDetail,
+  StreamRunSummary,
+  StreamTemplates,
+  Validation,
+} from "@/features/data/model/streams";
+import type {
   DriftView,
   QualityCatalog,
   QualityConfig,
@@ -306,4 +313,58 @@ export const dataApi = {
       `${BASE}/jobs/${id(jobId)}/dead-letters${query({ offset, limit })}`,
     ),
   upload: uploadFile,
+};
+
+const STREAMS = `${BASE}/streams`;
+
+/** A create's answer: the resource (201), or its lab job (202) to wait for first. */
+async function resource<T>(
+  answer: T | LabJob,
+  read: (subjectId: string) => Promise<T>,
+  onJob?: (job: LabJob) => void,
+): Promise<T> {
+  if (!isLabJob(answer)) return answer;
+  const job = await waitForJob(answer, onJob);
+  if (job.state !== "completed") throw jobError(job);
+  return read(job.subject_id);
+}
+
+/** Stream pipelines (PRD §8.2E): templates, validation and the owner's runs. */
+export const streamsApi = {
+  templates: () => api<StreamTemplates>(`${STREAMS}/templates`),
+  validate: (spec: PipelineSpec) =>
+    post<Validation>(`${STREAMS}/validate`, spec),
+  runs: () =>
+    api<{ runs: StreamRunSummary[]; limits: { runs: number } }>(
+      `${STREAMS}/runs`,
+    ),
+  run: (runId: string) => api<StreamRunDetail>(`${STREAMS}/runs/${id(runId)}`),
+  start: async (
+    body: { spec: PipelineSpec; max_events: number; title?: string },
+    onJob?: (job: LabJob) => void,
+  ) =>
+    resource(
+      await post<StreamRunSummary | LabJob>(
+        `${STREAMS}/runs?wait=${CREATE_WAIT_SECONDS}`,
+        body,
+      ),
+      (runId) => api<StreamRunSummary>(`${STREAMS}/runs/${id(runId)}`),
+      onJob,
+    ),
+  /** Queue the simulation a simulator sink made ready; resolves to its id. */
+  simulate: async (
+    runId: string,
+    sink: string,
+    onJob?: (job: LabJob) => void,
+  ) =>
+    resource(
+      await post<{ id: string } | LabJob>(
+        `${STREAMS}/runs/${id(runId)}/simulations${query({ sink, wait: CREATE_WAIT_SECONDS })}`,
+        {},
+      ),
+      async (simulationId) => ({ id: simulationId }),
+      onJob,
+    ),
+  remove: (runId: string) =>
+    api<null>(`${STREAMS}/runs/${id(runId)}`, { method: "DELETE" }),
 };

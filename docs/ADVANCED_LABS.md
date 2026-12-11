@@ -172,6 +172,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `48b49bb` | 2026-12-11 | Item 10     | Opt-in data-quality rules: outliers, drift, revisions, cross-asset, calendar, session, schema; saved rule configs | |
 | `f469123` | 2026-12-11 | Item 10     | Quality rule editor and drift panel on the Quality page | |
 | `1b53c0d` | 2026-12-11 | Item 11     | Stream pipelines: simulated, replayed and hand-written sources; schema, time, dedup, watermark and retry stages with backpressure and dead letters; dataset and simulator sinks; runs as lab jobs | |
+| pending   | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
 
 ## Verification
 
@@ -208,5 +209,5 @@ These come from the "Needs a user decision" section of [ADVANCED_LABS_STATUS.md]
 - **No container-based environment reconstruction.** A reproduction pins the dataset version and records the environment, but does not rebuild the environment it ran in.
 - **Firefox and WebKit are only partly exercised.** They run four behaviour specs; the labs spec and the visual comparisons run on Chromium only.
 - **The Docker build is untested locally.** The labs changed the backend image and Compose (a worker service, build arguments for the image and commit), but the image was not built and run locally for these milestones.
-- **Open build-queue items.** The Pipeline Designer and Streaming Monitor pages (the streaming backend is built); and lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
+- **Open build-queue items.** Lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
 - **Some delete routes have no button.** Simulations, portfolios, scenarios and risk reports can be deleted through the API only.

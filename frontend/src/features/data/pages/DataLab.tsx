@@ -19,11 +19,13 @@ const Lineage = lazy(() => import("@/features/data/pages/Lineage"));
 const Quality = lazy(() => import("@/features/data/pages/Quality"));
 const Actions = lazy(() => import("@/features/data/pages/Actions"));
 const PointInTime = lazy(() => import("@/features/data/pages/PointInTime"));
+const Pipelines = lazy(() => import("@/features/data/pages/Pipelines"));
+const Streams = lazy(() => import("@/features/data/pages/Streams"));
 
 // The labels live with the navigation, so the tabs and the breadcrumb agree.
 export const TABS = dataLabSections.map(([path, label]) => ({ path, label }));
 
-/** The Financial Data Lab: one route, eight pages sharing the catalogue. */
+/** The Financial Data Lab: one route, ten pages sharing the catalogue. */
 export default function DataLab() {
   const [params, setParams] = useSearchParams();
   const datasetId = params.get("dataset") ?? "";
@@ -88,6 +90,8 @@ export default function DataLab() {
             <Route path="quality" element={<Quality />} />
             <Route path="actions" element={<Actions />} />
             <Route path="point-in-time" element={<PointInTime />} />
+            <Route path="pipelines" element={<Pipelines />} />
+            <Route path="streams" element={<Streams />} />
             <Route path="*" element={<Catalog />} />
           </Routes>
         </Suspense>

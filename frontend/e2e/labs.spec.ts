@@ -611,3 +611,76 @@ test("a store's quality rules are configured, saved as a version, run, and drift
   }
   expect(errors).toEqual([]);
 });
+
+test("a stream pipeline is designed, checked, run and monitored", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/data-lab/pipelines");
+  await page.evaluate(() =>
+    localStorage.removeItem("quanta.dataLab.pipelineDraft"),
+  );
+  await page.reload();
+
+  // The first template opens, and the server checks it as it stands.
+  const editor = page.getByLabel("Specification (JSON)");
+  await expect(editor).toHaveValue(/"type": "simulated"/);
+  await expect(page.getByText(/^Valid\. Runs in this order:/)).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Pipeline graph" })
+      .getByText("preview_sink"),
+  ).toBeVisible();
+
+  // A broken specification lists its problems and cannot run.
+  const good = await editor.inputValue();
+  await editor.fill(good.replace('"preview_sink"', '"nowhere_sink"'));
+  await expect(page.getByText(/^\d+ problems?$/)).toBeVisible();
+  const run = page.getByRole("button", { name: "Run pipeline" });
+  await expect(run).toBeDisabled();
+  await editor.fill(good);
+  await expect(page.getByText(/^Valid\./)).toBeVisible();
+
+  // A bounded run opens in the monitor, labelled as synthetic.
+  await page.getByLabel("Source events to read").fill("300");
+  await run.click();
+  await expect(page).toHaveURL(/\/data-lab\/streams\?run=/);
+  await expect(page.getByRole("note")).toHaveText(/Simulated stream/);
+  await expect(
+    page.getByText("Stopped at its event bound: reproducible."),
+  ).toBeVisible();
+  await expect(page.getByRole("table", { name: "Stages" })).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: /^Dead letters \(\d+; \d+ kept\)$/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Stream runs" }).getByRole("row"),
+  ).toHaveCount(2);
+
+  // Both pages fit a narrow screen without sideways scroll.
+  for (const path of ["streams", "pipelines"]) {
+    if (path === "pipelines")
+      await page.getByRole("button", { name: "Open in designer" }).click();
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await page.waitForTimeout(200);
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      );
+      expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
+  await expect(page).toHaveURL(/\/data-lab\/pipelines$/);
+  await expect(editor).toHaveValue(/"type": "simulated"/);
+
+  // The run can be deleted from the monitor.
+  await page.goBack();
+  await page.getByRole("button", { name: "Delete run" }).click();
+  await expect(page.getByText("No stream runs yet")).toBeVisible();
+  expect(errors).toEqual([]);
+});

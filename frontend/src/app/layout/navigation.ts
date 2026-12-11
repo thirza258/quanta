@@ -73,6 +73,8 @@ export const dataLabSections = [
   ["quality", "Quality"],
   ["actions", "Corporate actions"],
   ["point-in-time", "Point in time"],
+  ["pipelines", "Pipeline designer"],
+  ["streams", "Streaming monitor"],
 ] as const;
 
 /** The Risk Management Lab's panels (PRD §7.3), by path below /risk. */
