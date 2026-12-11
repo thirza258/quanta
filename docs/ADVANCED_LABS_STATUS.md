@@ -43,8 +43,8 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
-| §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
-| §6 Research Workbench | 108 | 10 | 0 | 0 | 118 |
+| §5 Market Simulator | 82 | 7 | 0 | 2 | 91 |
+| §6 Research Workbench | 107 | 11 | 0 | 0 | 118 |
 | §7 Risk Lab | 98 | 3 | 1 | 6 | 108 |
 | §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
@@ -53,7 +53,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §14 Invariants | 13 | 1 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **477** | **38** | **9** | **12** | **536** |
+| **Total** | **475** | **40** | **9** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -177,7 +177,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Price chart | Done | `WorkspacePage.tsx:540` (mid and trades), `:564` (`Candles`); `components/charts.tsx:349` | Mid line with trades, and OHLC candles with volume from the tape. No indicator overlays. |
+| Price chart | Partial | `WorkspacePage.tsx:540` (mid and trades), `:564` (`Candles`); `components/charts.tsx:349` | Mid line with trades, and OHLC candles with volume from the tape. No indicator overlays. |
 | Order book | Done | `WorkspacePage.tsx:555` (L2), `:573` (L3 queues) | L2 depth and L3 individual orders. |
 | Trade tape | Done | `WorkspacePage.tsx:521-524` | |
 | Order entry | Deferred by decision | `marketsim/config.py:394` (`UserParticipant`); `test_the_scripted_user_submits_amends_and_cancels`; `test_the_scripted_user_is_refused_by_tick_lot_band_and_session_rules` | Decision 11 keeps batch runs with replay. The learner's orders are a script of timed submits, amends and cancels run with the simulation, not live entry. |
@@ -342,7 +342,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Research Overview | Done | `workbench/OverviewPanel.tsx`; `test_the_overview_counts_every_experiment_and_lists_the_newest_runs` | `/workbench`: counts of experiments, runs, studies, walk-forward results, models and artifacts, and the newest runs. |
 | Experiment Explorer | Done | `App.tsx:100`, `:104`; `ResearchHome.tsx:73` | |
 | Experiment Configuration | Done | `App.tsx:101` (`NewExperiment`) | |
-| Hyperparameter Optimization | Done | `/workbench/studies` (`StudiesPanel.tsx`); `test_studies_lists_every_study_with_its_settings_best_trial_and_diagnostics`; `OptimizationSection.tsx` | A Workbench tab across experiments; studies start from the experiment page. |
+| Hyperparameter Optimization | Partial | `/workbench/studies` (`StudiesPanel.tsx`); `test_studies_lists_every_study_with_its_settings_best_trial_and_diagnostics`; `OptimizationSection.tsx:152-204` | A Workbench tab across experiments; studies start from the experiment page. The form sets parallelism and wall time; halving settings and the cost multiplier are API-only. |
 | Walk-Forward Validation | Done | `/workbench/walk-forward` (`WalkForwardPanel.tsx`); `test_walk_forward_lists_completed_runs_with_their_out_of_sample_aggregate` | A Workbench tab across experiments. |
 | Experiment Comparison | Done | `App.tsx:102` | |
 | Model Registry | Done | `App.tsx:107-110` | |
@@ -423,7 +423,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Number of simulations | Done | `montecarlo.py:61` | 100 to 20 000. |
 | Time horizon | Done | `report.py:90` | |
 | Sampling method | Done | `montecarlo.py:60`; `frontend/src/features/risk/components/ReportComposer.tsx` | |
-| Correlation assumptions | Done | `montecarlo.py:67` (`CORRELATED_MODELS`); `test_the_correlation_override_reaches_the_advanced_models`; `test_the_correlation_setting_is_validated_and_stated` | Historical correlation or an equicorrelation override for every covariance-based model, validated and stated in the report. |
+| Correlation assumptions | Done | `montecarlo.py:67` (`CORRELATED_MODELS`); `ReportComposer.tsx:160`; `test_the_correlation_override_reaches_the_advanced_models`; `test_the_correlation_setting_is_validated_and_stated` | Historical correlation or an equicorrelation override for every covariance-based model, set in the report form, validated and stated in the report. |
 | Random seed | Done | `report.py:97`; `test_every_monte_carlo_model_is_reproducible_for_a_seed` | |
 | Confidence level | Done | `report.py:87` | |
 
@@ -713,7 +713,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | RiskReport | Done | `models.py:578` | |
 | Scenario | Done | `models.py:557` | |
 | Artifact | Done | `models.py:347` | |
-| Example contract fields (§9.2 JSON) | Done | `contracts/ids.py:58` (`execution_config_id`), `:72` (`environment_id`); `test_contracts.py` | Dataset version, code revision, seed and status, plus stable execution-configuration and environment IDs as SHA-256 digests. |
+| Example contract fields (§9.2 JSON) | Done | `contracts/ids.py:58` (`execution_config_id`), `:72` (`environment_id`); `db/models.py:739` (risk report `config_sha256`); `test_contracts.py` | Dataset version, code revision, seed and status, stable execution-configuration and environment IDs as SHA-256 digests, and each risk report's `config_sha256` as its risk-configuration ID. |
 
 ### §9.3 Integration requirements
 
@@ -849,7 +849,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Cross-lab identifiers and contracts | Done | `db/models.py:385`; `contracts/`; `test_contracts.py` |  |
 | Experiments reproducible from stored configurations | Done | `test_reproduce.py:157` | Data is pinned; the environment is not rebuilt (§6.2F). The web button calls rerun, not reproduce (`ExperimentDetail.tsx:188`, `:220`). |
 | Desktop and web workflows integrated | Done | `desktop/src/ui/LabsPage.cpp`; `desktop/tests/unit/test_labs.cpp` | Read-only desktop views, per decision 5. Desktop tests not run in this audit. |
-| Security, reliability and correctness tests pass | Done | Backend 2256 passed, 7 skipped at `1b53c0d` (backend unchanged since); Vitest 601 and Chromium Playwright 170 (labs, accessibility, responsive, visual, simulator) at `fd58f41`; CI on push | Firefox, WebKit, desktop and Docker were not run for this audit. |
+| Security, reliability and correctness tests pass | Done | CI run `48733412060` at `7eecbef`: engine, backend on SQLite and Postgres 17, frontend unit tests and build, dependency audit; locally at `fd58f41`: Vitest 601 and Chromium Playwright 170 (labs, accessibility, responsive, visual, simulator) | Firefox, WebKit, the desktop client and Docker Compose were not run for this audit. |
 | Practical exercises for each lab | Done | `content/labs/exercises.json` (29); `/labs/exercises`; `labs.spec.ts` |  |
 | Documentation of assumptions, methods, limits | Done | `docs/ORDER_BOOK.md`, `MARKET_SIMULATOR.md`, `RISK_LAB.md`, `DATA_LAB.md`, `RESEARCH_PLATFORM.md`, `LABS_OPERATIONS.md` | Docs are the deliverable here. |
 
