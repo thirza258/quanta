@@ -3,6 +3,13 @@
 // a refusal before a run is a 422 whose detail is an object, {code, reason,
 // message}, which the shared client reduces to a generic sentence. The code is
 // what tells a reader which limit was hit, so it is kept.
+import {
+  CREATE_WAIT_SECONDS,
+  type LabJob,
+  isLabJob,
+  jobError,
+  waitForJob,
+} from "@/features/labs/api/jobs";
 import { refusalText } from "@/features/marketsim/model/codes";
 import type {
   Analytics,
@@ -114,12 +121,27 @@ async function all<Row>(path: string, pageSize: number): Promise<Row[]> {
 export const marketApi = {
   defaults: () => request<Defaults>("/defaults"),
   list: () => request<SimulationSummary[]>(""),
-  create: (config: SimConfig) =>
-    request<SimulationSummary>(
-      "",
+  /**
+   * Run a simulation. A long one answers 202 with its lab job: this polls it,
+   * reporting each state to `onJob`, and resolves with the stored simulation's id.
+   */
+  create: async (
+    config: SimConfig,
+    onJob?: (job: LabJob) => void,
+  ): Promise<{ id: string }> => {
+    const answer = await request<SimulationSummary | LabJob>(
+      `?wait=${CREATE_WAIT_SECONDS}`,
       { method: "POST", body: JSON.stringify(config) },
       RUN_TIMEOUT_MS,
-    ),
+    );
+    if (!isLabJob(answer)) return answer;
+    const job = await waitForJob(answer, onJob);
+    if (job.state === "completed") return { id: job.subject_id };
+    const detail = job.refusal?.detail;
+    if (isRefusal(detail))
+      throw new SimulationRefused(detail, job.refusal!.status);
+    throw jobError(job);
+  },
   get: (simulationId: string) => request<Simulation>(`/${id(simulationId)}`),
   /** Every trade, in order, a page at a time. */
   tapeAll: (simulationId: string, pageSize = MAX_PAGE) =>

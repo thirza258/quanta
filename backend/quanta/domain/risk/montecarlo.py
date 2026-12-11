@@ -57,6 +57,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from quanta.core import cancel
 from quanta.domain.risk import tail
 
 # The fitted models (mcmodels.py): PRD 7.2 C's advanced extensions.
@@ -68,6 +69,7 @@ MAX_SIMULATIONS = 20_000
 MAX_HORIZON = 252
 MAX_CELLS = 20_000_000
 MAX_RESAMPLES = 500
+RESAMPLE_BATCH = 25  # bootstrap resamples between safe points of a queued job
 HISTOGRAM_BINS = 40
 QUANTILES = (0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
 
@@ -220,6 +222,8 @@ def simulate(
     deepest = np.zeros(n)
     starts = None
     for step in range(horizon):
+        # A safe point for a queued job (core/cancel.py); it never changes the draws.
+        cancel.checkpoint(step, horizon, "Monte Carlo steps")
         if config.model == "normal":
             draws = mu + rng.standard_normal((n, assets)) @ root.T
         elif config.model == "student_t":
@@ -277,7 +281,9 @@ def run(
     if config.ci_resamples:
         resampler = np.random.default_rng(np.random.SeedSequence([seed, 1]))
         losses = -returns
-        for _ in range(config.ci_resamples):
+        for done in range(config.ci_resamples):
+            if not done % RESAMPLE_BATCH:
+                cancel.checkpoint(done, config.ci_resamples, "bootstrap resamples")
             ordered = np.sort(losses[resampler.integers(0, n, n)])[::-1]
             for alpha in alphas:
                 k = tail.tail_count(n, alpha)

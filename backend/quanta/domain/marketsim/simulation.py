@@ -25,6 +25,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
+from quanta.core.cancel import checkpoint as safe_point
 from quanta.domain.marketsim import agents as ag
 from quanta.domain.marketsim import auction
 from quanta.domain.marketsim.config import (
@@ -56,6 +57,7 @@ from quanta.engine.orderbook import (
 )
 
 PHASE, ARRIVAL, WAKE, SNAPSHOT = 0, 1, 2, 3
+CHECKPOINT = 512  # queue items between safe points (a power of two)
 BEFORE = -(10**12)  # the time of the market record that precedes the simulation
 BUY, SELL = ag.BUY, ag.SELL
 TAPE_COLUMNS = (
@@ -259,9 +261,14 @@ class Simulation:
             "wake": self._on_wake,
             "snapshot": self._on_snapshot,
         }
+        steps = 0
         while self.queue:
             time, _, _, kind, payload = heapq.heappop(self.queue)
             self.now = time
+            steps += 1
+            if not steps & (CHECKPOINT - 1):
+                # A safe point for a queued job: stop here when cancelled (core/cancel.py).
+                safe_point(max(0, time) // 1000, self.end_ms // 1000, "session seconds")
             try:
                 handlers[kind](payload)
             except Stop:

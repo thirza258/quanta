@@ -1,6 +1,13 @@
 // The data lab's API client (/api/v1/data). JSON calls go through the shared
 // client; uploads have their own helper, because the shared one sends JSON with
 // a 20 s timeout and an upload is a raw file body that may take longer.
+import {
+  CREATE_WAIT_SECONDS,
+  type LabJob,
+  isLabJob,
+  jobError,
+  waitForJob,
+} from "@/features/labs/api/jobs";
 import { api, ApiError, post } from "@/shared/api/client";
 import type {
   ActionList,
@@ -70,16 +77,21 @@ export async function uploadFile(
   file: Blob,
   options: IngestOptions,
   timeoutMs = UPLOAD_TIMEOUT_MS,
+  onJob?: (job: LabJob) => void,
 ): Promise<IngestionJob> {
   let response: Response;
+  const wait = `${ingestQuery(options) ? "&" : "?"}wait=${CREATE_WAIT_SECONDS}`;
   try {
-    response = await fetch(`/api/v1${BASE}/ingest${ingestQuery(options)}`, {
-      method: "POST",
-      credentials: "same-origin",
-      body: file,
-      headers: { "Content-Type": "application/octet-stream" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    response = await fetch(
+      `/api/v1${BASE}/ingest${ingestQuery(options)}${wait}`,
+      {
+        method: "POST",
+        credentials: "same-origin",
+        body: file,
+        headers: { "Content-Type": "application/octet-stream" },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
   } catch {
     throw new ApiError(
       "The upload did not reach the API. Check the connection and that the backend is running.",
@@ -103,7 +115,22 @@ export async function uploadFile(
       response.status,
     );
   }
-  return body as IngestionJob;
+  return settled(body as IngestionJob | LabJob, onJob);
+}
+
+/**
+ * An ingestion answers 202 with its lab job when it has not ended within `wait`
+ * seconds: poll the job, then read the record, which says how it ended (completed,
+ * paused or failed, with its checkpoint).
+ */
+async function settled(
+  answer: IngestionJob | LabJob,
+  onJob?: (job: LabJob) => void,
+): Promise<IngestionJob> {
+  if (!isLabJob(answer)) return answer;
+  const job = await waitForJob(answer, onJob);
+  if (job.refusal) throw jobError(job);
+  return api<IngestionJob>(`${BASE}/jobs/${id(job.subject_id)}`);
 }
 
 export const dataApi = {
@@ -228,11 +255,14 @@ export const dataApi = {
   usage: () => api<Usage>(`${BASE}/usage`),
   jobs: () => api<{ jobs: IngestionJob[] }>(`${BASE}/jobs`),
   job: (jobId: string) => api<IngestionJob>(`${BASE}/jobs/${id(jobId)}`),
-  resume: (jobId: string) =>
-    api<IngestionJob>(`${BASE}/jobs/${id(jobId)}/resume`, {
-      method: "POST",
-      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-    }),
+  resume: async (jobId: string, onJob?: (job: LabJob) => void) =>
+    settled(
+      await api<IngestionJob | LabJob>(
+        `${BASE}/jobs/${id(jobId)}/resume?wait=${CREATE_WAIT_SECONDS}`,
+        { method: "POST", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
+      ),
+      onJob,
+    ),
   deleteJob: (jobId: string) =>
     api<null>(`${BASE}/jobs/${id(jobId)}`, { method: "DELETE" }),
   deadLetters: (jobId: string, offset = 0, limit = 100) =>

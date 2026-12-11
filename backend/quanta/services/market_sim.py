@@ -1,10 +1,13 @@
 """Market simulations (M10): owned, stored and replayable (docs/MARKET_SIMULATOR.md, "API").
 
-- **Synchronous, within hard limits.** A simulation runs in the request, refused up
-  front when it is over a limit (agents, session length, snapshots, expected events)
-  and stopped by its event budget. The M3 job queue is bound to research runs (one
-  job per run, one active job per owner), so a simulation queued there would block
-  its owner's research runs; as for the risk lab (M11), that is left for later.
+- **A queued job, within hard limits (labs item 9).** A simulation is refused up
+  front when it is over a limit (agents, session length, snapshots, expected events),
+  then queued as a lab job (services/labjobs.py, kind `simulation`) with its own
+  slot, deadline and retries, so it never blocks a research run. The worker runs
+  `create` with the id the job reserved and stores the result in the transaction
+  that closes the job; the event loop stops at its next safe point when the job is
+  cancelled or passes its deadline. `create` is also the synchronous path, and both
+  give the same bytes for the same configuration and seed.
 - **No new table.** Each simulation is one M1 `Artifact` row: kind and producer kind
   `market_simulation`, the simulation id as both `id` and `producer_id`. Its
   configuration, seed, versions, digests and headline numbers are the row's
@@ -42,12 +45,13 @@ from pydantic import ValidationError
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from quanta.core import cancel
 from quanta.core.config import STORAGE
 from quanta.db.models import Artifact
 from quanta.domain.marketsim import analytics, config, l3
 from quanta.domain.marketsim.config import SimulationConfig, SimulationLimit
 from quanta.domain.marketsim.simulation import canonical, simulate
-from quanta.services import blob_store, datasets
+from quanta.services import blob_store, datasets, labjobs
 
 log = logging.getLogger(__name__)
 
@@ -185,19 +189,34 @@ def defaults() -> dict:
             "l3_levels": l3.MAX_LEVELS,
         },
         "codes": {code.name: int(code) for code in config.Code},
-        "run": "synchronous",
+        "run": "queued",
+        "job": labjobs.policy(labjobs.SIMULATION).view(),
     }
 
 
-def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
+def _room_for_one_more(db: Session, owner: str, pending: int = 0) -> None:
     limit = limits(owner)["simulations"]
     count = db.exec(
         select(func.count())
         .select_from(Artifact)
         .where(Artifact.owner == owner, Artifact.kind == KIND)
     ).one()
-    if count >= limit:
+    if count + pending >= limit:
         raise HTTPException(409, f"An owner can keep {limit} simulations. Delete one to make room.")
+
+
+def create(
+    db: Session,
+    owner: str,
+    payload: SimulationConfig,
+    simulation_id: str | None = None,
+    fence=None,
+) -> dict:
+    """Run a simulation and keep it: the synchronous path, and what a job runs.
+
+    A job passes the id it reserved and `fence`, which closes the job in the
+    transaction that stores the simulation (labjobs.complete)."""
+    _room_for_one_more(db, owner)
     try:
         result, simulation = simulate(payload)
     except SimulationLimit as error:
@@ -205,11 +224,55 @@ def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
     document = payload.model_dump(mode="json")
     summary = analytics.market_summary(result)
     data = canonical(result | {"config": document, "book_log": l3.pack(simulation.book_log)})
+    cancel.checkpoint()  # the last safe point: nothing is written yet
     # Writing the file and committing its row hold the guard a collection holds.
     with blob_store.BLOBS.guard():
         # Refused before anything is written; a result the owner keeps costs nothing more.
         datasets.ensure_room(db, owner, len(data), sha=hashlib.sha256(data).hexdigest())
-        return _store(db, owner, payload, document, result, summary, data)
+        return _store(db, owner, payload, document, result, summary, data, simulation_id, fence)
+
+
+# ---------------------------------------------------------------- as a queued job
+
+
+def submit(db: Session, owner: str, payload: SimulationConfig, key: str | None = None):
+    """Queue a simulation (labs item 9). Refused now, as the synchronous path refused:
+    over a hard limit (422 with its code) or over the stored-simulation cap, counting
+    the owner's simulations still queued or running (409)."""
+    document = payload.model_dump(mode="json")
+    request = labjobs.digest({"kind": labjobs.SIMULATION, "config": document})
+    earlier = labjobs.replay(db, owner, key, labjobs.SIMULATION, request)
+    if earlier is not None:
+        return earlier
+    try:
+        config.check_limits(payload)
+    except SimulationLimit as error:
+        raise _limit_error(error) from None
+    _room_for_one_more(db, owner, labjobs.active_count(db, labjobs.SIMULATION, owner))
+    job, _ = labjobs.submit(
+        db, owner, labjobs.SIMULATION, {"config": document}, key=key, request=request
+    )
+    return job
+
+
+def run_job(engine, held) -> None:
+    """Run a claimed simulation job and store its result as the job's subject."""
+    payload = SimulationConfig.model_validate(held.payload["config"])
+    with Session(engine) as db:
+        if db.get(Artifact, held.subject_id) is not None:
+            return  # an earlier attempt stored it before its job was closed
+        create(
+            db,
+            held.owner,
+            payload,
+            simulation_id=held.subject_id,
+            fence=lambda session: labjobs.complete(session, held),
+        )
+
+
+def summary(db: Session, owner: str, simulation_id: str) -> dict:
+    """What creating the simulation returned."""
+    return _summary(_row(db, owner, simulation_id))
 
 
 def _store(
@@ -220,9 +283,11 @@ def _store(
     result: dict,
     summary: dict,
     data: bytes,
+    simulation_id: str | None = None,
+    fence=None,
 ) -> dict:
     sha256 = _keep(data)
-    simulation_id = str(uuid.uuid4())
+    simulation_id = simulation_id or str(uuid.uuid4())
     row = Artifact(
         id=simulation_id,
         owner=owner,
@@ -254,6 +319,12 @@ def _store(
         },
     )
     db.add(row)
+    if fence is not None:
+        try:
+            fence(db)  # the job's close, in this transaction (raises labjobs.Lost)
+        except BaseException:
+            db.rollback()
+            raise
     db.commit()
     db.refresh(row)
     return _summary(row)
@@ -264,6 +335,7 @@ def delete(db: Session, owner: str, simulation_id: str) -> dict:
     row = _row(db, owner, simulation_id)
     sha256 = row.sha256
     db.delete(row)
+    labjobs.delete_for(db, labjobs.SIMULATION, simulation_id)
     db.commit()
     with blob_store.BLOBS.guard():
         collected = _collect(db, sha256)

@@ -472,9 +472,9 @@ The REST adapter uses `httpx` with a 10 s timeout, no redirects, a 16 MiB respon
 
 An ingestion is read page by page (`page_rows`, default 5,000 for files). After each page the job writes the page's accepted and rejected records to its scratch area (`api_storage/ingestion/<job_id>/page-NNNNNN.jsonl`, `dead-NNNNNN.jsonl`) and only then commits the checkpoint (`pages_done`, `cursor`, `rows_read`). A crash between the two redoes that page and overwrites its file, so a resumed job never duplicates a row; deduplication at assembly is a second guard. `POST /jobs/{id}/resume` rebuilds the adapter from the staged source (files) or the URL (REST) and continues from the checkpoint. A job holds a lock file while it runs; a lock older than 10 minutes is taken as stale.
 
-### Synchronous, with hard caps
+### A lab job, with hard caps
 
-Ingestion runs **in the request**, not as an M3 worker job. M3's `ResearchJob` is one active job per owner and per research run (`active_owner` and `run_id` are unique), so an ingestion there would block the owner's research and would need a migration to describe. Instead each request works under hard caps and pauses when its time budget is spent; the answer is the job, `paused`, and a resume continues it:
+An ingestion runs as a lab job (`labjob`, migration 0011; [LABS_OPERATIONS.md](LABS_OPERATIONS.md#lab-jobs)), separate from the research queue so it never blocks a research run. The upload or resume waits up to `wait` seconds and answers with the record, or with the job (202) when it has not ended; the web app then polls the job and offers Cancel job. A cancel stops between pages; the record keeps its last saved page and a resume continues from there. Each attempt works under the hard caps below and pauses when its time budget is spent; the record is then `paused`, and a resume continues it:
 
 | Cap | Signed-in | Guest |
 | --- | --- | --- |
@@ -603,7 +603,7 @@ Synthetic data carries a "Synthetic — not historical" badge everywhere it appe
 
 - **What ingestion reads.** Adapters ingest daily bars, corporate actions (not symbol changes) and financial statements. Universe membership is not ingested: an ingested store has only its derived `ALL` universe. Sectors come only from the synthetic fixture. There is no vendor adapter and no real data.
 - **Streaming basics only.** Ingestion is paged and resumable, not a stream: there is no subscription, no event-time watermark and no Streaming Monitor. The Pipeline Designer (PRD §8.3) is not built either.
-- **Synchronous ingestion.** A request works for at most 60 s (10 s for a guest) and then pauses; a client resumes it. There is no background worker for ingestion.
+- **Time budget per attempt.** An ingestion job works for at most 60 s (10 s for a guest) and then pauses; a resume continues it.
 - **Corporate actions not modelled.**
   - A spun-off security that does not trade on the ex-date (MSCI's "detached" case).
   - Rights traded separately (MSCI's `Right P(t)` variants).

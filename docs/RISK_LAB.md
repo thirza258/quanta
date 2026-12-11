@@ -716,12 +716,7 @@ Unknown fields get 422. **An absent M12 section is left out of the stored config
 - `factors`, `liquidity` and `counterparty` (M12): each `{"status": "not requested"}` unless the configuration asks for it. A computed section carries `nature: "simulated_hypothetical"`, its data `label`, and its own `methodology`, `assumptions` and `limitations`.
 - `warnings`.
 
-**Execution: synchronous, with hard limits. This is the M11 choice.** A report is computed in the request, in the API's thread pool, under the limits above. It is not sent through the M3 job queue:
-
-- `researchjob` is bound to research runs: one job per `run_id`, joined to `researchrun`.
-- Its unique `active_owner` admits one active job per owner, so a risk job there would block that owner's research runs.
-
-Running reports on that worker means generalizing the job table, which is a later milestone's change. The rate limit is 30 creations a minute per owner, shared by portfolios, scenarios and reports.
+**Execution: a lab job, with hard limits.** M11 computed a report in the request. Since build-queue item 9, a report is a lab job (`labjob`, migration 0011), separate from the research queue so it never blocks a research run. The create waits up to `wait` seconds and answers 201 with the report, or 202 with the job. The job can be cancelled; Monte Carlo stops between steps and bootstrap resamples. Deadlines, caps and the jobs API are in [LABS_OPERATIONS.md](LABS_OPERATIONS.md#lab-jobs). The rate limit is 30 creations a minute per owner, shared by portfolios, scenarios and reports.
 
 **Comparison.**
 
@@ -789,7 +784,7 @@ All paths start with `/api/v1/risk`. Ownership is the research registry's: the s
 | GET | `/scenario-templates` | 200 | Hypothetical templates, including the Severe Liquidity Shock |
 | POST | `/scenarios` | 201 | A hypothetical scenario; a historical one gets 422 |
 | GET | `/scenarios`, `/scenarios/{id}` | 200 | Scenarios with units and what is not modelled |
-| POST | `/reports` | 201 | Compute and store a report, synchronously, and register it as an artifact; optional `run_id` |
+| POST | `/reports` | 201 or 202 | Queue a report as a lab job; 201 with the stored report when it ends within `wait` seconds, else 202 with the job; registers it as an artifact; optional `run_id` |
 | GET | `/reports?portfolio_id=&run_id=` | 200 | Summaries with headline figures, of one portfolio or linked to one research run (404 for another owner's run) |
 | GET | `/runs` | 200 | The owner's completed research runs, newest first (at most 200), which a report can be linked to |
 | GET | `/reports/compare?ids=…` | 200 | Two to five reports side by side |
@@ -843,5 +838,4 @@ VaR and ES keep the server's sign: a positive figure is a loss and a negative on
 - **Estimation error.** Parameters are full-sample estimates with no decay weighting. Only the Monte Carlo VaR and ES have intervals.
 - **Research runs are linked, not converted.** A run stores no positions and only a downsampled curve, so positions are not derived from runs until runs store them. A report's run link records lineage only.
 - **A simulated book is one instrument's market.** A stored simulation describes one simulated instrument. Mapping it to a position takes that market's depth (in units) and relative spreads, not its prices, and not its volume.
-- **Synchronous reports.** They are bounded by the limits above, not by the job queue, and cannot be cancelled.
 - **The pages show stored results and delete nothing.** The dashboard reads a stored report and recomputes no figure in the browser. The DELETE routes above have no button yet.

@@ -249,9 +249,13 @@ def test_the_upgrade_backfills_and_the_cycle_is_repeatable(make_database):
     made = seed(engine)
     with engine.begin() as connection:
         command.upgrade(migrations.config(connection), "0010")
-    assert version(engine) == "0010" == migrations.head()
-    assert drift(engine) == []
+    assert version(engine) == "0010"
     first = upgraded(engine, made)
+    # Later revisions add tables of their own; at head the models match exactly.
+    with engine.begin() as connection:
+        command.upgrade(migrations.config(connection), "head")
+    assert version(engine) == migrations.head()
+    assert drift(engine) == []
 
     with engine.begin() as connection:
         command.downgrade(migrations.config(connection), "0009")
@@ -262,7 +266,7 @@ def test_the_upgrade_backfills_and_the_cycle_is_repeatable(make_database):
     assert set(rows(engine, "strategyversion", "version")) == first["versions"]
 
     with engine.begin() as connection:
-        command.upgrade(migrations.config(connection), "0010")
+        command.upgrade(migrations.config(connection), "head")
     second = upgraded(engine, made)
     assert second == first
     assert drift(engine) == []

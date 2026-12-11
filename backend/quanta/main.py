@@ -16,6 +16,7 @@ from quanta.api.routes import (
     datasets,
     experiments,
     health,
+    lab_jobs,
     labs,
     learning,
     market_sim,
@@ -30,6 +31,7 @@ from quanta.api.routes import (
 from quanta.core.http import request_guards
 from quanta.db.session import initialize
 from quanta.domain.errors import DomainError
+from quanta.services import labjobs
 from quanta.services.experiments import start_workers
 
 
@@ -38,6 +40,7 @@ async def lifespan(app):
     initialize()
     # Embedded mode only: an external worker (QUANTA_WORKER=external) runs the jobs.
     start_workers()
+    labjobs.start_workers()
     yield
 
 
@@ -61,6 +64,7 @@ for routes in (
     market_sim,
     contracts,
     labs,
+    lab_jobs,
     assistant,
     certificates,
 ):

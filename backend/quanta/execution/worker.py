@@ -15,6 +15,10 @@ The external worker also recovers expired leases on every poll. On SIGTERM or SI
 it stops claiming, waits up to QUANTA_WORKER_GRACE seconds for its jobs to finish,
 then releases the rest to the queue and exits.
 
+The same process hosts a lab worker (execution/lab_worker.py) for queued market
+simulations, risk reports and ingestion (labs item 9), with its own claims and
+threads per kind, so lab work never takes a research job's slot.
+
 Embedded mode differs in how a job reaches the worker: the API submits "claim this
 job" to experiments.JOBS when it enqueues, instead of the worker polling for any job.
 The control thread also polls, every POLL_SECONDS, for expired leases and for queued
@@ -272,7 +276,8 @@ def embedded() -> Worker:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m quanta.execution.worker", description="Run queued research jobs."
+        prog="python -m quanta.execution.worker",
+        description="Run queued research jobs and lab jobs (simulations, risk reports, ingestion).",
     )
     parser.add_argument("--once", action="store_true", help="exit when no job is queued or running")
     parser.add_argument(
@@ -287,15 +292,39 @@ def main(argv: list[str] | None = None) -> int:
     from quanta.db.session import initialize
 
     initialize()
+    from quanta.execution import lab_worker
+
     pool = ThreadPoolExecutor(max_workers=max(1, args.concurrency), thread_name_prefix="quanta-job")
     worker = Worker(capacity=args.concurrency, executor=pool)
+    labs = lab_worker.LabWorker(name=worker.id)
+    lab_pools = lab_worker.pools(labs.capacity)
+    labs.executors = lab_pools
+
+    def stop(*_):
+        worker.stop()
+        labs.stop()
+
     for number in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(number, lambda *_: worker.stop())
+        signal.signal(number, stop)
     log.info(json.dumps({"event": "research_worker", "status": "started", "worker": worker.id}))
+    lab_thread = threading.Thread(
+        target=labs.serve, kwargs={"once": args.once}, name="quanta-lab-poll", daemon=True
+    )
+    lab_thread.start()
     worker.serve(once=args.once)
+    if not args.once:
+        labs.stop()
+    lab_thread.join()
     outcome = worker.shutdown(GRACE_SECONDS)
+    lab_outcome = labs.shutdown(GRACE_SECONDS)
     pool.shutdown(wait=False, cancel_futures=True)
-    log.info(json.dumps({"event": "research_worker", "status": "stopped", **outcome}))
+    for one in lab_pools.values():
+        one.shutdown(wait=False, cancel_futures=True)
+    log.info(
+        json.dumps(
+            {"event": "research_worker", "status": "stopped", **outcome, "lab_jobs": lab_outcome}
+        )
+    )
     return 0
 
 

@@ -1,6 +1,13 @@
 // The risk lab's API client (/api/v1/risk; docs/RISK_LAB.md, "HTTP API").
 // Reports are computed synchronously in the request, so creating one gets a
 // longer timeout than the shared client's 20 s.
+import {
+  CREATE_WAIT_SECONDS,
+  type LabJob,
+  isLabJob,
+  jobError,
+  waitForJob,
+} from "@/features/labs/api/jobs";
 import { api, post } from "@/shared/api/client";
 import type {
   Comparison,
@@ -57,12 +64,27 @@ export const riskApi = {
   runs: () => api<RunList>(`${BASE}/runs`),
   /** The owner's stored market simulations (the market simulator's list). */
   simulations: () => api<SimulationOption[]>("/simulator/markets"),
-  createReport: (body: ReportCreate) =>
-    api<RiskReport>(`${BASE}/reports`, {
-      method: "POST",
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
-    }),
+  /**
+   * Compute a report. A long one answers 202 with its lab job: this polls it,
+   * reporting each state to `onJob`, and resolves with the stored report.
+   */
+  createReport: async (
+    body: ReportCreate,
+    onJob?: (job: LabJob) => void,
+  ): Promise<RiskReport> => {
+    const answer = await api<RiskReport | LabJob>(
+      `${BASE}/reports?wait=${CREATE_WAIT_SECONDS}`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
+      },
+    );
+    if (!isLabJob(answer)) return answer;
+    const job = await waitForJob(answer, onJob);
+    if (job.state !== "completed") throw jobError(job);
+    return api<RiskReport>(`${BASE}/reports/${id(job.subject_id)}`);
+  },
   /** Two to five reports; the server takes `ids` repeated. */
   /**
    * Materialize an M4 universe as of an instant into a snapshot dataset (the

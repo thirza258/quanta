@@ -1,6 +1,8 @@
 """Risk lab API (M11): owner-scoped portfolios, hypothetical scenarios and risk reports.
 
-Reports are computed synchronously within hard limits (docs/RISK_LAB.md). Every
+Reports are computed as queued lab jobs within hard limits (docs/RISK_LAB.md; labs
+item 9): a create answers with the report when its job ends within `wait` seconds,
+as before, and otherwise with the job (202; GET /api/v1/labs/jobs/{id}). Every
 response says what its data is (`synthetic`, `label`) and that risk results are
 simulated or hypothetical, never actual performance. Deletes (M13) share the `risk`
 budget; a portfolio or scenario a stored report reads is refused with 409.
@@ -12,12 +14,14 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
+from quanta.api.routes.lab_jobs import IdempotencyKey, Wait
 from quanta.core import auth
 from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
 from quanta.domain.risk.portfolio import PortfolioCreate
 from quanta.domain.risk.scenarios import ScenarioCreate
+from quanta.services import labjobs
 from quanta.services import risk as service
 
 router = APIRouter(prefix="/api/v1/risk", tags=["Risk lab"])
@@ -142,13 +146,22 @@ def delete_scenario(
 def create_report(
     payload: service.ReportCreate,
     request: Request,
+    response: Response,
+    wait: float | None = Wait,
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
-    """Compute and store a report; synchronous, under the limits of docs/RISK_LAB.md."""
+    """Queue a report under the limits of docs/RISK_LAB.md, then store it.
+
+    201 with the report when its job ends within `wait` seconds; otherwise 202 with
+    the job. An Idempotency-Key returns the job an earlier request started."""
     _limit(request, user)
-    return service.create_report(db, account, payload)
+    job = service.submit_report(db, account, payload, idempotency_key)
+    return labjobs.respond(
+        db, account, response, job, wait, lambda rid: service.get_report(db, account, rid)
+    )
 
 
 @router.get("/reports")

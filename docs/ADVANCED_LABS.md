@@ -72,8 +72,8 @@ Portfolio risk, VaR and ES, Monte Carlo, hypothetical stress, factors, liquidity
 
 ## Shared infrastructure
 
-- **Migrations.** Alembic owns the schema. The API and the worker apply pending revisions at start, under a lock, and adopt databases made before migrations. The labs added revisions `0001` to `0010` in `backend/quanta/db/migrations/versions/`. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
-- **Job queue.** Research runs and studies are rows of `researchjob`. The API runs them itself (`QUANTA_WORKER=embedded`, the default), or separate workers poll the database for them (`QUANTA_WORKER=external` and `python -m quanta.execution.worker`). Jobs are leased, recovered when a worker dies, cancellable (`POST /api/v1/research/runs/{run_id}/cancel`), deadline-limited and idempotent through an `Idempotency-Key` header. Simulations, risk reports and ingestion run synchronously in the API, bounded by caps.
+- **Migrations.** Alembic owns the schema. The API and the worker apply pending revisions at start, under a lock, and adopt databases made before migrations. The labs added revisions `0001` to `0011` in `backend/quanta/db/migrations/versions/`. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
+- **Job queue.** Research runs and studies are rows of `researchjob`. The API runs them itself (`QUANTA_WORKER=embedded`, the default), or separate workers poll the database for them (`QUANTA_WORKER=external` and `python -m quanta.execution.worker`). Jobs are leased, recovered when a worker dies, cancellable (`POST /api/v1/research/runs/{run_id}/cancel`), deadline-limited and idempotent through an `Idempotency-Key` header. Market simulations, risk reports and ingestion are rows of `labjob`, served by the same worker with their own claims, threads and per-kind deadlines and caps, so they never block a research run. They are cancellable (`POST /api/v1/labs/jobs/{id}/cancel`) and listed at `GET /api/v1/labs/jobs` ([LABS_OPERATIONS.md](LABS_OPERATIONS.md#lab-jobs)).
 - **Artifacts and blobs.** The `artifact` table records every output with its SHA-256, producer and provenance. Bytes live on the local storage volume (`QUANTA_STORAGE`) behind `backend/quanta/services/blob_store.py`, are content-addressed and are verified on read.
 - **Shared contracts.** `backend/quanta/contracts/` (see [below](#shared-contracts-and-identifiers)).
 - **Quotas and deletion.** Every lab is owner-scoped. Every lab has count caps, guests get smaller ones, and one byte quota covers dataset blobs, staged ingestion files and stored simulations. Delete routes exist for datasets, versions, jobs, experiments, models, simulations, portfolios, scenarios and reports. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#caps-and-quotas).
@@ -131,7 +131,7 @@ The user made these decisions while the labs were built. [ADVANCED_LABS_STATUS.m
 
 ## Milestone history
 
-Labs commits on main from the PRD to `e28c3ad`, oldest first. Milestones M1–M13 follow the plan in [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) §8. Item numbers after M13 refer to the build queue in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue). The three course commits of the same days are listed in [ADVANCED_QUANT_COURSES.md](ADVANCED_QUANT_COURSES.md#integration-history).
+Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 follow the plan in [ADVANCED_LABS_GAP_ANALYSIS.md](ADVANCED_LABS_GAP_ANALYSIS.md) §8. Item numbers after M13 refer to the build queue in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue). The three course commits of the same days are listed in [ADVANCED_QUANT_COURSES.md](ADVANCED_QUANT_COURSES.md#integration-history).
 
 | Commit    | Date       | Milestone   | What landed                                                                                                              | Migration      |
 | --------- | ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------ | -------------- |
@@ -167,6 +167,8 @@ Labs commits on main from the PRD to `e28c3ad`, oldest first. Milestones M1–M1
 | `e28c3ad` | 2026-12-11 | Item 4      | Strategies; shared `Order`, `Execution` and `Simulation` contracts; stable run ids; audited dataset restore              | `0010`         |
 | `9ed8796` | 2026-12-11 | Item 10     | Order-flow imbalance, mark-outs and adverse-selection metrics in the market simulator                                    |                |
 | `d037d2a` | 2026-12-11 | Fix         | Inline formulas in lessons 2.3, 2.34, 2.39, 3.27, 3.34, 3.37 and 14.9 that rendered as dollar amounts                    |                |
+| `0242cb4` | 2026-12-11 | Item 10     | Comparison measures, directional ML metrics, cost and prediction-error objectives, approval thresholds                    |                |
+| this commit | 2026-12-11 | Item 9      | Market simulations, risk reports and ingestion as cancellable lab jobs with deadlines and their own slots                | `0011`         |
 
 ## Verification
 
@@ -203,6 +205,5 @@ These come from the "Needs a user decision" section of [ADVANCED_LABS_STATUS.md]
 - **No container-based environment reconstruction.** A reproduction pins the dataset version and records the environment, but does not rebuild the environment it ran in.
 - **Firefox and WebKit are only partly exercised.** They run four behaviour specs; the labs spec and the visual comparisons run on Chromium only.
 - **The Docker build is untested locally.** The labs changed the backend image and Compose (a worker service, build arguments for the image and commit), but the image was not built and run locally for these milestones.
-- **Synchronous lab work.** Simulations, risk reports and ingestion run inside the API process, bounded by caps, and cannot be cancelled. Only research runs and studies use the job queue.
-- **Open build-queue items.** Lab jobs for simulations, risk reports and ingestion; approval thresholds and ML comparison metrics; more data-quality rules; streaming pipelines with the Pipeline Designer and Streaming Monitor pages; and lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
+- **Open build-queue items.** More data-quality rules; streaming pipelines with the Pipeline Designer and Streaming Monitor pages; and lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
 - **Some delete routes have no button.** Simulations, portfolios, scenarios and risk reports can be deleted through the API only.

@@ -1,0 +1,14 @@
+/* A queued lab job's progress line (LabJobProgress). */
+.lab-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.5rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.lab-job-error {
+  color: var(--negative);
+}

@@ -1,3 +1,5 @@
+import { LabJobProgress } from "@/features/labs/components/LabJobProgress";
+import type { LabJob } from "@/features/labs/api/jobs";
 import {
   DataTable,
   PageHeader,
@@ -32,6 +34,7 @@ export default function SimulationsPage() {
   const [running, setRunning] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [failure, setFailure] = useState("");
+  const [job, setJob] = useState<LabJob | null>(null);
   const editing =
     config ?? (defaults.data ? structuredClone(defaults.data.config) : null);
   const scale = editing?.market.price_scale ?? 100;
@@ -43,13 +46,14 @@ export default function SimulationsPage() {
     setRefusal(null);
     setFailure("");
     try {
-      const created = await marketApi.create(editing);
+      const created = await marketApi.create(editing, setJob);
       navigate(`/simulator/markets/${created.id}`);
     } catch (error) {
       if (error instanceof SimulationRefused) setRefusal(error.refusal);
       else setFailure((error as Error).message);
     } finally {
       setRunning(false);
+      setJob(null);
     }
   }
 
@@ -215,6 +219,7 @@ export default function SimulationsPage() {
       ) : defaults.loading ? (
         <Loading label="Loading the defaults and limits…" />
       ) : null}
+      {job ? <LabJobProgress job={job} /> : null}
     </>
   );
 }

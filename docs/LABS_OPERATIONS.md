@@ -32,6 +32,8 @@ The `QUANTA_` variables that M1 to M13 read. Variables not listed here (`DATABAS
 | `QUANTA_GUEST_RUN_DEADLINE` | 600 | research | Seconds per run attempt for a guest; the smaller of this and `QUANTA_RUN_DEADLINE` applies |
 | `QUANTA_GIT_COMMIT` | unset; the Docker image bakes in its build argument | research | Commit recorded in provenance; otherwise `git rev-parse HEAD` ([Image and commit](#image-and-commit)) |
 | `QUANTA_IMAGE` | unset; the Docker image bakes in its build argument (`quanta-backend:local`) | research | Image name recorded in provenance ([Image and commit](#image-and-commit)) |
+| `QUANTA_LAB_JOB_WAIT` | 30 | lab jobs | Seconds a create waits for its lab job before answering 202 with the job; a request's `wait` overrides it, up to 120 ([Lab jobs](#lab-jobs)) |
+| `QUANTA_SIM_JOB_*`, `QUANTA_RISK_JOB_*`, `QUANTA_INGEST_JOB_*` | see [Lab jobs](#lab-jobs) | lab jobs | Per kind: `DEADLINE`, `GUEST_DEADLINE`, `ATTEMPTS`, `CONCURRENCY`, `ACTIVE`, `GUEST_ACTIVE`, `QUEUE` |
 | `QUANTA_MODEL_MIN_OOS_BARS` | 126 | models | Out-of-sample bars a version needs before Approved |
 | `QUANTA_DATA_QUOTA_BYTES` | 1 GiB | data, simulator | Bytes a signed-in owner may retain ([Caps and quotas](#caps-and-quotas)) |
 | `QUANTA_DATA_GUEST_QUOTA_BYTES` | 64 MiB | data, simulator | Bytes a guest may retain |
@@ -57,7 +59,7 @@ They are build-time values: changing them needs a rebuild, not only a restart. A
 
 ## Running the worker
 
-Only research runs and studies go through the job queue. Simulations, risk reports and ingestion requests run synchronously in the API, bounded by the caps below.
+Research runs and studies go through the research queue (`researchjob`). Market simulations, risk reports and ingestion go through the lab queue (`labjob`, [Lab jobs](#lab-jobs)). One worker process serves both, with separate claims and threads, so lab work never takes a research run's slot.
 
 - **Development and tests.** `QUANTA_WORKER=embedded` (the default): the API process runs the jobs. Nothing else to start.
 - **External.** Start the API with `QUANTA_WORKER=external`, then one or more workers. From `backend/`:
@@ -72,6 +74,25 @@ Only research runs and studies go through the job queue. Simulations, risk repor
 - **Compose.** The `worker` service runs `python -m quanta.execution.worker` with the API's image, volumes and research settings. Scale it with `docker compose up -d --scale worker=2`. Its health check fails when `QUANTA_WORKER_HEALTH_FILE` is more than 60 s old.
 
 The worker applies pending migrations when it starts. On SIGTERM it stops claiming, gives running jobs `QUANTA_WORKER_GRACE` seconds and releases the rest to the queue. Leases, recovery, cancellation and deadlines are described in [RESEARCH_PLATFORM.md](RESEARCH_PLATFORM.md#running-the-worker).
+
+## Lab jobs
+
+A market simulation (`POST /api/v1/simulator/markets`), a risk report (`POST /api/v1/risk/reports`), an ingestion (`POST /api/v1/data/ingest`) and an ingestion resume (`POST /api/v1/data/jobs/{id}/resume`) each queue one lab job (`services/labjobs.py`, `execution/lab_worker.py`).
+
+- **Answer.** The request waits up to `wait` seconds (query parameter; default `QUANTA_LAB_JOB_WAIT`, at most 120). When the job ends in that time, the answer is what the synchronous path answered before: 201 with the resource (200 for an ingestion record), or the same error status and detail. Otherwise the answer is 202 with the job and a `Location` header. `wait=0` answers 202 at once. The web app sends `wait=2`, then polls the job and shows its progress and a Cancel job button.
+- **Jobs API.** `GET /api/v1/labs/jobs` lists the owner's jobs of every kind, newest first, with `kind` and `active` filters. Research runs' jobs appear there read-only. `GET /api/v1/labs/jobs/{id}` returns state, progress, error and links. `POST /api/v1/labs/jobs/{id}/cancel` cancels: a queued job at once, a running one at its next safe point (`cancelling` until then). `GET /api/v1/labs/jobs/policies` returns each kind's settings.
+- **States.** queued, running, cancelling, completed, failed, cancelled. A lease that expires with attempts left puts the job back in the queue.
+- **Safe points.** A simulation checks between engine events, a Monte Carlo report between steps and resamples, an ingestion between pages (`core/cancel.py`). A checkpoint never changes what is computed, so a job stores exactly what the synchronous path stored for the same input and seed. A cancel that arrives after the last safe point still wins: the job closes in the same transaction that stores its result, sees `cancelling`, rolls back and ends cancelled. A cancelled or failed ingestion keeps its last saved page: a resume continues from there.
+- **Idempotency.** An `Idempotency-Key` header returns the job an earlier request with the same key started. The same key with a different request is a 409.
+- **Admission.** An active job holds one of its owner's slots of its kind (`active_slot`, unique in the table, so the cap holds across processes). Over the owner's cap: 429. Over the kind's queue cap: 503.
+
+| Kind | Deadline (s) | Guest deadline (s) | Attempts | Threads per worker | Active per owner | Active per guest | Queue |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `simulation` (`QUANTA_SIM_JOB_*`) | 300 | 120 | 2 | 2 | 2 | 1 | 32 |
+| `risk_report` (`QUANTA_RISK_JOB_*`) | 300 | 120 | 2 | 2 | 2 | 1 | 32 |
+| `ingestion` (`QUANTA_INGEST_JOB_*`) | 900 | 120 | 3 | 2 | 2 | 1 | 32 |
+
+A guest gets the smaller of the two deadlines. Simulations, reports and ingestion records stored before migration 0011 have no job and load as before.
 
 ## Migrations
 
@@ -89,6 +110,7 @@ The API and the worker apply pending migrations at start, under a lock ([DATABAS
 | `0008_add_trial_recovery` | Items 3, 7 | `objective_values`, `signals` and `history` on `researchtrial`, for multi-objective studies and study recovery |
 | `0009_add_sectors_and_action_terms` | Items 2, 8 | `sectorclassification`; `price`, `cash`, `other_security_id` and `version` on `corporateaction`; `version` on `pitobservation` |
 | `0010_add_strategies_run_ids_and_dataset_restores` | Item 4 | `strategy` and `datasetrestore`; `strategy_id` and `signature` on `strategyversion`; `strategy_version_id` on `researchexperiment`; `strategy_version_id`, `execution_config_id` and `environment_id` on `researchrun` |
+| `0011_add_lab_jobs` | Item 9 | `labjob`, the queue for market simulations, risk reports and ingestion |
 
 Items are the build queue of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue). M13 adds no migration. Market simulations, ingestion jobs and model-deletion receipts are rows of the M1 `artifact` table.
 
@@ -205,7 +227,6 @@ The Docker image copies the exercises with the catalogue (`backend/Dockerfile`).
 
 - **Risk deletes and concurrent reports.** A portfolio or scenario delete checks for reports, then deletes. A report created between the two can name a deleted portfolio. The window is one request; reading that report still works, because a report stores its inputs.
 - **Deletion receipts accumulate.** `model_deletion` receipts are never deleted and count toward no quota.
-- **Synchronous work.** Simulations, risk reports and ingestion requests run in the API process, bounded by the caps above; they cannot be cancelled. Only research runs and studies use the job queue.
 - **Guests and research runs.** Guests have the same experiment count and one active job as accounts, but no long jobs: a guest's attempt stops at `QUANTA_GUEST_RUN_DEADLINE` (600 s), or at `QUANTA_RUN_DEADLINE` if that is smaller. This matches the guest study wall-time cap.
 - **Rate limits without Redis are per process.** With `REDIS_URL` set (Compose sets it) the limiter counts in Redis; without it, it counts in memory, so several API processes each allow the stated rate.
 - **One storage volume.** Blobs and results are on the local volume behind `services/blob_store.py`. There is no object storage, replication or per-owner disk isolation beyond the byte quota.

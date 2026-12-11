@@ -555,7 +555,7 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 | POST | `/api/v1/simulator/markets/{id}/replay` | Runs it again: `identical` and both digests |
 | DELETE | `/api/v1/simulator/markets/{id}` | Deletes the simulation (204), and its result file when no other simulation names it |
 
-**Synchronous.** A simulation runs in the request, within the limits above. The M3 job queue is bound to research runs: one job per run, and one active job per owner. A simulation queued there would block its owner's research runs, so, as for the risk lab, it is left for later.
+**A lab job.** A simulation runs as a lab job (`labjob`, migration 0011), within the limits above, separate from the research queue so it never blocks a research run. The create waits up to `wait` seconds and answers 201 with the stored simulation, or 202 with the job. The job can be cancelled: the engine loop stops at a safe point every 512 events, before anything is stored. Deadlines, caps and the jobs API are in [LABS_OPERATIONS.md](LABS_OPERATIONS.md#lab-jobs).
 
 **Storage.** There is no new table. Each simulation is one M1 `Artifact`:
 

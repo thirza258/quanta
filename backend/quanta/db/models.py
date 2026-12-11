@@ -173,6 +173,55 @@ class ResearchJob(SQLModel, table=True):
     finished_at: str | None = None
 
 
+class LabJob(SQLModel, table=True):
+    """How one market simulation, risk report or ingestion executes (labs item 9).
+
+    A sibling of `researchjob`, which keeps research runs exactly as they were: its
+    `active_owner` admits one active research run per owner, so a lab job there would
+    block that owner's research. `kind` is simulation, risk_report or ingestion;
+    `subject_id` is the id the result gets (assigned when the job is queued: a
+    simulation, a risk report, or the ingestion record the job works on). `payload`
+    is the request the worker runs, `progress` what it reported last.
+
+    `active_slot` holds `<owner>|<kind>|<n>` while the job is queued, running or
+    cancelling and is null once it ends. Its unique constraint is the per-owner cap on
+    active jobs of a kind, held by the database across processes as
+    `researchjob.active_owner` holds its cap. `error` is the failure's message;
+    `refusal` the HTTP status and detail when the work refused the request as the
+    synchronous path would have. Times compared with the clock are epoch seconds. No
+    foreign key, like `artifact`.
+    """
+
+    __table_args__ = (
+        UniqueConstraint("owner", "idempotency_key", name="uq_labjob_owner_idempotency_key"),
+        UniqueConstraint("active_slot", name="uq_labjob_active_slot"),
+        Index("ix_labjob_kind_state_created_at", "kind", "state", "created_at"),
+    )
+    id: str = Field(primary_key=True)
+    kind: str
+    subject_id: str = Field(index=True)
+    owner: str = Field(index=True)
+    active_slot: str | None = None
+    state: str = "queued"
+    attempts: int = 0
+    max_attempts: int = 1
+    deadline_seconds: float = 0.0
+    deadline_at: float | None = None
+    lease_until: float | None = None
+    worker_id: str | None = None
+    heartbeat_at: float | None = None
+    idempotency_key: str | None = None
+    request_sha256: str = ""
+    payload: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    progress: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    error: str | None = None
+    refusal: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    usage: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
 class ResearchTrial(SQLModel, table=True):
     """One trial of a hyperparameter study (labs M7).
 

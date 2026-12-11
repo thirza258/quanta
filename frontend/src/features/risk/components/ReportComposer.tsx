@@ -1,3 +1,5 @@
+import { LabJobProgress } from "@/features/labs/components/LabJobProgress";
+import type { LabJob } from "@/features/labs/api/jobs";
 import { Button } from "@/design-system";
 import { useLoad } from "@/features/data/hooks/useLoad";
 import { riskApi } from "@/features/risk/api/client";
@@ -46,6 +48,7 @@ export function ReportComposer({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const [job, setJob] = useState<LabJob | null>(null);
   const set = <K extends keyof ReportForm>(key: K, value: ReportForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
   const runs = useLoad(() => riskApi.runs(), "risk-runs");
@@ -71,7 +74,7 @@ export function ReportComposer({
     setBusy(true);
     setFailure("");
     try {
-      const report = await riskApi.createReport(body);
+      const report = await riskApi.createReport(body, setJob);
       reloadReports();
       selectReport(report.id);
       onClose();
@@ -79,6 +82,7 @@ export function ReportComposer({
       setFailure((error as Error).message);
     } finally {
       setBusy(false);
+      setJob(null);
     }
   }
 
@@ -466,6 +470,7 @@ export function ReportComposer({
           Cancel
         </Button>
       </div>
+      {job ? <LabJobProgress job={job} /> : null}
     </section>
   );
 }

@@ -1,3 +1,5 @@
+import { LabJobProgress } from "@/features/labs/components/LabJobProgress";
+import type { LabJob } from "@/features/labs/api/jobs";
 import { Button, DataTable, StatusBadge, type Column } from "@/design-system";
 import { dataApi } from "@/features/data/api/client";
 import { DataBadge } from "@/features/data/components/DataBadge";
@@ -34,6 +36,7 @@ export default function Ingestion() {
   const [delimiter, setDelimiter] = useState(",");
   const [columns, setColumns] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [queued, setQueued] = useState<LabJob | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState("");
@@ -60,6 +63,7 @@ export default function Ingestion() {
       setRefresh((n) => n + 1);
     } finally {
       setBusy(false);
+      setQueued(null);
     }
   }
 
@@ -95,7 +99,7 @@ export default function Ingestion() {
       delimiter: format === "csv" && delimiter !== "," ? delimiter : undefined,
       columns: mapped,
     };
-    void act(() => dataApi.upload(chosen, options));
+    void act(() => dataApi.upload(chosen, options, undefined, setQueued));
   }
 
   const list = jobs.data?.jobs ?? [];
@@ -293,6 +297,7 @@ export default function Ingestion() {
               </Button>
             </div>
           </div>
+          {queued ? <LabJobProgress job={queued} /> : null}
           {error ? (
             <div className="dl-error" role="alert">
               {error}
@@ -329,7 +334,7 @@ export default function Ingestion() {
         <JobDetail
           job={job}
           busy={busy}
-          onResume={() => void act(() => dataApi.resume(job.id))}
+          onResume={() => void act(() => dataApi.resume(job.id, setQueued))}
           onDelete={() => {
             if (!window.confirm("Delete this job record and its staged files?"))
               return;

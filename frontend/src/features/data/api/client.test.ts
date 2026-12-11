@@ -153,7 +153,7 @@ describe("dataApi", () => {
     expect(calls[0].url).toBe(
       "/api/v1/data/jobs/j/dead-letters?offset=50&limit=25",
     );
-    expect(calls[1].url).toBe("/api/v1/data/jobs/j/resume");
+    expect(calls[1].url).toBe("/api/v1/data/jobs/j/resume?wait=2");
     expect(calls[1].init.method).toBe("POST");
   });
 });
@@ -169,7 +169,7 @@ describe("uploadFile", () => {
     });
     expect(job.id).toBe("job");
     expect(calls[0].url).toBe(
-      "/api/v1/data/ingest?format=csv&name=Upload&symbol=ABC",
+      "/api/v1/data/ingest?format=csv&name=Upload&symbol=ABC&wait=2",
     );
     expect(calls[0].init.method).toBe("POST");
     expect(calls[0].init.body).toBe(file);

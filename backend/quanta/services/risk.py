@@ -5,10 +5,14 @@
   research run of the same owner. They are written once and never updated.
 - **Scenarios** are hypothetical. A historical scenario is refused: it needs validated
   historical data, which this installation does not have.
-- **Reports** run synchronously in the request, under hard limits (simulations,
-  horizon, drawn returns, resamples; `domain/risk/montecarlo.py`). The M3 job queue is
-  bound to research runs (one job per run, one active job per owner), so a risk job
-  there would block the owner's research runs; it is left for a later milestone.
+- **Reports** run as queued lab jobs (labs item 9; services/labjobs.py, kind
+  `risk_report`), under hard limits (simulations, horizon, drawn returns, resamples;
+  `domain/risk/montecarlo.py`), with their own slot, deadline and retries, so a report
+  never blocks a research run. The inputs are checked when the job is queued (404,
+  409); the worker runs `create_report` with the id the job reserved and stores the
+  report in the transaction that closes the job. Monte Carlo steps and resample
+  batches are safe points where a cancelled job stops. `create_report` is also the
+  synchronous path; both compute the same results for the same request.
 
 Every read checks `owner`: another owner's portfolio, scenario or report is a 404, and
 so is a run, dataset or market simulation of another owner named in a request.
@@ -43,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from quanta.core import cancel
 from quanta.db.models import (
     Artifact,
     DatasetVersion,
@@ -56,7 +61,7 @@ from quanta.db.models import (
 from quanta.domain.marketsim.config import MAX_SNAPSHOTS
 from quanta.domain.research import provenance
 from quanta.domain.risk import fixtures, liquidity, portfolio, report, scenarios
-from quanta.services import artifacts, datasets, market_sim
+from quanta.services import artifacts, datasets, labjobs, market_sim
 
 MAX_PORTFOLIOS = 100
 MAX_SCENARIOS = 200
@@ -120,10 +125,10 @@ def limits(owner: str) -> dict:
     return dict(GUEST_LIMITS if datasets.is_guest(owner) else LIMITS)
 
 
-def _capacity(db: Session, model, owner: str, kind: str) -> None:
+def _capacity(db: Session, model, owner: str, kind: str, pending: int = 0) -> None:
     limit = limits(owner)[kind]
     count = db.exec(select(func.count()).select_from(model).where(model.owner == owner)).one()
-    if count >= limit:
+    if count + pending >= limit:
         raise HTTPException(409, f"An owner can keep {limit} {NOUNS[kind]}.")
 
 
@@ -586,17 +591,71 @@ def _method_summary(config: report.RiskConfig, results: dict, methodology: dict)
     }
 
 
-def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
+SYNCHRONOUS = "synchronous, in the API process, under the risk lab's limits"
+QUEUED = "a queued risk_report job, under the risk lab's limits"
+
+
+def _inputs(db: Session, owner: str, payload: ReportCreate, pending: int = 0) -> tuple:
+    """The report's owned inputs (404 for another owner's), within the report cap (409)."""
     held = _owned(db, Portfolio, owner, payload.portfolio_id, "Portfolio")
     scenario_row = None
     if payload.scenario_id is not None:
         scenario_row = _owned(db, Scenario, owner, payload.scenario_id, "Scenario")
     run = _run_record(db, _linked_run(db, owner, payload.run_id)) if payload.run_id else None
-    _capacity(db, RiskReport, owner, "reports")
-    config = payload.config
+    _capacity(db, RiskReport, owner, "reports", pending)
     simulated = None
-    if config.liquidity is not None and config.liquidity.simulation is not None:
-        simulated = _simulated_book(db, owner, config.liquidity.simulation)
+    liquid = payload.config.liquidity
+    if liquid is not None and liquid.simulation is not None:
+        simulated = _simulated_book(db, owner, liquid.simulation)
+    return held, scenario_row, run, simulated
+
+
+def submit_report(db: Session, owner: str, payload: ReportCreate, key: str | None = None):
+    """Queue a report (labs item 9), refused now when the synchronous path would refuse
+    its inputs: another owner's (404) or over the report cap, counting the owner's
+    reports still queued or running (409)."""
+    document = payload.model_dump(mode="json", exclude_unset=True)
+    request = labjobs.digest({"kind": labjobs.RISK_REPORT, "request": document})
+    earlier = labjobs.replay(db, owner, key, labjobs.RISK_REPORT, request)
+    if earlier is not None:
+        return earlier
+    _inputs(db, owner, payload, labjobs.active_count(db, labjobs.RISK_REPORT, owner))
+    job, _ = labjobs.submit(
+        db, owner, labjobs.RISK_REPORT, {"request": document}, key=key, request=request
+    )
+    return job
+
+
+def run_job(engine, held) -> None:
+    """Run a claimed risk-report job and store the report as the job's subject."""
+    payload = ReportCreate.model_validate(held.payload["request"])
+    with Session(engine) as db:
+        if db.get(RiskReport, held.subject_id) is not None:
+            return  # an earlier attempt stored it before its job was closed
+        create_report(
+            db,
+            held.owner,
+            payload,
+            report_id=held.subject_id,
+            fence=lambda session: labjobs.complete(session, held),
+            execution=QUEUED,
+        )
+
+
+def create_report(
+    db: Session,
+    owner: str,
+    payload: ReportCreate,
+    report_id: str | None = None,
+    fence=None,
+    execution: str = SYNCHRONOUS,
+) -> dict:
+    """Compute and store a report: the synchronous path, and what a job runs.
+
+    A job passes the id it reserved and `fence`, which closes the job in the
+    transaction that stores the report (labjobs.complete)."""
+    held, scenario_row, run, simulated = _inputs(db, owner, payload)
+    config = payload.config
     scenario = _scenario_body(scenario_row) if scenario_row is not None else None
     try:
         results = report.assemble(
@@ -617,8 +676,9 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
     methodology = report.clean(report.methodology(config, scenario, results))
     provenance.canonical({"results": results, "methodology": methodology, "config": dumped})
     code, code_source = provenance.code_revision()
+    cancel.checkpoint()  # the last safe point: nothing is written yet
     row = RiskReport(
-        id=str(uuid.uuid4()),
+        id=report_id or str(uuid.uuid4()),
         owner=owner,
         portfolio_id=held.id,
         scenario_id=scenario_row.id if scenario_row is not None else None,
@@ -655,7 +715,7 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
                 "numpy": np.__version__,
                 "scipy": scipy.__version__,
             },
-            "execution": "synchronous, in the API process, under the risk lab's limits",
+            "execution": execution,
             "run": run,
             "simulation": (results.get("liquidity") or {}).get("inputs", {}).get("simulation"),
         },
@@ -685,6 +745,12 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
     )
     db.add(row)
     db.add(artifact)
+    if fence is not None:
+        try:
+            fence(db)  # the job's close, in this transaction (raises labjobs.Lost)
+        except BaseException:
+            db.rollback()
+            raise
     db.commit()
     db.refresh(row)
     db.refresh(artifact)
@@ -774,6 +840,7 @@ def delete_report(db: Session, owner: str, report_id: str) -> None:
     for artifact in artifacts.produced_by(db, artifacts.RISK_REPORT, row.id):
         db.delete(artifact)
     db.delete(row)
+    labjobs.delete_for(db, labjobs.RISK_REPORT, report_id)
     db.commit()
 
 

@@ -1,13 +1,18 @@
 """Ingestion jobs (M5): an adapter's pages become an immutable dataset version.
 
-**Where a job runs: synchronously, in the request, under hard caps.** M3's worker queue
-(services/jobs.py) is built for research runs: one job per run (`run_id` unique) and one
-active job per owner (`active_owner` unique). An ingestion job there would block its
-owner's research runs, and a second job kind needs a schema change (migration 0006 is
-another milestone's). So an ingestion runs in the request that starts or resumes it,
-bounded by `limits()`: upload size, rows, pages and a wall-clock budget. When the
-budget runs out between pages, the job is `paused` with its checkpoint, and a resume
-continues it. Guests get small caps and no REST source.
+**Where a job runs: as a queued lab job, under hard caps (labs item 9).** Starting or
+resuming an ingestion checks the request (upload size, quota, target dataset, REST
+host), stages the source, writes the record `queued` and queues a lab job (kind
+`ingestion`, services/labjobs.py) in the same transaction. The worker runs the pages
+with its own slot, so an ingestion never blocks a research run, bounded by `limits()`
+as before: upload size, rows, pages and the work budget of one run
+(`limits()["seconds"]`). When the budget runs out between pages, the record is
+`paused` with its checkpoint, and a resume (another job) continues it; the job's
+deadline is a hard stop that pauses it the same way. Each page is a safe point where
+a cancelled job stops (the record fails, resumable); a job whose worker died is
+queued again and resumes from its last saved page. Guests get small caps, a shorter
+deadline and no REST source. `start` and `resume` still run an ingestion
+synchronously, in the caller; both paths give the same version for the same source.
 
 **A job, page by page.** Each page is fetched (a REST page with retry and backoff),
 normalised (`domain/data/ingest.normalize`), and staged in the job's scratch area as
@@ -23,9 +28,10 @@ removed; the dead letters stay until the job is deleted.
 producer `data_ingestion`), its state in the `provenance` JSON, the one artifact row
 that changes after it is written. Its files are in `blob_store.SCRATCH`.
 
-States: `running`, then `completed`, `paused` (the time budget ran out) or `failed`
-(`resumable` says whether a resume can help). A `running` job whose request died is
-resumable once it has not been updated for `STALE_SECONDS`.
+States: `queued` (waiting for its lab job), `running`, then `completed`, `paused` (the
+time budget or deadline ran out) or `failed` (`resumable` says whether a resume can
+help). A `running` job whose request died is resumable once it has not been updated
+for `STALE_SECONDS`, unless a lab job still works on it.
 
 **Actions and statements** (build-queue item 2). With `kind` `actions` or `statements`
 a job reads corporate actions or financial statements the same way, page by page
@@ -48,9 +54,12 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 from sqlmodel import Session
 
+from quanta.core import cancel
 from quanta.db.models import Artifact
 from quanta.domain.data import ingest, ingest_reference
-from quanta.services import adapters, blob_store, datasets, market_sim
+from quanta.execution.control import Stopped
+from quanta.services import adapters, blob_store, datasets, labjobs, market_sim
+from quanta.services import jobs as job_queue
 from quanta.services.adapters import IngestSettings, RestIngest  # noqa: F401  (re-exported)
 
 log = logging.getLogger("quanta.data")
@@ -191,8 +200,14 @@ class _Stop(Exception):
         self.resumable = resumable
 
 
-def start(db: Session, owner: str, adapter: adapters.SourceAdapter, settings: IngestSettings):
-    """Create a job for `adapter` and run it as far as the caps allow. Returns its view.
+def _prepare(
+    db: Session,
+    owner: str,
+    adapter: adapters.SourceAdapter,
+    settings: IngestSettings,
+    initial: str,
+) -> Artifact:
+    """Check a new ingestion, stage its source and build its record (not yet saved).
 
     Refuses before creating anything: a source over the size cap (413), over the quota
     or onto a taken name (409), or into another owner's dataset (404)."""
@@ -207,7 +222,7 @@ def start(db: Session, owner: str, adapter: adapters.SourceAdapter, settings: In
     if data is not None:
         blob_store.SCRATCH.write(job_id, "source", data)
     state = {
-        "state": "running",
+        "state": initial,
         "resumable": True,
         "settings": adapter.settings.model_dump(mode="json"),
         "source": source,
@@ -221,8 +236,9 @@ def start(db: Session, owner: str, adapter: adapters.SourceAdapter, settings: In
         "error": None,
         "started_at": None,
         "finished_at": None,
+        "updated_at": _now(),
     }
-    row = Artifact(
+    return Artifact(
         id=job_id,
         owner=owner,
         kind=JOB_KIND,
@@ -234,46 +250,202 @@ def start(db: Session, owner: str, adapter: adapters.SourceAdapter, settings: In
         producer_id=job_id,
         provenance=state,
     )
-    _save(db, row, state)
-    try:
-        return _run(db, row, adapter, caps)
-    finally:
-        adapter.close()
 
 
-def resume(db: Session, owner: str, job_id: str) -> dict:
-    """Continue a paused or failed job from its last checkpoint."""
-    row = _job(db, owner, job_id)
-    state = row.provenance
-    if state["state"] == "completed":
-        raise HTTPException(409, "This job has completed.")
-    if not state["resumable"]:
-        raise HTTPException(409, f"This job cannot be resumed: {state.get('error')}")
-    if state["state"] == "running" and _age(state) < STALE_SECONDS:
-        raise HTTPException(409, "This job is running.")
-    settings = IngestSettings(**state["settings"])
-    data = None
-    if settings.format != "rest":
-        try:
-            data = blob_store.SCRATCH.read(job_id, "source")
-        except FileNotFoundError:
-            raise HTTPException(409, "The job's staged source is gone; upload it again.") from None
-    adapter = adapters.build(
-        settings, data, state["source"].get("url"), state["source"].get("filename") or ""
-    )
+def start(db: Session, owner: str, adapter: adapters.SourceAdapter, settings: IngestSettings):
+    """Create a job for `adapter` and run it now, in the caller, as far as the caps
+    allow (the synchronous path). Returns its view."""
+    row = _prepare(db, owner, adapter, settings, "running")
+    _save(db, row, row.provenance)
     try:
         return _run(db, row, adapter, limits(owner))
     finally:
         adapter.close()
 
 
-def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict) -> dict:
+# ---------------------------------------------------------------- as a queued job
+
+
+def _request(adapter: adapters.SourceAdapter, settings: IngestSettings) -> str:
+    source = adapter.source()
+    return labjobs.digest(
+        {
+            "kind": labjobs.INGESTION,
+            "settings": settings.model_dump(mode="json"),
+            "sha256": source["sha256"],
+            "url": source.get("url"),
+        }
+    )
+
+
+def submit(
+    db: Session,
+    owner: str,
+    adapter: adapters.SourceAdapter,
+    settings: IngestSettings,
+    key: str | None = None,
+):
+    """Queue a new ingestion (labs item 9): checked, staged and recorded `queued` now,
+    with its lab job in the same transaction; the pages run in the worker."""
+    request = _request(adapter, settings)
+    earlier = labjobs.replay(db, owner, key, labjobs.INGESTION, request)
+    if earlier is not None:
+        return earlier
+    row = _prepare(db, owner, adapter, settings, "queued")
+    try:
+        job, _ = labjobs.submit(
+            db,
+            owner,
+            labjobs.INGESTION,
+            {"action": "start"},
+            subject_id=row.id,
+            key=key,
+            request=request,
+            rows=(row,),
+        )
+    except BaseException:
+        if db.get(Artifact, row.id) is None:
+            blob_store.SCRATCH.drop(row.id)
+        raise
+    return job
+
+
+def submit_resume(db: Session, owner: str, job_id: str, key: str | None = None):
+    """Queue a resume of a paused or failed ingestion from its last checkpoint."""
+    request = labjobs.digest({"kind": labjobs.INGESTION, "resume": job_id})
+    earlier = labjobs.replay(db, owner, key, labjobs.INGESTION, request)
+    if earlier is not None:
+        return earlier
+    row = _job(db, owner, job_id)
+    _resumable(db, row)
+    state = row.provenance
+    if state["settings"]["format"] != "rest" and "source" not in blob_store.SCRATCH.names(job_id):
+        raise HTTPException(409, "The job's staged source is gone; upload it again.")
+    row.provenance = {**state, "state": "queued", "error": None, "updated_at": _now()}
+    job, _ = labjobs.submit(
+        db,
+        owner,
+        labjobs.INGESTION,
+        {"action": "resume"},
+        subject_id=row.id,
+        key=key,
+        request=request,
+        rows=(row,),
+    )
+    return job
+
+
+def run_job(engine, held):
+    """Run a claimed ingestion job from the record's last checkpoint.
+
+    Returns None when the ingestion completed, or ("failed", why) when it ended
+    failed or paused: the job fails, the record says how to go on."""
+    with Session(engine) as db:
+        row = db.get(Artifact, held.subject_id)
+        if row is None or row.kind != JOB_KIND:
+            raise HTTPException(404, "Ingestion job not found.")
+        state = row.provenance
+        if state["state"] == "completed":
+            return None
+        try:
+            if state["settings"]["format"] == "rest":
+                check_rest(row.owner, state["source"].get("url") or "")
+            adapter = _adapter(row)
+        except HTTPException as error:
+            failed = _fail(db, row, state, str(error.detail), resumable=True)
+            return labjobs.FAILED, failed["error"]
+        # The same caps as the synchronous path, so both give the same record. The job's
+        # lease, not the age of the scratch lock, says whether another worker still
+        # works on it.
+        try:
+            ended = _run(db, row, adapter, limits(row.owner), job_queue.LEASE_SECONDS)
+        finally:
+            adapter.close()
+        if ended["state"] == "completed":
+            return None
+        return labjobs.FAILED, ended["error"]
+
+
+def job_settled(db: Session, job_id: str, outcome: str, message: str) -> None:
+    """A lab job ended without running the record (labjobs._settled): cancelled while
+    queued, or recovered after its worker died. The caller commits."""
+    row = db.get(Artifact, job_id)
+    if row is None or row.kind != JOB_KIND or row.provenance["state"] == "completed":
+        return
+    state = row.provenance
+    if outcome == "requeued":
+        state = {**state, "state": "queued", "error": None}
+    else:
+        state = {
+            **state,
+            "state": "failed",
+            "resumable": True,
+            "error": f"{message} Resume to continue from the last saved page.",
+        }
+    row.provenance = {**state, "updated_at": _now()}
+    db.add(row)
+
+
+def cancel_job(db: Session, owner: str, job_id: str) -> dict:
+    """Cancel the lab job working on an ingestion; the record keeps its checkpoint."""
+    row = _job(db, owner, job_id)
+    active = labjobs.active_for(db, labjobs.INGESTION, row.id)
+    if active is None:
+        raise HTTPException(409, "This ingestion is not queued or running.")
+    labjobs.cancel(db, owner, active.id)
+    return job(db, owner, job_id)
+
+
+def _adapter(row: Artifact) -> adapters.SourceAdapter:
+    state = row.provenance
+    settings = IngestSettings(**state["settings"])
+    data = None
+    if settings.format != "rest":
+        try:
+            data = blob_store.SCRATCH.read(row.id, "source")
+        except FileNotFoundError:
+            raise HTTPException(409, "The job's staged source is gone; upload it again.") from None
+    return adapters.build(
+        settings, data, state["source"].get("url"), state["source"].get("filename") or ""
+    )
+
+
+def _resumable(db: Session, row: Artifact) -> None:
+    state = row.provenance
+    if state["state"] == "completed":
+        raise HTTPException(409, "This job has completed.")
+    if labjobs.active_for(db, labjobs.INGESTION, row.id) is not None:
+        raise HTTPException(409, "This job is queued or running.")
+    if not state["resumable"]:
+        raise HTTPException(409, f"This job cannot be resumed: {state.get('error')}")
+    if state["state"] == "running" and _age(state) < STALE_SECONDS:
+        raise HTTPException(409, "This job is running.")
+
+
+def resume(db: Session, owner: str, job_id: str) -> dict:
+    """Continue a paused or failed job from its last checkpoint, now, in the caller."""
+    row = _job(db, owner, job_id)
+    _resumable(db, row)
+    adapter = _adapter(row)
+    try:
+        return _run(db, row, adapter, limits(owner))
+    finally:
+        adapter.close()
+
+
+def _run(
+    db: Session,
+    row: Artifact,
+    adapter: adapters.SourceAdapter,
+    caps: dict,
+    stale_seconds: float = STALE_SECONDS,
+) -> dict:
     job_id = row.id
     deadline = time.monotonic() + caps["seconds"]
     settings = adapter.settings
     rules = settings.rules()
     try:
-        with blob_store.SCRATCH.lock(job_id, STALE_SECONDS):
+        with blob_store.SCRATCH.lock(job_id, stale_seconds):
             state = {
                 **row.provenance,
                 "state": "running",
@@ -291,6 +463,8 @@ def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict
                 checkpoint = state["checkpoint"]
                 while not checkpoint["done"]:
                     index = checkpoint["pages_done"]
+                    # A safe point of a queued job: the last page is saved (core/cancel.py).
+                    cancel.checkpoint(index, None, "pages")
                     if index >= caps["pages"]:
                         raise _Stop(f"The source has more than {caps['pages']} pages.", False)
                     adapter.retries = 0
@@ -339,6 +513,9 @@ def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict
                         _save(db, row, state)
                         return view(row)
                 return _finish(db, row, state)
+            except Stopped as stop:
+                _stopped(db, row, state, stop.reason, caps)
+                raise
             except ingest.SchemaError as error:
                 return _fail(db, row, state, str(error), resumable=False)
             except _Stop as error:
@@ -360,6 +537,28 @@ def _run(db: Session, row: Artifact, adapter: adapters.SourceAdapter, caps: dict
                 )
     except blob_store.Busy:
         raise HTTPException(409, "This job is running.") from None
+
+
+def _stopped(db: Session, row: Artifact, state: dict, reason: str, caps: dict) -> None:
+    """Record where a stopped job's ingestion stands; its last page is saved."""
+    db.rollback()
+    pages = state["checkpoint"]["pages_done"]
+    if reason == "deadline":
+        changes = {
+            "state": "paused",
+            "error": f"Paused at its job's deadline after page {pages}. Resume to continue.",
+        }
+    elif reason == "cancelled":
+        changes = {
+            "state": "failed",
+            "resumable": True,
+            "error": f"Cancelled by its owner after page {pages}. Resume to continue from there.",
+        }
+    elif reason == "released":
+        changes = {"state": "queued", "error": None}
+    else:
+        return  # lost: another attempt works on the record now
+    _save(db, row, {**state, **changes})
 
 
 def _columns(settings: IngestSettings, available, rules: ingest.Rules) -> dict[str, str]:
@@ -565,7 +764,9 @@ def jobs(db: Session, owner: str) -> dict:
 
 
 def job(db: Session, owner: str, job_id: str) -> dict:
-    return view(_job(db, owner, job_id))
+    """The record, with the lab job that last worked on it (None for older records)."""
+    row = _job(db, owner, job_id)
+    return view(row) | {"job": labjobs.view(labjobs.latest_for(db, labjobs.INGESTION, row.id))}
 
 
 def dead_letters(db: Session, owner: str, job_id: str, offset: int = 0, limit: int = 100) -> dict:
@@ -595,10 +796,13 @@ def dead_letters(db: Session, owner: str, job_id: str, offset: int = 0, limit: i
 def delete(db: Session, owner: str, job_id: str) -> None:
     """Delete a job and its staged files and dead letters; its dataset version stays."""
     row = _job(db, owner, job_id)
+    if labjobs.active_for(db, labjobs.INGESTION, row.id) is not None:
+        raise HTTPException(409, "This job is queued or running. Cancel it first.")
     if row.provenance["state"] == "running" and _age(row.provenance) < STALE_SECONDS:
         raise HTTPException(409, "This job is running.")
     blob_store.SCRATCH.drop(job_id)
     db.delete(row)
+    labjobs.delete_for(db, labjobs.INGESTION, job_id)
     db.commit()
 
 
@@ -623,5 +827,7 @@ def usage(db: Session, owner: str) -> dict:
         },
         "limits": {k: caps[k] for k in ("upload_bytes", "rows", "pages", "seconds", "rest")},
         "formats": ["csv", "parquet", *(["rest"] if caps["rest"] else [])],
-        "mode": "synchronous",
+        "mode": "queued",
+        "job": labjobs.policy(labjobs.INGESTION).view()
+        | {"deadline_for_owner": labjobs.policy(labjobs.INGESTION).deadline_for(owner)},
     }

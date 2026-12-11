@@ -1,5 +1,8 @@
 """Data lab API: owner-scoped datasets, point-in-time reads and quality checks (M4);
-ingestion jobs, version diffs, deletion and quotas (M5).
+ingestion jobs, version diffs, deletion and quotas (M5). An ingestion, started or
+resumed, runs as a queued lab job (labs item 9): the request answers with the job's
+record when it ends within `wait` seconds, as before, and otherwise with the lab job
+(202; GET /api/v1/labs/jobs/{id}, or the record's `job`).
 
 Every response about synthetic data carries `synthetic: true` and a label saying it is
 not historical; user-supplied data carries `origin: user_supplied` and its own label,
@@ -17,12 +20,13 @@ from pydantic import ValidationError
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
+from quanta.api.routes.lab_jobs import IdempotencyKey, Wait
 from quanta.core import auth
 from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
 from quanta.domain.data.quality import QualityConfig
-from quanta.services import adapters, dataset_diff, ingestion
+from quanta.services import adapters, dataset_diff, ingestion, labjobs
 from quanta.services import datasets as service
 
 router = APIRouter(prefix="/api/v1/data", tags=["Data lab"])
@@ -288,6 +292,7 @@ def _settings(model, **fields):
 @router.post("/ingest", status_code=201)
 async def ingest(
     request: Request,
+    response: Response,
     format: Literal["csv", "parquet"] = "csv",
     kind: Literal["bars", "actions", "statements"] = "bars",
     name: str | None = Query(None, max_length=120),
@@ -301,13 +306,16 @@ async def ingest(
     synthetic: bool = False,
     page_rows: int | None = Query(None, ge=1, le=50_000),
     columns: str | None = Query(None, max_length=2000, description="JSON: field -> column."),
+    wait: float | None = Wait,
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
     """Ingest the request body, a CSV or Parquet file, as a new dataset (`name`) or a new
-    version of one (`dataset_id`). Runs in the request under the owner's caps and returns
-    the job: `completed`, `paused` (resume it) or `failed` (see `error`).
+    version of one (`dataset_id`). Runs as a queued job under the owner's caps; returns
+    the record once the job ends within `wait` seconds: `completed`, `paused` (resume
+    it) or `failed` (see `error`); otherwise 202 with the lab job.
 
     `kind` says what the file holds: bars (the default), corporate actions or financial
     statements. Actions and statements go into an ingested dataset (`dataset_id`)."""
@@ -345,16 +353,22 @@ async def ingest(
         columns=mapping,
     )
     adapter = adapters.build(settings, bytes(body), None, filename or f"upload.{format}")
-    return await run_in_threadpool(ingestion.start, db, account, adapter, settings)
+    job = await run_in_threadpool(ingestion.submit, db, account, adapter, settings, idempotency_key)
+    return await run_in_threadpool(
+        labjobs.respond, db, account, response, job, wait, lambda i: ingestion.job(db, account, i)
+    )
 
 
 @router.post("/ingest/rest", status_code=201)
 def ingest_rest(
     payload: dict,
     request: Request,
+    response: Response,
+    wait: float | None = Wait,
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
     """Ingest JSON pages from an allowed https REST source (signed-in owners only)."""
     _limit(request, user)
@@ -364,7 +378,10 @@ def ingest_rest(
     ingestion.check_rest(account, request_.url)
     settings = adapters.IngestSettings(**request_.model_dump(exclude={"url"}))
     adapter = adapters.RestAdapter(request_.url, settings)
-    return ingestion.start(db, account, adapter, adapter.settings)
+    job = ingestion.submit(db, account, adapter, adapter.settings, idempotency_key)
+    return labjobs.respond(
+        db, account, response, job, wait, lambda i: ingestion.job(db, account, i)
+    )
 
 
 @router.get("/jobs")
@@ -381,16 +398,32 @@ def job(job_id: str, account: str = Depends(owner), db: Session = Depends(get_se
 def resume(
     job_id: str,
     request: Request,
+    response: Response,
+    wait: float | None = Wait,
     account: str = Depends(owner),
     user: User | None = Depends(auth.optional_user),
     db: Session = Depends(get_session),
+    idempotency_key: str | None = IdempotencyKey,
 ):
-    """Continue a paused or failed job from its last checkpoint, without duplicating rows."""
+    """Continue a paused or failed job from its last checkpoint, without duplicating rows.
+
+    Queued as a lab job: 200 with the record when it ends within `wait` seconds,
+    otherwise 202 with the lab job."""
     _limit(request, user)
     found = ingestion.job(db, account, job_id)
     if found["format"] == "rest":
         ingestion.check_rest(account, found["source"]["url"] or "")
-    return ingestion.resume(db, account, job_id)
+    job = ingestion.submit_resume(db, account, job_id, idempotency_key)
+    return labjobs.respond(
+        db, account, response, job, wait, lambda i: ingestion.job(db, account, i), status=200
+    )
+
+
+@router.post("/jobs/{job_id}/cancel", status_code=202)
+def cancel(job_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
+    """Cancel the queued or running lab job of an ingestion; the record keeps its last
+    saved page and can be resumed. 409 when no job works on it."""
+    return ingestion.cancel_job(db, account, job_id)
 
 
 @router.get("/jobs/{job_id}/dead-letters")

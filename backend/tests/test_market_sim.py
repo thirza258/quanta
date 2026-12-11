@@ -519,7 +519,7 @@ def test_the_api_runs_stores_pages_and_replays_a_simulation(client):
     from sqlmodel import select
 
     defaults = client.get(f"{MARKETS}/defaults").json()
-    assert defaults["limits"]["agents"] == MAX_AGENTS and defaults["run"] == "synchronous"
+    assert defaults["limits"]["agents"] == MAX_AGENTS and defaults["run"] == "queued"
     assert defaults["codes"]["EVENT_LIMIT"] == 110
     with DB(engine) as db:
         runs = len(db.exec(select(TradingRun)).all())
