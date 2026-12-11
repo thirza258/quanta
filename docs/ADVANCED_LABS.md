@@ -187,7 +187,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `1b53c0d` | 2026-12-11 | Item 11     | Stream pipelines: simulated, replayed and hand-written sources; schema, time, dedup, watermark and retry stages with backpressure and dead letters; dataset and simulator sinks; runs as lab jobs | |
 | `86c7c16` | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
 | `b8fa1f3` | 2026-12-11 | Item 11     | Lab layouts: resizable splits, collapsible and reorderable Workbench overview panels, layouts kept per page | |
-| pending   | 2026-12-11 | Item 11     | Pinned lab pages and lab keyboard shortcuts | |
+| `c1bcbbc` | 2026-12-11 | Item 11     | Pinned lab pages and lab keyboard shortcuts | |
 
 ## Verification
 
