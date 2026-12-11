@@ -1003,6 +1003,9 @@ def _prepare(db: Session, owner: str, training: _Training, note: str) -> dict:
                 "engine": prov.get("engine"),
                 "runtime": prov.get("runtime"),
                 "quanta_version": prov.get("quanta_version"),
+                # Recorded by runs since item 13; null for runs stored before.
+                "hardware": prov.get("hardware"),
+                "packages": prov.get("packages"),
             },
             "evaluation": report,
             "evaluation_sha256": provenance.digest(report),

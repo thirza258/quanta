@@ -155,6 +155,97 @@ def lineage_environment() -> dict:
     }
 
 
+def _cpu_model() -> str | None:
+    """The processor's marketing name, or None when the platform does not say."""
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8") as cpuinfo:
+            for line in cpuinfo:
+                if line.lower().startswith(("model name", "hardware", "processor\t: ")):
+                    name = line.split(":", 1)[1].strip()
+                    if name and not name.isdigit():
+                        return name[:200]
+    except OSError:
+        pass
+    if platform.system() == "Darwin":
+        try:
+            result = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip()[:200]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return (platform.processor() or "").strip()[:200] or None
+
+
+def _memory_bytes() -> int | None:
+    """Physical memory of the host, or None."""
+    try:
+        pages, size = os.sysconf("SC_PHYS_PAGES"), os.sysconf("SC_PAGE_SIZE")
+        if pages > 0 and size > 0:
+            return int(pages * size)
+    except (ValueError, OSError, AttributeError):
+        pass
+    if platform.system() == "Darwin":
+        try:
+            result = subprocess.run(
+                ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=2
+            )
+            if result.returncode == 0 and result.stdout.strip().isdigit():
+                return int(result.stdout.strip())
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return None
+
+
+def _memory_limit_bytes() -> int | None:
+    """A container's memory limit (cgroup v2, then v1), or None when there is none."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            value = Path(path).read_text().strip()
+        except OSError:
+            continue
+        if value.isdigit() and int(value) < 1 << 60:
+            return int(value)
+    return None
+
+
+@lru_cache(maxsize=1)
+def hardware() -> dict:
+    """The machine a run executed on: CPU model, logical CPUs and memory.
+
+    Recorded beside the environment snapshot, never inside it: `environment_id`
+    (contracts/ids.py) and rerun verdicts do not depend on the hardware, and runs stored
+    before these facts existed show them as not recorded. Nothing here may fail a run."""
+    return {
+        "cpu_model": _cpu_model(),
+        "cpu_count": os.cpu_count(),
+        "memory_bytes": _memory_bytes(),
+        "memory_limit_bytes": _memory_limit_bytes(),
+    }
+
+
+@lru_cache(maxsize=1)
+def packages() -> dict:
+    """The Python distributions installed where the run executed, as `name==version`.
+
+    Sorted by normalised name, with their count and a SHA-256 over the list, so two runs
+    compare by digest and a report can list the differences. Beside the environment
+    snapshot, like `hardware`."""
+    from importlib import metadata
+
+    found: dict[str, str] = {}
+    for dist in metadata.distributions():
+        name = (dist.metadata.get("Name") or "").strip()
+        if name:
+            found.setdefault(name.lower().replace("_", "-"), f"{name}=={dist.version}")
+    items = [found[key] for key in sorted(found)]
+    return {"count": len(items), "sha256": digest(items), "items": items}
+
+
 def compare(original: dict, rerun: dict) -> dict:
     """Explain whether a rerun reproduced the original, and if not, which input moved."""
     first, second = original["provenance"], rerun["provenance"]

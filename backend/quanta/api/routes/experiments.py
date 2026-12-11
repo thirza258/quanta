@@ -140,6 +140,12 @@ def fork(
     return service.fork(db, account, experiment_id, payload)
 
 
+@router.get("/experiments/{experiment_id}/edits")
+def edits(experiment_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
+    """The audited edits made to an experiment after its first result, newest first."""
+    return service.edits(db, account, experiment_id)
+
+
 @router.post("/runs/{run_id}/cancel", status_code=202)
 def cancel(run_id: str, account: str = Depends(owner), db: Session = Depends(get_session)):
     """Cancel a queued or running run. Idempotent; another owner's run is a 404."""

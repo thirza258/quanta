@@ -89,6 +89,21 @@
   line-height: 1.6;
 }
 
+/* Installed packages and their differences from the current environment. */
+.rx-packages {
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rx-details + .rx-details {
+  margin-top: 8px;
+}
+
 /* The experiment header's "Forked from" and "Forks" line. */
 .xd-lineage {
   margin-top: 4px;

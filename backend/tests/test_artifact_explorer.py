@@ -25,7 +25,7 @@ from quanta.domain.research import provenance
 from quanta.main import app
 from quanta.services import experiments
 from sqlmodel import Session
-from test_research_registry import API, completed, finish, rerun
+from test_research_registry import API, completed, edit_run, finish, rerun
 
 ARTIFACTS = f"{API}/artifacts"
 
@@ -229,10 +229,9 @@ def test_bytes_that_no_longer_verify_are_refused(client):
     _, run = completed(client, title="Tampered")
     [item] = listing(client, run_id=run["id"])["artifacts"]
     with Session(engine) as db:
-        row = db.get(ResearchRun, run["id"])
-        row.results = {**row.results, "valid": not row.results["valid"]}
-        db.add(row)
-        db.commit()
+        results = db.get(ResearchRun, run["id"]).results
+    # An outside write: the ORM refuses changes to a finished run.
+    edit_run(run["id"], results={**results, "valid": not results["valid"]})
     response = client.get(f"{ARTIFACTS}/{item['id']}/download")
     assert response.status_code == 409
     assert "SHA-256" in response.json()["detail"]

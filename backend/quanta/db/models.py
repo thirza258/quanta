@@ -281,7 +281,7 @@ class ResearchTrial(SQLModel, table=True):
 
 
 class ImmutableRow(RuntimeError):
-    """A registry row was changed outside its audited fields."""
+    """A guarded row (registry, finished run, experiment edit) was changed outside its audited fields."""
 
 
 class Model(SQLModel, table=True):
@@ -380,6 +380,55 @@ def _refuse_changes(mapper, connection, target) -> None:
 
 for _table in _MUTABLE:
     event.listen(_table, "before_update", _refuse_changes)
+
+
+# A run's outcome is final (PRD §14: experiment metadata stays immutable after
+# completion). Once a run is completed, failed or interrupted, the ORM refuses any change
+# to its row. Raw SQL is not stopped by this guard; migrations are the only such writers.
+FINISHED_RUN = frozenset({"completed", "failed", "interrupted"})
+
+
+def _refuse_finished_run_changes(mapper, connection, target) -> None:
+    state = sa_inspect(target)
+    history = state.attrs.status.history
+    before = (history.deleted or history.unchanged or (target.status,))[0]
+    if before not in FINISHED_RUN:
+        return
+    changed = sorted(attr.key for attr in state.attrs if attr.history.has_changes())
+    if changed:
+        raise ImmutableRow(
+            f"Run {target.id} is {before} and immutable; refused a change to {', '.join(changed)}."
+        )
+
+
+event.listen(ResearchRun, "before_update", _refuse_finished_run_changes)
+
+
+class ExperimentEdit(SQLModel, table=True):
+    """One audited change to an experiment after its first result (revision 0012).
+
+    Before an experiment has a completed run its title, specification and notebook are a
+    draft. Afterwards every change to them is kept here, numbered per experiment, with
+    the values before and after (a specification by its SHA-256 and strategy version),
+    and the completed run current at the time. Rows are written once, never updated, and
+    go with their experiment when it is deleted. No foreign key, like `experimentlink`."""
+
+    __table_args__ = (
+        UniqueConstraint("experiment_id", "number", name="uq_experimentedit_experiment_number"),
+    )
+    id: str = Field(primary_key=True)
+    experiment_id: str = Field(index=True)
+    owner: str = Field(index=True)
+    number: int
+    fields: list = Field(sa_column=Column(JSON, nullable=False))
+    before: dict = Field(sa_column=Column(JSON, nullable=False))
+    after: dict = Field(sa_column=Column(JSON, nullable=False))
+    current_run_id: str | None = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+event.listen(ExperimentEdit, "before_update", _refuse_changes)
+_MUTABLE[ExperimentEdit] = set()
 
 
 class Strategy(SQLModel, table=True):

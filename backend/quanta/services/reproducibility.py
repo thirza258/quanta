@@ -319,6 +319,9 @@ def environment() -> dict:
         "git_commit": commit,
         "code_revision_source": source,
         "worker": jobs.MODE if jobs.MODE in jobs.MODES else "embedded",
+        "hardware": provenance.hardware(),
+        "packages": provenance.packages(),
     }
-    # The id a run made here would record (contracts/ids.py): `worker` is not part of it.
+    # The id a run made here would record (contracts/ids.py): `worker`, `hardware` and
+    # `packages` are not part of it.
     return {**snapshot, "environment_id": ids.environment_id(snapshot)}

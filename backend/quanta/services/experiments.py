@@ -36,6 +36,7 @@ from quanta.contracts import ids
 from quanta.core.config import DATA_DIR
 from quanta.db.models import (
     DatasetVersion,
+    ExperimentEdit,
     ExperimentLink,
     Model,
     ModelVersion,
@@ -384,7 +385,24 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
         # Lineage (M2): the experiment this one was forked from, and those forked from it.
         "parent": parent,
         "children": children,
+        # Audited edits after the first result (item 13), newest first.
+        "edits": _edits_summary(db, exp.id),
     }
+
+
+def _edits_summary(db: Session, experiment_id: str) -> dict:
+    count = db.exec(
+        select(func.count())
+        .select_from(ExperimentEdit)
+        .where(ExperimentEdit.experiment_id == experiment_id)
+    ).one()
+    rows = db.exec(
+        select(ExperimentEdit)
+        .where(ExperimentEdit.experiment_id == experiment_id)
+        .order_by(ExperimentEdit.number.desc())
+        .limit(EDITS_SHOWN)
+    ).all()
+    return {"count": count, "items": [_edit_view(row) for row in rows]}
 
 
 def _links(db: Session, experiment_id: str) -> list[ExperimentLink]:
@@ -529,15 +547,78 @@ def create(db: Session, owner: str, payload: ExperimentCreate, key: str | None =
     return _detail(db, exp)
 
 
+EDITS_SHOWN = 50
+
+
+def _audited(exp: ResearchExperiment) -> dict:
+    """The parts of an experiment an edit after its first result is recorded for."""
+    return {
+        "title": exp.title,
+        "spec_sha256": provenance.digest(exp.spec),
+        "strategy_version_id": exp.strategy_version_id,
+        "conclusion": exp.notebook.get("conclusion") or "",
+        "limitations": exp.notebook.get("limitations") or "",
+        "decision": exp.notebook.get("decision") or "",
+    }
+
+
+def _record_edit(db: Session, exp: ResearchExperiment, before: dict, current: str) -> None:
+    """Keep the change as an audited edit (PRD §14), numbered per experiment."""
+    after = _audited(exp)
+    fields = [key for key in before if before[key] != after[key]]
+    if not fields:
+        return
+    last = db.exec(
+        select(func.max(ExperimentEdit.number)).where(ExperimentEdit.experiment_id == exp.id)
+    ).one()
+    db.add(
+        ExperimentEdit(
+            id=str(uuid.uuid4()),
+            experiment_id=exp.id,
+            owner=exp.owner,
+            number=(last or 0) + 1,
+            fields=fields,
+            before={key: before[key] for key in fields},
+            after={key: after[key] for key in fields},
+            current_run_id=current,
+        )
+    )
+
+
+def _edit_view(row: ExperimentEdit) -> dict:
+    return {
+        "number": row.number,
+        "fields": row.fields,
+        "before": row.before,
+        "after": row.after,
+        "current_run_id": row.current_run_id,
+        "created_at": row.created_at,
+    }
+
+
+def edits(db: Session, owner: str, experiment_id: str) -> dict:
+    """Every audited edit of an experiment, newest first."""
+    exp = _owned(db, owner, experiment_id)
+    rows = db.exec(
+        select(ExperimentEdit)
+        .where(ExperimentEdit.experiment_id == exp.id)
+        .order_by(ExperimentEdit.number.desc())
+    ).all()
+    return {"experiment_id": exp.id, "edits": [_edit_view(row) for row in rows]}
+
+
 def update(db: Session, owner: str, experiment_id: str, payload: ExperimentUpdate) -> dict:
     exp = _owned(db, owner, experiment_id)
+    current = _current(_runs(db, exp.id))
+    # After the first result, the experiment's metadata changes only by audited edits.
+    before = _audited(exp) if current is not None else None
     data = payload.model_dump(exclude_unset=True)
     pointed = payload.strategy_version_id
     if pointed is not None:
         # Checked before anything changes: another owner's version is a 404.
         strategies.owned_version(db, owner, pointed)
     if data.get("hypothesis") is not None and data["hypothesis"] != exp.hypothesis:
-        if _current(_runs(db, exp.id)) is not None:
+        if current is not None:
             raise HTTPException(
                 409,
                 "The hypothesis was registered before the first result and is now locked. "
@@ -556,8 +637,17 @@ def update(db: Session, owner: str, experiment_id: str, payload: ExperimentUpdat
     if payload.notebook is not None:
         exp.notebook = {**exp.notebook, **payload.notebook.model_dump(exclude_unset=True)}
     exp.updated_at = _now()
+    if before is not None:
+        _record_edit(db, exp, before, current.id)
     db.add(exp)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two edits numbered at once: neither is lost silently; the later one is refused.
+        db.rollback()
+        raise HTTPException(
+            409, "The experiment was edited at the same time. Reload it and try again."
+        ) from None
     db.refresh(exp)
     return _detail(db, exp)
 
@@ -574,6 +664,8 @@ def delete(db: Session, owner: str, experiment_id: str) -> dict:
     # Its links go with it, as parent and as child; its children remain, without a parent.
     for link in _links(db, exp.id):
         db.delete(link)
+    for row in db.exec(select(ExperimentEdit).where(ExperimentEdit.experiment_id == exp.id)):
+        db.delete(row)
     for run in runs:
         db.delete(run)
     db.flush()
@@ -1495,6 +1587,10 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             "runtime": os.getenv("QUANTA_SANDBOX", "guided"),
             "git_commit": commit,
             "code_revision_source": revision_source,
+            # Beside the environment snapshot (contracts/ids.py), so `environment_id` and
+            # rerun verdicts do not depend on them.
+            "hardware": provenance.hardware(),
+            "packages": provenance.packages(),
             "dataset": {
                 "kind": datasets.SNAPSHOT if "store" in described else spec.dataset.kind,
                 "key": version.key,

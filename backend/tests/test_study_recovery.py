@@ -40,6 +40,7 @@ from quanta.main import app
 from quanta.services import experiments, jobs
 from quanta.services import studies as study_service
 from sqlalchemy import create_engine, inspect
+from sqlalchemy import update as sa_update
 from sqlmodel import Session, select
 from test_model_registry import register
 from test_optimization import (
@@ -793,12 +794,16 @@ def test_a_study_from_before_this_change_still_loads(client):
         old["failed_trials"] = [
             {k: v for k, v in f.items() if k != "tries"} for f in old["failed_trials"]
         ]
-        run.results = old
-        run.provenance = {
+        older = {
             **run.provenance,
             "study": {k: v for k, v in run.provenance["study"].items() if k != "recovery"},
         }
-        db.add(run)
+        # An outside write, as revision 0008 left the row: the ORM refuses a finished run.
+        db.exec(
+            sa_update(ResearchRun)
+            .where(ResearchRun.id == run.id)
+            .values(results=old, provenance=older)
+        )
         for trial in db.exec(select(ResearchTrial).where(ResearchTrial.run_id == run.id)).all():
             trial.objective_values = trial.signals = trial.history = None
             db.add(trial)

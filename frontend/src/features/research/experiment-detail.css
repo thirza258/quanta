@@ -1498,6 +1498,38 @@
   font-size: var(--text-2xl);
   font-weight: 600;
 }
+/* Audited edits after the first result (labs item 13). */
+.xd-edits .xd-details {
+  margin-top: 8px;
+}
+.xd-edit-list {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+.xd-edit-list p {
+  margin: 0;
+}
+.xd-edit-list dl {
+  margin: 4px 0 0;
+  display: grid;
+  gap: 2px;
+}
+.xd-edit-list dl > div {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) 1fr;
+  gap: 8px;
+}
+.xd-edit-list dt {
+  color: var(--secondary);
+}
+.xd-edit-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .xd-caption {
   color: var(--secondary);
   line-height: 1.7;

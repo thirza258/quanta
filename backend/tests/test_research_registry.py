@@ -30,6 +30,7 @@ from quanta.domain.research import provenance
 from quanta.domain.research.spec import ExperimentSpec
 from quanta.main import app
 from quanta.services import experiments
+from sqlalchemy import update as sa_update
 from sqlmodel import Session, select
 from test_api import signup
 
@@ -265,12 +266,12 @@ def scores(detail) -> dict:
 
 
 def edit_run(run_id, **changes):
-    """Change a run row directly, as a crashed worker would leave it."""
+    """Change a run row directly, as a crashed worker or an outside writer would leave it.
+
+    A SQL UPDATE, not the ORM: the ORM refuses changes to a finished run (PRD §14), and
+    these tests stand in for writes that bypass it."""
     with Session(engine) as db:
-        run = db.get(ResearchRun, run_id)
-        for key, value in changes.items():
-            setattr(run, key, value)
-        db.add(run)
+        db.exec(sa_update(ResearchRun).where(ResearchRun.id == run_id).values(**changes))
         db.commit()
 
 

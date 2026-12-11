@@ -12,6 +12,7 @@ import {
 } from "@/features/research/model/artifacts";
 import {
   formatTimestamp,
+  hasProvenance,
   RUN_STATUS,
   type Tone,
 } from "@/features/research/model/experiment";
@@ -20,6 +21,7 @@ import {
   researchApi,
   type CurrentEnvironment,
   type ExperimentDetail,
+  type Provenance,
   type RunDetail,
 } from "@/features/research/model/registry";
 import {
@@ -29,6 +31,7 @@ import {
   reproductionsOf,
   saveJson,
   type Drift,
+  type PackageChanges,
   type ReportRow,
   type ReportSection,
 } from "@/features/research/model/reproducibility";
@@ -143,6 +146,57 @@ const errorOf = (error: unknown) =>
   error instanceof ApiError
     ? error
     : new ApiError((error as Error)?.message || "Unexpected error.", 0);
+
+function provenanceOf(run: RunDetail): Provenance | null {
+  return hasProvenance(run.provenance) ? run.provenance : null;
+}
+
+/** The run's installed packages, and how they differ from the current ones. */
+function PackageDetails({
+  recorded,
+  changes,
+}: {
+  recorded: string[] | null;
+  changes: PackageChanges | null;
+}) {
+  if (!recorded) return null;
+  const differ = changes
+    ? changes.added.length + changes.removed.length + changes.changed.length
+    : 0;
+  return (
+    <>
+      {changes && differ ? (
+        <details className="xd-details rx-details" open>
+          <summary>
+            {differ} package {differ === 1 ? "difference" : "differences"} from
+            the current environment
+          </summary>
+          <ul className="rx-packages">
+            {changes.changed.map((item) => (
+              <li key={`c-${item.name}`}>
+                {item.name}: {item.from} recorded, {item.to} now
+              </li>
+            ))}
+            {changes.removed.map((item) => (
+              <li key={`r-${item}`}>{item}: recorded, not installed now</li>
+            ))}
+            {changes.added.map((item) => (
+              <li key={`a-${item}`}>{item}: installed now, not recorded</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <details className="xd-details rx-details">
+        <summary>Installed packages ({recorded.length})</summary>
+        <ul className="rx-packages">
+          {recorded.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </details>
+    </>
+  );
+}
 
 /** PRD §6.3 "Reproducibility Report": one run's environment, and its drift. */
 export default function ReproducibilityReport() {
@@ -382,6 +436,12 @@ export default function ReproducibilityReport() {
             ) : null}
           </div>
           <SectionTable section={section} currentKnown={!!current} />
+          {section.id === "environment" ? (
+            <PackageDetails
+              recorded={provenanceOf(run)?.packages?.items ?? null}
+              changes={report!.packages}
+            />
+          ) : null}
           {section.id === "configuration" && run.spec?.experiment ? (
             <details className="xd-details rx-details">
               <summary>Configuration snapshot (JSON)</summary>

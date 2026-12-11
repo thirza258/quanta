@@ -36,6 +36,10 @@ test("register a hypothesis, let the red team attack it, document and reproduce 
   await page.getByRole("button", { name: "Reject", exact: true }).click();
   await page.getByRole("button", { name: "Save notebook" }).click();
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  // After the first result, the save is kept as an audited edit.
+  await expect(
+    page.getByText("1 edit since the first result", { exact: true }),
+  ).toBeVisible();
 
   // "Reproduce" replays the run on the dataset version it read (pinned), not
   // on the current data; re-running on current data is a separate action.
@@ -68,6 +72,10 @@ test("register a hypothesis, let the red team attack it, document and reproduce 
     "Engine ABI",
     "Container image",
     "Logical CPUs",
+    "CPU model",
+    "Memory",
+    "Installed packages",
+    "Package count",
     "Git commit",
     "Bars checksum",
     "Dataset seed",
@@ -77,6 +85,7 @@ test("register a hypothesis, let the red team attack it, document and reproduce 
       page.getByRole("rowheader", { name: fact, exact: true }),
     ).toBeVisible();
   await expect(page.getByText("No drift", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Installed packages \(\d+\)$/)).toBeVisible();
   await expect(
     page.getByText("Identical", { exact: true }).first(),
   ).toBeVisible();

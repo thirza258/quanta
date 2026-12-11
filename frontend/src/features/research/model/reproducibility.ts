@@ -42,6 +42,8 @@ export type Report = {
   recorded: boolean;
   sections: ReportSection[];
   drift: { compared: number; changed: string[]; unknown: number };
+  /** Package differences from the current environment, when both have a list. */
+  packages: PackageChanges | null;
 };
 
 type Value = string | number | boolean | null | undefined;
@@ -51,6 +53,47 @@ const text = (value: Value): string | null =>
 
 const isProvenance = (value: RunDetail["provenance"]): value is Provenance =>
   "result_sha256" in value;
+
+function gibibytes(bytes: number | null | undefined): string | null {
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return null;
+  return `${(bytes / 2 ** 30).toFixed(1)} GiB`;
+}
+
+export type PackageChanges = {
+  added: string[];
+  removed: string[];
+  changed: { name: string; from: string; to: string }[];
+};
+
+const nameOf = (item: string) => item.split("==")[0].toLowerCase();
+const versionOf = (item: string) => item.split("==").slice(1).join("==");
+
+/**
+ * The packages that differ between what a run recorded and what is installed
+ * now, by name; null when either side has no list.
+ */
+export function packageChanges(
+  recorded: string[] | null | undefined,
+  current: string[] | null | undefined,
+): PackageChanges | null {
+  if (!recorded || !current) return null;
+  const before = new Map(recorded.map((item) => [nameOf(item), item]));
+  const now = new Map(current.map((item) => [nameOf(item), item]));
+  const changes: PackageChanges = { added: [], removed: [], changed: [] };
+  for (const [name, item] of now)
+    if (!before.has(name)) changes.added.push(item);
+  for (const [name, item] of before) {
+    const other = now.get(name);
+    if (other === undefined) changes.removed.push(item);
+    else if (versionOf(other) !== versionOf(item))
+      changes.changed.push({
+        name: item.split("==")[0],
+        from: versionOf(item),
+        to: versionOf(other),
+      });
+  }
+  return changes;
+}
 
 function compare(recorded: string | null, current: string | null): Drift {
   if (recorded == null || current == null) return "unknown";
@@ -63,7 +106,13 @@ type Fact = {
   read: (
     p: Pick<
       Provenance,
-      "environment" | "engine" | "runtime" | "git_commit" | "quanta_version"
+      | "environment"
+      | "engine"
+      | "runtime"
+      | "git_commit"
+      | "quanta_version"
+      | "hardware"
+      | "packages"
     >,
   ) => Value;
   hash?: boolean;
@@ -93,6 +142,31 @@ const ENVIRONMENT: Fact[] = [
     id: "cpu_count",
     label: "Logical CPUs",
     read: (p) => p.environment.cpu_count,
+  },
+  { id: "cpu_model", label: "CPU model", read: (p) => p.hardware?.cpu_model },
+  {
+    id: "memory",
+    label: "Memory",
+    read: (p) => gibibytes(p.hardware?.memory_bytes),
+  },
+  {
+    id: "memory_limit",
+    label: "Container memory limit",
+    read: (p) =>
+      p.hardware
+        ? (gibibytes(p.hardware.memory_limit_bytes) ?? "None")
+        : undefined,
+  },
+  {
+    id: "packages",
+    label: "Installed packages",
+    read: (p) => p.packages?.sha256,
+    hash: true,
+  },
+  {
+    id: "package_count",
+    label: "Package count",
+    read: (p) => p.packages?.count,
   },
   {
     id: "environment_sha256",
@@ -270,6 +344,7 @@ export function buildReport(
       recorded: false,
       sections: [],
       drift: { compared: 0, changed: [], unknown: 0 },
+      packages: null,
     };
   const sections: ReportSection[] = [
     {
@@ -315,6 +390,7 @@ export function buildReport(
         .map((r) => r.label),
       unknown: compared.filter((r) => r.drift === "unknown").length,
     },
+    packages: packageChanges(p.packages?.items, current?.packages?.items),
   };
 }
 

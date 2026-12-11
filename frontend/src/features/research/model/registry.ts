@@ -478,16 +478,36 @@ export type Provenance = {
   };
   strategy: StrategyRef;
   config_sha256: string;
+  // Recorded beside the environment snapshot since labs item 13: not part of
+  // the environment id. A run stored before lacks them.
+  hardware?: Hardware | null;
+  packages?: Packages | null;
   seeds: Record<string, number | number[] | null>;
   configurations: number;
   prior_trials?: number;
   result_sha256: string;
 };
 
+export type Hardware = {
+  cpu_model: string | null;
+  cpu_count: number | null;
+  memory_bytes: number | null;
+  memory_limit_bytes: number | null;
+};
+
+/** Installed Python distributions as `name==version`, sorted by name. */
+export type Packages = { count: number; sha256: string; items: string[] };
+
 /** What the API process would record now (`GET /environment`), for drift. */
 export type CurrentEnvironment = Pick<
   Provenance,
-  "quanta_version" | "engine" | "environment" | "runtime" | "git_commit"
+  | "quanta_version"
+  | "engine"
+  | "environment"
+  | "runtime"
+  | "git_commit"
+  | "hardware"
+  | "packages"
 > & {
   code_revision_source: "env" | "git" | "unknown";
   worker: "embedded" | "external";
@@ -937,7 +957,27 @@ export type ExperimentDetail = ExperimentSummary & {
   // Lineage (M2): the experiment this one was forked from, and its forks.
   parent?: ExperimentLink | null;
   children?: ExperimentLink[];
+  // Audited edits after the first result (labs item 13), newest first.
+  edits?: { count: number; items: ExperimentEdit[] };
 };
+
+/** One audited change to an experiment made after its first result. */
+export type ExperimentEdit = {
+  number: number;
+  fields: ExperimentEditField[];
+  before: Partial<Record<ExperimentEditField, string | null>>;
+  after: Partial<Record<ExperimentEditField, string | null>>;
+  current_run_id: string | null;
+  created_at: string;
+};
+
+export type ExperimentEditField =
+  | "title"
+  | "spec_sha256"
+  | "strategy_version_id"
+  | "conclusion"
+  | "limitations"
+  | "decision";
 
 export type ExperimentLink = {
   id: string;

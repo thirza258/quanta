@@ -572,6 +572,15 @@ A cancelled run therefore counts as failed in the lifecycle. Its job's state, `c
 
 Once a run has completed, the hypothesis is locked: `PATCH` with a different hypothesis returns 409. The title and the specification stay editable. `spec_changed` is true when the experiment's current specification differs from the one its current run used. Starting a run uses the current specification; a rerun uses the frozen one.
 
+**Finished runs and audited edits (labs item 13, PRD §14).**
+
+- A run that is completed, failed or interrupted cannot change. The ORM refuses any update to its row (`db/models.py`, `ImmutableRow`). New results are new runs, reruns or reproductions; links to simulations, models and artifacts are separate rows.
+- The guard does not stop raw SQL. Migrations are the only code that writes runs that way.
+- After an experiment's first completed run, each `PATCH` that changes its title, specification, strategy version or notebook writes one `experimentedit` row (revision `0012`). The row is numbered per experiment and holds the changed fields, their values before and after, and the run current then. A specification is recorded by its SHA-256.
+- Edits before the first result are a draft and are not recorded. A save that changes nothing records nothing. Two edits at the same moment: the later one gets 409.
+- Edit rows are never updated. They are deleted with their experiment.
+- The experiment detail carries `edits: {count, items}` with the latest 50. `GET /experiments/{experiment_id}/edits` returns all of them, newest first. The notebook section of the experiment page shows them as the edit history.
+
 ## Provenance and reproduction
 
 ### Fingerprints
@@ -708,6 +717,10 @@ Each row records the owner, size, media type, producer (`research_run` or `resea
 | `environment.image` | `QUANTA_IMAGE`, when set |
 | `environment.cpu_count` | The host's logical CPU count (`os.cpu_count()`), not a container's CPU limit |
 | `code_revision_source` | `env` (from `QUANTA_GIT_COMMIT`), `git` (from the checkout) or `unknown` (the commit is null) |
+| `hardware` | Since item 13: `cpu_model` (from `/proc/cpuinfo`, `sysctl` on macOS, or `platform.processor()`), `cpu_count`, `memory_bytes` (physical memory) and `memory_limit_bytes` (a cgroup memory limit, or null) |
+| `packages` | Since item 13: the installed Python distributions as `name==version`, sorted by name, with their `count` and a `sha256` over the list |
+
+`hardware` and `packages` sit at the top level of the provenance, outside `environment`. So they are not part of the environment snapshot that `environment_id` hashes, and a run stored before them keeps its id. `GET /environment` reports the same two keys for the current process, and the Reproducibility Report compares them and lists each package that was added, removed or changed. A model version registered from a run copies both into its `environment`.
 
 These keys are recorded but never compared:
 
@@ -1413,6 +1426,7 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | GET | `/experiments` | 200 | The owner's experiments, most recently updated first, with status, research risk, five metrics and run count |
 | POST | `/experiments` | 201 | Register `{title, hypothesis, spec, run, strategy_version_id}`. `run` defaults to `true`, which queues the first run. The optional `strategy_version_id` takes the name and code of one of the owner's strategy versions (404 for another owner's). Returns 409 at 200 experiments; with `run: true`, also 409 while another run is active, 503 when the queue is full, and 429. A refused request registers nothing. |
 | GET | `/experiments/{experiment_id}` | 200 | Detail: specification, write-up, lifecycle, research quality, strategy versions, runs, the active run, the full current run, the reproduction, and the lineage (`parent`, `children`) |
+| GET | `/experiments/{experiment_id}/edits` | 200 | The audited edits made after the experiment's first result, newest first (item 13) |
 | PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec`, `strategy_version_id` (as for `POST`) and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
 | DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running, and when its runs trained a registered model version |
 | POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. The optional body `{"store": {…}}` runs it on one member of an as-of universe from the data lab ([M4](#m4-data-lab)); 422 when the security is not a member then, 404 for another owner's dataset. Returns 409 with an active run, 503 when the queue is full, and 429 |

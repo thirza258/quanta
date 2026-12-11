@@ -4,6 +4,10 @@ import type {
   ExperimentSpec,
   Results,
 } from "@/features/research/model/registry";
+import {
+  editChanges,
+  editSummary,
+} from "@/features/research/model/editHistory";
 import { researchApi } from "@/features/research/model/registry";
 import {
   appendLimitation,
@@ -383,6 +387,62 @@ export function NotebookSection({
           <p className="xd-hint">The score appears once a run completes.</p>
         )}
       </div>
+      <EditHistory experiment={experiment} />
     </section>
+  );
+}
+
+/** Audited edits after the first result (labs item 13, PRD §14). */
+function EditHistory({ experiment }: { experiment: ExperimentDetail }) {
+  if (!experiment.hypothesis_locked) return null;
+  const edits = experiment.edits ?? { count: 0, items: [] };
+  return (
+    <div className="xd-card xd-edits">
+      <div className="xd-card-head">
+        <h3>Edit history</h3>
+      </div>
+      <p className="xd-hint">
+        After the first result, every change to the title, specification and
+        notebook is kept with its values before and after. Completed runs never
+        change.
+      </p>
+      {edits.count ? (
+        <details className="xd-details">
+          <summary>
+            {edits.count} {edits.count === 1 ? "edit" : "edits"} since the first
+            result
+            {edits.count > edits.items.length
+              ? ` (the latest ${edits.items.length} shown)`
+              : ""}
+          </summary>
+          <ol className="xd-edit-list" reversed>
+            {edits.items.map((item) => (
+              <li key={item.number}>
+                <p>
+                  <strong>
+                    #{item.number} · {editSummary(item)}
+                  </strong>{" "}
+                  <span className="xd-hint">
+                    {formatTimestamp(item.created_at)}
+                  </span>
+                </p>
+                <dl>
+                  {editChanges(item).map((change) => (
+                    <div key={change.field}>
+                      <dt>{change.label}</dt>
+                      <dd>
+                        Was <q>{change.before}</q>, now <q>{change.after}</q>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : (
+        <p className="xd-hint">No edits since the first result.</p>
+      )}
+    </div>
   );
 }
