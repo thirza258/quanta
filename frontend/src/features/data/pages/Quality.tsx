@@ -105,6 +105,11 @@ export default function Quality() {
             <DataBadge item={result} />
             <span className="dl-muted">
               Version {result.version_id.slice(0, 8)} · config{" "}
+              {result.config_version
+                ? `v${result.config_version} `
+                : result.config_version === 0
+                  ? "default "
+                  : "ad hoc "}
               <span className="dl-hash">{shortHash(result.config_sha256)}</span>
             </span>
           </div>
@@ -158,16 +163,20 @@ export default function Quality() {
                             ? rule.severity === "error"
                               ? "negative"
                               : "warning"
-                            : qualityTone(
-                                rule.status === "pass" ? "pass" : null,
-                              )
+                            : rule.status === "warn"
+                              ? "warning"
+                              : qualityTone(
+                                  rule.status === "pass" ? "pass" : null,
+                                )
                         }
                         symbol={
                           rule.status === "fail"
                             ? "✕"
-                            : rule.status === "pass"
-                              ? "✓"
-                              : "–"
+                            : rule.status === "warn"
+                              ? "!"
+                              : rule.status === "pass"
+                                ? "✓"
+                                : "–"
                         }
                       >
                         {rule.status}
@@ -179,6 +188,7 @@ export default function Quality() {
                       className="dl-muted"
                     >
                       {rule.description}
+                      {rule.note ? <div>{rule.note}</div> : null}
                     </td>
                     <td>{rule.severity}</td>
                     <td className="num">{rule.count}</td>

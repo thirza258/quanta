@@ -167,8 +167,9 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `e28c3ad` | 2026-12-11 | Item 4      | Strategies; shared `Order`, `Execution` and `Simulation` contracts; stable run ids; audited dataset restore              | `0010`         |
 | `9ed8796` | 2026-12-11 | Item 10     | Order-flow imbalance, mark-outs and adverse-selection metrics in the market simulator                                    |                |
 | `d037d2a` | 2026-12-11 | Fix         | Inline formulas in lessons 2.3, 2.34, 2.39, 3.27, 3.34, 3.37 and 14.9 that rendered as dollar amounts                    |                |
-| `0242cb4` | 2026-12-11 | Item 10     | Comparison measures, directional ML metrics, cost and prediction-error objectives, approval thresholds                    |                |
-| this commit | 2026-12-11 | Item 9      | Market simulations, risk reports and ingestion as cancellable lab jobs with deadlines and their own slots                | `0011`         |
+| `0242cb4` | 2026-12-11 | Item 10     | Comparison measures, directional ML metrics, cost and prediction-error objectives, approval thresholds                   |                |
+| `22efb6b` | 2026-12-11 | Item 9      | Market simulations, risk reports and ingestion as cancellable lab jobs with deadlines and their own slots                | `0011`         |
+| (pending)   | 2026-12-11 | Item 10     | Opt-in data-quality rules: outliers, drift, revisions, cross-asset, calendar, session, schema; saved rule configs | |
 
 ## Verification
 
@@ -205,5 +206,5 @@ These come from the "Needs a user decision" section of [ADVANCED_LABS_STATUS.md]
 - **No container-based environment reconstruction.** A reproduction pins the dataset version and records the environment, but does not rebuild the environment it ran in.
 - **Firefox and WebKit are only partly exercised.** They run four behaviour specs; the labs spec and the visual comparisons run on Chromium only.
 - **The Docker build is untested locally.** The labs changed the backend image and Compose (a worker service, build arguments for the image and commit), but the image was not built and run locally for these milestones.
-- **Open build-queue items.** More data-quality rules; streaming pipelines with the Pipeline Designer and Streaming Monitor pages; and lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
+- **Open build-queue items.** The data-quality rule configuration and drift view in the web UI; streaming pipelines with the Pipeline Designer and Streaming Monitor pages; and lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
 - **Some delete routes have no button.** Simulations, portfolios, scenarios and risk reports can be deleted through the API only.

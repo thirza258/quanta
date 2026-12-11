@@ -329,9 +329,14 @@ export type QualityRule = {
   description: string;
   severity: "error" | "warn";
   params: Record<string, number | boolean>;
-  status: "pass" | "fail" | "skipped";
+  /** `warn`: an opt-in rule found only warnings. `skipped`: disabled, or nothing to check. */
+  status: "pass" | "warn" | "fail" | "skipped";
   count: number;
   examples: Record<string, unknown>[];
+  /** Opt-in rules: findings by level, measurements and why a rule was skipped. */
+  counts?: Record<string, number>;
+  metrics?: Record<string, unknown>;
+  note?: string | null;
 };
 
 export type QualityResult = Labelled & {
@@ -345,6 +350,8 @@ export type QualityResult = Labelled & {
   rules: QualityRule[];
   rows: Record<string, number>;
   validation?: Validation | null;
+  /** The saved configuration's version the run used (0: the default); null when ad hoc. */
+  config_version?: number | null;
   created_at: string;
 };
 

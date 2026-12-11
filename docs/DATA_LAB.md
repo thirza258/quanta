@@ -284,7 +284,9 @@ A snapshot is named per store version from version 2 on (`… · from <store> ·
 
 ## Quality rules
 
-`POST /api/v1/data/datasets/{id}/quality` runs the configured rules on the store's tables and stores the result. With no body, it runs every rule with its defaults. A store is also checked once at registration (`trigger: registration`).
+`POST /api/v1/data/datasets/{id}/quality` runs the configured rules on the store's latest version and stores the result. With no body (or `{}`), it runs the store's saved configuration ([below](#saved-configuration)), which is the six default rules until one is saved. With a body, it runs that configuration once (`config_version: null`). Every write also checks the version it makes, with the saved rules plus `schema`: registration (`trigger: registration`) and each ingestion (`trigger: ingestion`).
+
+The six default rules:
 
 | Rule | Fails when | Parameters (default) |
 | --- | --- | --- |
@@ -295,6 +297,32 @@ A snapshot is named per store version from version 2 on (`… · from <store> ·
 | `volume_sanity` | A volume is negative, zero (unless allowed), or above `spike_multiple` times the security's median | `spike_multiple` (25), `allow_zero` (false) |
 | `adjustment_consistency` | Several checks: <ul><li>a share ratio is not positive or does not fit its type;</li><li>on a share action's ex-date the raw close does not move by about `1 / r`: \|ln(P_x · r / P_prev)\| > `tolerance`;</li><li>a dividend is not below the previous close;</li><li>a rights issue lacks a positive ratio and price; a spin-off lacks a positive ratio or its spun-off security has no bar on the ex-date; a merger or acquisition has negative terms, no terms, or a share leg whose acquirer has no bars;</li><li>a symbol change has no ticker interval starting on its date;</li><li>bars continue after a delisting, merger or acquisition;</li><li>a close-to-close move beyond `max_unexplained_move` (in log terms) has no share action, rights issue or spin-off.</li></ul> | `tolerance` (0.25), `max_unexplained_move` (0.5) |
 
+The opt-in rules (build-queue item 10; `GET /api/v1/data/quality/rules` lists every rule with its defaults and bounds). Each also reports `version`, `counts` by level and, where it has them, `metrics` and a `note`. A rule with nothing to check reports `skipped` with its note: no earlier version, too few returns, or daily bars for the session check.
+
+| Rule | Flags | Parameters (default) |
+| --- | --- | --- |
+| `outliers` | Each security's log returns and log volumes scored z = 0.6745 (x − median) / MAD: a warning above `z_warn`, a failure above `z_fail`. Returns across one of the security's own action ex-dates are left out. A series with fewer than `min_observations` points or no spread is not scored. | `z_warn` (5), `z_fail` (10), `min_observations` (20), `check_volume` (true) |
+| `distribution_drift` | Per security, the last `recent_sessions` sessions against the `reference_sessions` before them, or with `compare_versions` this version against `reference_version` (0: the previous one). See [Drift thresholds](#drift-thresholds). | `recent_sessions` (60), `reference_sessions` (250), `min_returns` (20), `ks_alpha_warn` (0.01), `ks_alpha_fail` (0.001), `psi_buckets` (10), `psi_warn` (0.1), `psi_fail` (0.25), `compare_versions` (false), `reference_version` (0) |
+| `revisions` | Against `reference_version` (0: the previous version): bars whose open, high, low, close or volume changed, and bars removed, fail beyond `max_fraction` of the earlier version's bars and warn within it. With `flag_backfill`, a bar added inside a security's earlier history warns. Its counts agree with the [version diff](#version-diff-m5). | `reference_version` (0), `max_fraction` (0), `flag_backfill` (true) |
+| `cross_asset` | A security missing a session that at least `presence_quorum` of the securities trading then had (or trading on one fewer had) fails. A return against the day's market (the median of at least `min_cross_section` returns) warns when its residual is more than `robust_k` robust deviations from the security's own residuals over time (at least `min_history` of them). Two securities with the same closes on all of at least `min_overlap` common sessions fail. | `presence_quorum` (0.5), `robust_k` (5), `min_cross_section` (5), `min_history` (20), `min_overlap` (20) |
+| `market_calendar` | A bar on a weekend day or holiday of the calendar. With `check_missing`, a trading day missing between a security's first and last bar; a warning while the missing days stay within `max_missing_fraction`. | `check_missing` (true), `max_missing_fraction` (0) |
+| `trading_session` | Intraday or tick times outside the calendar's session hours in its time zone, or without a time zone. Daily bars have no time of day and are skipped. | none |
+| `schema` | A required table is missing, or a row lacks a field or has one of the wrong type. It records the store's schema version and, for an ingestion, the write-time `validate_schema` step. | none |
+
+The calendar rules use the configuration's `calendar` (weekend days, holidays, time zone, session open and close). Without one, they use the synthetic calendar: Saturday and Sunday off, no holidays, UTC, 14:30 to 21:00.
+
+#### Drift thresholds
+
+- **Returns.** The two-sample Kolmogorov–Smirnov statistic D on log returns warns above c(α)·√((n + m)/(nm)) at `ks_alpha_warn` and fails above it at `ks_alpha_fail`, where c(α) = √(−ln(α/2)/2). This is the large-sample bound, used instead of a p-value so a stored result does not depend on which method a SciPy release picks.
+- **Volume.** The population stability index Σ (p − q) ln(p/q) over `psi_buckets` reference quantile buckets. Shares are smoothed as (count + ½)/(n + k/2) over the k buckets either sample uses, so an empty bucket does not make the index infinite.
+- **Why PSI has a second bound.** With no drift, nm/(n + m) times the index is close to χ² with k − 1 degrees of freedom, so the index grows as samples shrink. For 250 reference and 60 recent values its average is about 0.17, already above the conventional 0.1. An index is therefore flagged only above both `psi_warn` / `psi_fail` and χ²₁₋α,k−1 · (1/n + 1/m) at the KS alphas. In 20,000 simulated no-drift pairs (250 and 60, and 1,000 and 250 lognormal values, 10 buckets), 0.8% to 0.9% exceeded the bound at α = 0.01 and 0.12% to 0.14% at α = 0.001.
+
+`GET /datasets/{id}/quality/drift` shows the comparison per security (`mode=window` with `recent_sessions` and `reference_sessions`, or `mode=version` with `base`), and with `security_id` that security's return histograms and volume buckets.
+
+#### Saved configuration
+
+`PUT /datasets/{id}/quality/config` saves a configuration as the store's next version, kept in the store's lineage with its SHA-256 and the history of earlier versions. Saving the current configuration again returns `unchanged: true` and no new version. `GET …/quality/config` returns it, or the default as version 0. A run on request without a body, and every write, use it and record `config_version` with the result.
+
 **Configuration.** The request body is:
 
 ```json
@@ -302,11 +330,11 @@ A snapshot is named per store version from version 2 on (`… · from <store> ·
 ```
 
 - Only the listed rules run, each at most once.
-- An unknown rule or parameter, or a value that is not a number from 0 to 1e9 (or a boolean where one is expected), returns 422.
+- An unknown rule or parameter, a value outside the parameter's bounds, a whole-number parameter with a fraction, a pair out of order (`z_warn` above `z_fail`), or an unknown time zone returns 422.
 
 **Result.**
 
-- Each rule reports `status`: `pass`, `fail` or `skipped` (disabled). It also reports its `severity`, the `count` of findings, up to five `examples` (each naming the table, security and session or record), and the `params` used.
+- Each rule reports `status`: `pass`, `fail`, `warn` (an opt-in rule's warnings only) or `skipped` (disabled, or nothing to check). It also reports its `severity`, the `count` of findings, up to five `examples` (each naming the table, security and session or record), and the `params` used.
 - The overall `status` is:
   - `fail` when a rule of severity `error` fails;
   - `warn` when only `warn` rules fail;
@@ -317,7 +345,7 @@ A snapshot is named per store version from version 2 on (`… · from <store> ·
 
 **Validation of an ingested file.** An ingestion of actions or statements adds `validation` to the quality result of the version it makes: the records read, added and already stored, the dead letters by reason, and `status` (`warn` when any record was rejected, else `pass`). The Quality page shows it.
 
-Both clean fixtures pass every rule. A corrupted copy fails each one (`test_a_corrupted_copy_fails_each_rule`). A store is stored as given, faults included: raw data is kept, never repaired. A view that meets a missing or non-positive price returns 422 and points to the rules.
+Both clean fixtures pass the six default rules, and a corrupted copy fails each one (`test_a_corrupted_copy_fails_each_rule`). At their defaults the opt-in rules find nothing in either fixture, except `cross_asset`, which warns on two 5% moves of one equity against the market (`test_both_fixtures_pass_the_new_rules_at_their_defaults`). A store is stored as given, faults included: raw data is kept, never repaired. A view that meets a missing or non-positive price returns 422 and points to the rules.
 
 ## Research runs on an as-of universe
 
@@ -376,7 +404,11 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 | POST | `/datasets/{id}/universes/{universe}/snapshots` | 201, or 200 when identical | Body `{as_of, view}` (`total_return` by default). 422 when the universe is empty then; 409 at 200 snapshots |
 | GET | `/datasets/{id}/observations?as_of=&security_id=&field=` | 200 | The latest revision of each fact visible at the instant |
 | GET | `/datasets/{id}/sectors?as_of=&security_id=&scheme=` | 200 | Item 8. Each security's sector in force and published at the instant, with its ticker then, the `schemes` and their `scheme_label` |
-| POST | `/datasets/{id}/quality` | 201 | Run the rules (optional configuration) and store the result |
+| POST | `/datasets/{id}/quality` | 201 | Run the saved rules (or a configuration sent as the body) and store the result |
+| GET | `/datasets/{id}/quality/config` | 200 | The saved quality configuration and its version (0: the default) |
+| PUT | `/datasets/{id}/quality/config` | 200 | Save a configuration as the next version |
+| GET | `/datasets/{id}/quality/drift` | 200 | Distribution drift per security; one security's histograms with `security_id` |
+| GET | `/quality/rules` | 200 | Every rule with its defaults and bounds, the calendars and the default configuration |
 | GET | `/datasets/{id}/quality` | 200 | The stored results, newest first |
 | GET | `/datasets/{id}/securities/{security_id}/series?version=` | 200 | M5: `version` reads an earlier version's bars (default the latest) |
 | GET | `/datasets/{id}/actions?as_of=&security_id=&type=` | 200 | M5. The corporate actions known at the instant, with the ticker on the ex-date, and the types present |

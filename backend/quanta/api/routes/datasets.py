@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlmodel import Session
 
@@ -143,15 +144,77 @@ def observations(
     return service.observations(db, account, dataset_id, as_of, security_id, field)
 
 
-@router.post("/datasets/{dataset_id}/quality", status_code=201)
-def run_quality(
+@router.get("/quality/rules")
+def quality_rules():
+    """Every quality rule: label, description, defaults, bounds, whether it is a default
+    rule, uses the calendar or compares versions; the calendar presets; the default."""
+    return service.quality_rules()
+
+
+@router.get("/datasets/{dataset_id}/quality/config")
+def quality_config(
+    dataset_id: str, account: str = Depends(owner), db: Session = Depends(get_session)
+):
+    """The store's saved quality configuration and its version (0: the default)."""
+    return service.quality_config(db, account, dataset_id)
+
+
+@router.put("/datasets/{dataset_id}/quality/config")
+def save_quality_config(
     dataset_id: str,
-    payload: QualityConfig | None = None,
+    payload: QualityConfig,
     account: str = Depends(owner),
     db: Session = Depends(get_session),
 ):
-    """Run the quality rules (all, with defaults, when no body is sent) and store the result."""
-    return service.run_quality(db, account, dataset_id, payload)
+    """Save the store's quality configuration as a new version (unchanged when equal to
+    the current one). Runs on request without a body, and every write, use it."""
+    return service.save_quality_config(db, account, dataset_id, payload)
+
+
+@router.get("/datasets/{dataset_id}/quality/drift")
+def quality_drift(
+    dataset_id: str,
+    mode: Literal["window", "version"] = "window",
+    recent_sessions: int | None = Query(None, ge=2, le=100_000),
+    reference_sessions: int | None = Query(None, ge=2, le=100_000),
+    base: int | None = Query(None, ge=1, description="Version mode: the earlier version."),
+    security_id: str | None = None,
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Distribution drift per security: KS on returns and PSI on volume, recent sessions
+    against the ones before them or this version against an earlier one."""
+    return service.drift_view(
+        db,
+        account,
+        dataset_id,
+        mode=mode,
+        recent_sessions=recent_sessions,
+        reference_sessions=reference_sessions,
+        base=base,
+        security_id=security_id,
+    )
+
+
+@router.post("/datasets/{dataset_id}/quality", status_code=201)
+def run_quality(
+    dataset_id: str,
+    payload: dict | None = Body(
+        None,
+        description="A QualityConfig for an ad hoc run. Without a body (or with {}), the "
+        "store's saved configuration runs and its version is recorded.",
+    ),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Run the quality rules and store the result."""
+    config = None
+    if payload:
+        try:
+            config = QualityConfig.model_validate(payload)
+        except ValidationError as error:
+            raise RequestValidationError(error.errors(include_url=False)) from None
+    return service.run_quality(db, account, dataset_id, config)
 
 
 @router.get("/datasets/{dataset_id}/quality")

@@ -92,6 +92,7 @@ from quanta.db.models import (
 )
 from quanta.domain.data import (
     corporate_actions,
+    drift,
     fixtures,
     ingest,
     ingest_reference,
@@ -331,6 +332,7 @@ def _quality_view(row: DataQualityResult, dataset: Dataset) -> dict:
             "rules": row.results.get("rules", []),
             "rows": row.results.get("rows", {}),
             "validation": row.results.get("validation"),
+            "config_version": row.results.get("config_version"),
             "created_at": row.created_at,
         },
     )
@@ -562,8 +564,11 @@ def _store_quality(
     result: dict,
     trigger: str,
     validation: dict | None = None,
+    config_version: int | None = None,
 ) -> DataQualityResult:
-    results = {"rules": result["rules"], "rows": result["rows"]}
+    # The saved configuration's version the run used (0: the default), or None for an
+    # ad hoc configuration sent with the request.
+    results = {"rules": result["rules"], "rows": result["rows"], "config_version": config_version}
     if validation is not None:
         # An ingestion's record-level validation: what was rejected, and why.
         results["validation"] = validation
@@ -640,9 +645,13 @@ def register_store(
             "universes": identity.universes(tables["membership"]),
         },
     )
-    checked = quality.evaluate(tables)
+    # A write runs the saved rules (the default for a new store) and the schema check.
+    saved, config_version = quality.saved_config(dataset.lineage)
+    checked = _run_rules(db, dataset, 1, tables, quality.write_config(saved))
     version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
-    result = _store_quality(db, owner, dataset, version, checked, "registration")
+    result = _store_quality(
+        db, owner, dataset, version, checked, "registration", config_version=config_version
+    )
     code, _ = provenance.code_revision()
     link = DatasetVersionLink(
         dataset_id=dataset.id,
@@ -953,14 +962,186 @@ def sector_classes(
 def run_quality(
     db: Session, owner: str, dataset_id: str, config: quality.QualityConfig | None = None
 ) -> dict:
-    """Run the quality rules on a store's latest version and store the result."""
+    """Run the quality rules on a store's latest version and store the result: the
+    store's saved configuration when `config` is None, else `config` as an ad hoc run."""
     dataset = _owned(db, owner, dataset_id, STORE)
     version = _latest(db, dataset)
-    result = quality.evaluate(_tables(db, dataset, version), config)
-    row = _store_quality(db, owner, dataset, version, result, "request")
+    if config is None:
+        config, config_version = quality.saved_config(dataset.lineage)
+    else:
+        config_version = None
+    number = _number_of(db, dataset, version)
+    result = _run_rules(db, dataset, number, _tables(db, dataset, version), config)
+    row = _store_quality(
+        db, owner, dataset, version, result, "request", config_version=config_version
+    )
     db.commit()
     db.refresh(row)
     return _quality_view(row, dataset)
+
+
+def _reference(db: Session, dataset: Dataset, number: int) -> dict | None:
+    """Version `number` of a store as a rule's earlier version ({number, bars})."""
+    link = db.get(DatasetVersionLink, (dataset.id, number))
+    version = db.get(DatasetVersion, link.version_id) if link else None
+    if version is None:
+        return None
+    return {"number": number, "bars": _read(version.meta["bars"]["sha256"], BAR_TYPES)}
+
+
+def _run_rules(
+    db: Session,
+    dataset: Dataset,
+    number: int,
+    tables: dict,
+    config: quality.QualityConfig,
+    write_check: dict | None = None,
+) -> dict:
+    """Run `config` on version `number`'s tables with what its rules need: the version's
+    number, the store's schema version, an ingestion's schema step and, for a rule that
+    compares versions, the earlier version's bars."""
+    context: dict = {"number": number, "schema_version": dataset.schema_version}
+    if write_check is not None:
+        context["write_check"] = write_check
+    wanted = quality.reference_version(config)
+    if wanted is not None:
+        earlier = number - 1 if wanted == 0 else wanted
+        if 1 <= earlier < number:
+            reference = _reference(db, dataset, earlier)
+            if reference is not None:
+                context["reference"] = reference
+    return quality.evaluate(tables, config, context)
+
+
+def _schema_step(steps: list[dict]) -> dict | None:
+    """An ingestion's write-time schema check, which the schema rule records."""
+    return next((s for s in steps if s.get("step") == "validate_schema"), None)
+
+
+def _config_view(dataset: Dataset, unchanged: bool | None = None) -> dict:
+    config, version = quality.saved_config(dataset.lineage)
+    entry = (dataset.lineage or {}).get("quality_config") or {}
+    dumped = config.model_dump(mode="json")
+    view = {
+        "dataset_id": dataset.id,
+        "version": version,
+        "default": version == 0,
+        "config": dumped,
+        "sha256": provenance.digest(dumped),
+        "saved_at": entry.get("saved_at"),
+        "history": [
+            {k: h[k] for k in ("version", "sha256", "saved_at")} for h in entry.get("history", [])
+        ],
+    }
+    if unchanged is not None:
+        view["unchanged"] = unchanged
+    return _labelled(dataset, view)
+
+
+def quality_config(db: Session, owner: str, dataset_id: str) -> dict:
+    """A store's saved quality configuration, or the default (version 0)."""
+    return _config_view(_owned(db, owner, dataset_id, STORE))
+
+
+def save_quality_config(
+    db: Session, owner: str, dataset_id: str, config: quality.QualityConfig
+) -> dict:
+    """Save a store's quality configuration as its next version. Saving the current
+    configuration again changes nothing. Runs on request and on each write use it."""
+    dataset = _owned(db, owner, dataset_id, STORE)
+    current, version = quality.saved_config(dataset.lineage)
+    dumped = config.model_dump(mode="json")
+    sha = provenance.digest(dumped)
+    if version and provenance.digest(current.model_dump(mode="json")) == sha:
+        return _config_view(dataset, unchanged=True)
+    lineage = dict(dataset.lineage or {})
+    entry = lineage.get("quality_config") or {}
+    saved_at = _now()
+    number = version + 1
+    history = [
+        *entry.get("history", []),
+        {"version": number, "sha256": sha, "saved_at": saved_at, "config": dumped},
+    ]
+    lineage["quality_config"] = {
+        "version": number,
+        "config": dumped,
+        "sha256": sha,
+        "saved_at": saved_at,
+        "history": history,
+    }
+    dataset.lineage = lineage
+    db.add(dataset)
+    db.commit()
+    db.refresh(dataset)
+    return _config_view(dataset, unchanged=False)
+
+
+def quality_rules() -> dict:
+    """Every quality rule with its defaults and bounds, the calendars and the default."""
+    return quality.catalog()
+
+
+def drift_view(
+    db: Session,
+    owner: str,
+    dataset_id: str,
+    *,
+    mode: Literal["window", "version"] = "window",
+    recent_sessions: int | None = None,
+    reference_sessions: int | None = None,
+    base: int | None = None,
+    security_id: str | None = None,
+) -> dict:
+    """The distribution-drift comparison of a store's latest version, per security: the
+    last sessions against the ones before them, or against an earlier version (`base`,
+    default the previous one). With `security_id`, that security's histograms."""
+    dataset = _owned(db, owner, dataset_id, STORE)
+    version = _latest(db, dataset)
+    number = _number_of(db, dataset, version)
+    params: dict = {"compare_versions": mode == "version"}
+    if recent_sessions is not None:
+        params["recent_sessions"] = recent_sessions
+    if reference_sessions is not None:
+        params["reference_sessions"] = reference_sessions
+    context: dict = {"number": number}
+    if mode == "version":
+        earlier = number - 1 if base is None else base
+        reference = _reference(db, dataset, earlier) if earlier >= 1 else None
+        if reference is None:
+            raise HTTPException(404, f"Version {earlier} of this dataset not found.")
+        params["reference_version"] = earlier
+        context["reference"] = reference
+    try:
+        rule = quality.RuleConfig(id="distribution_drift", params=params)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    config = quality.QualityConfig(rules=[rule])
+    tables = _tables(db, dataset, version)
+    ctx = quality.context_for(config, context)
+    windows, rows, skipped = quality.drift_rows(tables, rule.params, ctx)
+    view = {
+        "dataset_id": dataset.id,
+        "version": number,
+        **windows,
+        "params": rule.params,
+        "securities": rows,
+        "skipped": skipped,
+    }
+    if security_id is not None:
+        _, samples = quality.drift_samples(tables, rule.params, ctx)
+        if security_id not in samples:
+            raise HTTPException(404, "Security not found in this dataset's bars.")
+        recent_r, reference_r, recent_v, reference_v = samples[security_id]
+        if not (recent_r and reference_r and recent_v and reference_v):
+            raise HTTPException(409, "This security has no returns in one of the windows.")
+        volume = drift.psi_table(reference_v, recent_v, int(rule.params["psi_buckets"]))
+        view["security"] = {
+            "security_id": security_id,
+            "row": next((r for r in rows if r["security_id"] == security_id), None),
+            "returns": drift.histogram(reference_r, recent_r),
+            "volume": {k: volume[k] for k in ("edges", "reference", "recent", "psi", "k")},
+        }
+    return _labelled(dataset, view)
 
 
 def quality_results(db: Session, owner: str, dataset_id: str) -> dict:
@@ -1364,9 +1545,19 @@ def register_ingested(
             "base_sha256": base_sha,
         },
     )
-    checked = quality.evaluate({**reference, **added, "bars": rows})
+    saved, config_version = quality.saved_config(dataset.lineage)
+    checked = _run_rules(
+        db,
+        dataset,
+        number,
+        {**reference, **added, "bars": rows},
+        quality.write_config(saved),
+        _schema_step(steps),
+    )
     version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
-    result = _store_quality(db, owner, dataset, version, checked, "ingestion")
+    result = _store_quality(
+        db, owner, dataset, version, checked, "ingestion", config_version=config_version
+    )
     previous = existing[-1][1] if existing else None
     code, _ = provenance.code_revision()
     link = DatasetVersionLink(
@@ -1595,9 +1786,21 @@ def register_reference(
             "base_sha256": base_sha,
         },
     )
-    checked = quality.evaluate(tables)
+    saved, config_version = quality.saved_config(dataset.lineage)
+    checked = _run_rules(
+        db, dataset, number, tables, quality.write_config(saved), _schema_step(steps)
+    )
     version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
-    result = _store_quality(db, owner, dataset, version, checked, "ingestion", validation)
+    result = _store_quality(
+        db,
+        owner,
+        dataset,
+        version,
+        checked,
+        "ingestion",
+        validation,
+        config_version=config_version,
+    )
     code, _ = provenance.code_revision()
     link = DatasetVersionLink(
         dataset_id=dataset.id,

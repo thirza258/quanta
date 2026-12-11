@@ -597,7 +597,7 @@ No streaming pipeline exists. Batch ingestion has some of the same checks.
 | --- | --- | --- | --- |
 | Event ingestion | Missing | `ingestion.py:262` reads paged batches | No stream, subscription or event bus. |
 | Timestamp normalisation | Partial | `ingest.py:172`; `test_data_ingestion.py:315` | Batch only. |
-| Schema validation | Partial | `ingest.py:104`; `test_data_ingestion.py:346` | Batch only. |
+| Schema validation | Done | `quality.py:1064`; `test_data_quality.py:655`, `:826` | Enforced on write, and stored as the `schema` rule at every write with the schema version and the ingestion's `validate_schema` step. |
 | Duplicate detection | Partial | `ingest.py:293`; `test_data_ingestion.py:315` | Batch only. |
 | Out-of-order handling | Partial | `ingest.py:323-327` | Batch rows are counted and sorted. No watermark. |
 | Retry policies | Partial | `adapters.py:116`, `:134`; `test_data_ingestion.py:191` | Batch REST fetch only. |
@@ -617,15 +617,15 @@ No streaming pipeline exists. Batch ingestion has some of the same checks.
 | Price validation | Done | `quality.py:166` | |
 | Volume validation | Done | `quality.py:187` | |
 | Corporate-action checks | Done | `quality.py:216`; `test_data_lab.py:747` | |
-| Schema validation | Partial | `ingest.py:104`; `datasets.py:411` | Enforced on write. Not a quality rule, so no stored result. |
+| Schema validation | Done | `quality.py:1064`; `test_data_quality.py:655`, `:826` | Enforced on write, and stored as the `schema` rule at every write with the schema version and the ingestion's `validate_schema` step. |
 | Cross-source reconciliation | Partial | `dataset_diff.py:69` | Manual diff. No tolerance, rule or stored result. |
-| Outlier detection | Partial | `quality.py:206`, `:290` | Volume spikes and unexplained moves only. |
-| Distribution drift | Missing | `quality.py:310` (`RULES`) | |
-| Revision detection | Partial | `dataset_diff.py:69`; `pit.py:68` | No rule flags revisions. |
-| Cross-asset consistency | Missing | `quality.py:310` | |
-| Market-calendar validation | Missing | `quality.py:310` | Fixed 21:00 UTC close (`timeline.py:17`). |
-| Trading-session validation | Missing | `quality.py:310` | |
-| Auditable result | Done | `quality.py:403-435`; `models.py:502`; `test_data_lab.py:761` | Config and SHA-256 stored. |
+| Outlier detection | Done | `quality.py:446`; `test_data_quality.py:256`, `:275` | Robust z-scores (median and MAD) on returns and volume, action ex-dates left out. |
+| Distribution drift | Done | `quality.py:602`; `drift.py`; `test_data_quality.py:304`-`:360`, `:888` | KS on returns, PSI on volume with a no-drift bound; window or version mode; drift view endpoint. |
+| Revision detection | Done | `quality.py:660`; `test_data_quality.py:389`-`:428`, `:851` | Changed, removed and backfilled bars against an earlier version; counts agree with the version diff. |
+| Cross-asset consistency | Done | `quality.py:736`; `test_data_quality.py:453`-`:510` | Missing and lonely sessions, moves against the market scaled by each security's own residuals, identical series. |
+| Market-calendar validation | Done | `quality.py:867`; `calendars.py`; `test_data_quality.py:529`-`:558` | Weekends, holidays and missing trading days on a configured calendar (synthetic default). |
+| Trading-session validation | Done | `quality.py:916`; `test_data_quality.py:608`, `:632` | Session hours in the calendar's time zone, daylight saving included; daily bars skipped. |
+| Auditable result | Done | `quality.py:1457`; `models.py:502`; `test_data_lab.py:761`; `test_data_quality.py:732` | Config, its SHA-256 and the saved config version stored with each result. |
 
 ### §8.2G Lineage and provenance
 
@@ -862,8 +862,8 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 6. **Done (`affb677`). Risk references and links** (P1/P2; §7.5, §7.2E, §7.2C). Hand-computed references; risk reports as run-linked artifacts; LVaR from a stored simulation's book; Monte Carlo correlation setting.
 7. **Done (`2e31459`, `b1d1126`). HPO: multi-objective, search-space views and GP** (P1; §6.2C, §6.3). NSGA-II with a Pareto view; trial plots; Gaussian-process optimisation with EI, UCB and PI on scikit-learn.
 8. **Done (`6e48eb9`). Corporate actions and sectors** (P1; §8.2B, §8.2C). Rights issues, mergers, acquisitions and spin-offs on the synthetic corporate-events fixture; point-in-time sectors.
-9. **Definition-of-Done gates** (§17, §16, §12). Done: the exercises web page (`b6d1f22`) and CI with `pip-audit` and `npm audit` (`0d7903d`). Done (this commit): simulations, risk reports and ingestion run as lab jobs (`labjob`, migration 0011) with deadlines, cancellation, idempotency and their own slots, so they do not block research runs; the web app shows their progress and a Cancel job button.
-10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Done (`ee6acc1`): GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Done (`9ed8796`): adverse-selection and order-flow-imbalance metrics. Done (`0242cb4`): approval thresholds on drawdown, DSR and PBO; the `sma_{window}` feature schema; drawdown duration and recovery, transaction costs and directional ML metrics in the comparison; comparison of any run or dataset version in the UI; prediction-error and transaction-cost objectives; output artifacts on runs; simulated executions linked to runs. Left: drift, cross-asset, calendar and session quality rules with rule config in the UI.
+9. **Definition-of-Done gates** (§17, §16, §12). Done: the exercises web page (`b6d1f22`) and CI with `pip-audit` and `npm audit` (`0d7903d`). Done (`22efb6b`): simulations, risk reports and ingestion run as lab jobs (`labjob`, migration 0011) with deadlines, cancellation, idempotency and their own slots, so they do not block research runs; the web app shows their progress and a Cancel job button.
+10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Done (`ee6acc1`): GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Done (`9ed8796`): adverse-selection and order-flow-imbalance metrics. Done (`0242cb4`): approval thresholds on drawdown, DSR and PBO; the `sma_{window}` feature schema; drawdown duration and recovery, transaction costs and directional ML metrics in the comparison; comparison of any run or dataset version in the UI; prediction-error and transaction-cost objectives; output artifacts on runs; simulated executions linked to runs. Done (this commit): opt-in quality rules (robust outliers, KS and PSI distribution drift with a sample-size bound, historical revisions, cross-asset consistency, market calendar, trading session, schema), versioned per-dataset rule configuration, the rule catalog and the drift view. Left: the rule configuration and drift view in the web UI.
 11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). A simulated and replay event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, feeding the market simulator, plus the Streaming Monitor and Pipeline Designer pages. A simplified FVA (done, `ee6acc1`). Resizable panels, persisted layouts, shortcuts and exports on lab pages.
 12. **Done (`55746ee`). Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab. Research Overview, Hyperparameter Optimization and Walk-Forward Validation (§6.3) are tabs of it; `/lab` redirects to `/workbench/sandbox`.
 

@@ -210,7 +210,8 @@ def test_the_clean_fixture_passes_every_quality_rule(fixture):
     result = quality.evaluate(fixture.tables)
     failing = [r for r in result["rules"] if r["status"] != "pass"]
     assert failing == [] and result["status"] == "pass"
-    assert {r["id"] for r in result["rules"]} == set(quality.RULES)
+    # The default rules; the opt-in ones (test_data_quality.py) are checked there.
+    assert {r["id"] for r in result["rules"]} == set(quality.DEFAULT_RULES)
 
 
 def test_total_return_recovers_the_returns_the_fixture_planted(fixture):
@@ -735,7 +736,7 @@ def corrupted(fixture, rule: str) -> dict:
     return tables
 
 
-@pytest.mark.parametrize("rule", sorted(quality.RULES))
+@pytest.mark.parametrize("rule", sorted(quality.DEFAULT_RULES))
 def test_a_corrupted_copy_fails_each_rule(fixture, rule):
     result = quality.evaluate(corrupted(fixture, rule))
     statuses = {r["id"]: r for r in result["rules"]}
