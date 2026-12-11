@@ -600,7 +600,7 @@ def test_exposure_profiles_are_reproducible_per_seed():
     assert other["totals"]["current_exposure"] == first["totals"]["current_exposure"]
     assert first["label"] == fixtures.COUNTERPARTY_LABEL
     assert "Simplified educational model" in first["model"]
-    assert first["fva"]["status"] == "not modelled"
+    assert first["fva"]["status"] == "not requested"
 
 
 def test_cva_matches_the_hand_summed_formula_over_three_periods():
@@ -740,7 +740,7 @@ def test_an_m12_report_end_to_end(client):
 
     exposure = results["counterparty"]
     assert exposure["status"] == "computed" and "Simplified educational model" in exposure["model"]
-    assert exposure["fva"]["status"] == "not modelled"
+    assert exposure["fva"]["status"] == "not requested"
     assert exposure["label"] == fixtures.COUNTERPARTY_LABEL
 
     methodology = first["methodology"]

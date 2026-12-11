@@ -614,7 +614,7 @@ def create_report(db: Session, owner: str, payload: ReportCreate) -> dict:
     # Never store or return a non-finite float: JSON has none. `clean` maps NaN and
     # infinities to null; canonical() (allow_nan=False) then refuses anything left.
     results = report.clean(results)
-    methodology = report.clean(report.methodology(config, scenario))
+    methodology = report.clean(report.methodology(config, scenario, results))
     provenance.canonical({"results": results, "methodology": methodology, "config": dumped})
     code, code_source = provenance.code_revision()
     row = RiskReport(
@@ -839,8 +839,9 @@ def headline(results: dict) -> dict:
                 out[f"liquidity.adjusted_loss.{row['confidence']}"] = row["loss_amount"]
     exposure = results.get("counterparty") or {}
     if exposure.get("status") == "computed":
-        for measure in ("current_exposure", "epe", "cva", "cva_wrong_way"):
-            out[f"counterparty.{measure}"] = exposure["totals"][measure]
+        for measure in ("current_exposure", "epe", "cva", "cva_wrong_way", "fva"):
+            if measure in exposure["totals"]:
+                out[f"counterparty.{measure}"] = exposure["totals"][measure]
     return out
 
 

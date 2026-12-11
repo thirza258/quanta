@@ -5,7 +5,8 @@ import { describeKey, formatKeyValue } from "./keys";
 import { reportBody, defaultReportForm } from "./reportConfig";
 import { scenarioBody, scenarioForm } from "./scenario";
 import { escapeHtml, reportHtml } from "./export";
-import type { RiskReport } from "./types";
+import { fitHeadline, sci } from "./fitted";
+import type { FittedModel, RiskReport } from "./types";
 
 describe("risk figures", () => {
   it("shows a fraction of NAV as a percentage, never as a zero", () => {
@@ -350,6 +351,72 @@ describe("report configuration", () => {
     expect(body?.config.liquidity).toBeUndefined();
   });
 
+  it("offers the fitted models and sends a jump threshold only to the jump model", () => {
+    const form = defaultReportForm();
+    form.model = "garch";
+    expect(reportBody(form, "p1", "").body?.config.monte_carlo).toEqual({
+      model: "garch",
+      simulations: 5000,
+    });
+    // Every fitted model takes a correlation override.
+    form.correlation = "override";
+    form.rho = "0.4";
+    for (const model of [
+      "garch",
+      "regime_switching",
+      "jump_diffusion",
+      "gaussian_copula",
+      "t_copula",
+    ]) {
+      form.model = model;
+      const { body, errors } = reportBody(form, "p1", "");
+      expect(errors).toEqual({});
+      expect(body?.config.monte_carlo).toMatchObject({
+        model,
+        correlation: 0.4,
+      });
+    }
+    form.correlation = "sample";
+    form.model = "jump_diffusion";
+    form.jumpThreshold = "3.5";
+    expect(reportBody(form, "p1", "").body?.config.monte_carlo).toEqual({
+      model: "jump_diffusion",
+      simulations: 5000,
+      jump_threshold: 3.5,
+    });
+    form.jumpThreshold = "9";
+    expect(reportBody(form, "p1", "").errors.jumpThreshold).toMatch(
+      /2\.5 to 8/,
+    );
+    // Another model ignores a threshold left in the form.
+    form.model = "t_copula";
+    expect(reportBody(form, "p1", "").body?.config.monte_carlo).toEqual({
+      model: "t_copula",
+      simulations: 5000,
+    });
+  });
+
+  it("adds a funding spread to the counterparty section for the simplified FVA", () => {
+    const form = defaultReportForm();
+    form.fundingSpread = "50";
+    expect(
+      reportBody(form, "p1", "").body?.config.counterparty,
+    ).toBeUndefined();
+    form.counterparty = true;
+    expect(reportBody(form, "p1", "").body?.config.counterparty).toEqual({
+      fixture: true,
+      funding: { spread_bps: 50 },
+    });
+    form.fundingSpread = "";
+    expect(reportBody(form, "p1", "").body?.config.counterparty).toEqual({
+      fixture: true,
+    });
+    form.fundingSpread = "-5";
+    expect(reportBody(form, "p1", "").errors.fundingSpread).toMatch(
+      /0 to 2,000/,
+    );
+  });
+
   it("refuses settings outside the API's limits", () => {
     const form = defaultReportForm();
     form.confidence = "0.5";
@@ -366,6 +433,118 @@ describe("report configuration", () => {
       "seed",
       "simulations",
     ]);
+  });
+});
+
+describe("fitted models", () => {
+  const garch = {
+    model: "garch",
+    label: "GARCH(1,1) volatility with constant conditional correlation",
+    observations: 756,
+    estimator: "Gaussian ML",
+    parameters: {
+      positions: [
+        { position: "A", persistence: 0.91 },
+        { position: "B", persistence: 0.975 },
+      ],
+      correlation: { kind: "ccc", matrix: [[1]] },
+      stationarity_margin: 1e-4,
+    },
+    simulation: "",
+    correlation_override: null,
+    assumptions: [],
+    limitations: [],
+    references: [],
+  } as unknown as FittedModel;
+
+  it("sums up each fit in one line", () => {
+    expect(fitHeadline(garch)).toBe("α + β from 0.910 to 0.975");
+    const flat = { position: "C", persistence: 0, constant_variance: true };
+    const withFlat = {
+      ...garch,
+      parameters: {
+        ...(garch.parameters as object),
+        positions: [
+          ...(garch.parameters as { positions: object[] }).positions,
+          flat,
+        ],
+      },
+    } as unknown as FittedModel;
+    expect(fitHeadline(withFlat)).toBe(
+      "α + β from 0.910 to 0.975 · 1 constant-variance",
+    );
+    expect(
+      fitHeadline({
+        ...garch,
+        parameters: { ...(garch.parameters as object), positions: [flat] },
+      } as unknown as FittedModel),
+    ).toBe("No volatility clustering: constant variance");
+    expect(
+      fitHeadline({
+        ...garch,
+        model: "regime_switching",
+        parameters: {
+          transition_matrix: [
+            [0.98, 0.02],
+            [0.05, 0.95],
+          ],
+        },
+      } as unknown as FittedModel),
+    ).toBe("P(stay calm) 0.980 · P(stay turbulent) 0.950");
+    expect(
+      fitHeadline({
+        ...garch,
+        model: "jump_diffusion",
+        parameters: {
+          threshold: 4,
+          positions: [{ jumps_detected: 2 }, { jumps_detected: 0 }],
+        },
+      } as unknown as FittedModel),
+    ).toBe("2 jumps above 4.0 robust sd");
+    expect(
+      fitHeadline({
+        ...garch,
+        model: "t_copula",
+        parameters: { family: "t", nu: 100, nu_at_bound: true },
+      } as unknown as FittedModel),
+    ).toBe("ν = 100.00 (at a bound)");
+    expect(fitHeadline(null)).toBe("");
+  });
+
+  it("writes small parameters in scientific notation with a true minus", () => {
+    expect(sci(2.1e-6)).toBe("2.10e−6");
+    expect(sci(null)).toBe("—");
+  });
+
+  it("names a fitted model in the printable report", () => {
+    const html = reportHtml({
+      id: "r2",
+      portfolio_id: "p1",
+      config: { confidence: [0.95], horizon_days: 1, methods: ["monte_carlo"] },
+      results: {
+        portfolio: {
+          nav: 1,
+          base_currency: "USD",
+          exposures: {},
+          positions: [],
+        },
+        var: { horizon: 1, methods: {} },
+        monte_carlo: {
+          status: "computed",
+          model: "garch",
+          simulations: 500,
+          seed: 7,
+          correlation: null,
+          risk: [],
+          fit: garch,
+        },
+      },
+      methodology: {},
+      provenance: {},
+    } as unknown as RiskReport);
+    expect(html).toContain(
+      "garch model (GARCH(1,1) volatility with constant conditional correlation, fitted to 756 periods; α + β from 0.910 to 0.975)",
+    );
   });
 });
 

@@ -1,4 +1,5 @@
 import { Histogram } from "@/features/risk/components/charts";
+import { FittedModelPanel } from "@/features/risk/components/FittedModelPanel";
 import { useReport } from "@/features/risk/components/NeedReport";
 import { Kpi, NotComputed, VarFigure } from "@/features/risk/components/ui";
 import {
@@ -7,6 +8,7 @@ import {
   markTail,
   tailMass,
 } from "@/features/risk/model/distribution";
+import { fitHeadline } from "@/features/risk/model/fitted";
 import { amount, level, pct, signedPct } from "@/features/risk/model/format";
 import { correlationText } from "@/features/risk/model/links";
 import { useState } from "react";
@@ -45,7 +47,15 @@ export default function MonteCarloPage() {
           label="Model"
           value={mc.model}
           hint={`${mc.simulations} paths · seed ${mc.seed}`}
+          title={mc.fit?.label}
         />
+        {mc.fit ? (
+          <Kpi
+            label="Fit"
+            value={fitHeadline(mc.fit)}
+            hint={`${mc.fit.observations} periods · estimates`}
+          />
+        ) : null}
         <Kpi
           label="Correlation"
           value={typeof mc.correlation === "number" ? "override" : "sample"}
@@ -221,6 +231,7 @@ export default function MonteCarloPage() {
           </table>
         </section>
       </div>
+      {mc.fit ? <FittedModelPanel fit={mc.fit} /> : null}
     </>
   );
 }

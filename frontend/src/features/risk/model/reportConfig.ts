@@ -19,10 +19,34 @@ export const MC_MODELS = [
   ["student_t", "Student t"],
   ["bootstrap", "Bootstrap"],
   ["block_bootstrap", "Block bootstrap"],
+  ["garch", "GARCH(1,1), constant correlation"],
+  ["regime_switching", "Regime switching (two states)"],
+  ["jump_diffusion", "Jump diffusion (Merton)"],
+  ["gaussian_copula", "Gaussian copula, empirical marginals"],
+  ["t_copula", "Student t copula, empirical marginals"],
 ] as const;
 
+/**
+ * The models fitted to the history (docs/RISK_LAB.md, "Fitted models"), with
+ * the shortest history each accepts; the server refuses a shorter one (422).
+ */
+export const FITTED_MODELS: Record<string, number> = {
+  garch: 250,
+  regime_switching: 250,
+  jump_diffusion: 250,
+  gaussian_copula: 100,
+  t_copula: 100,
+};
+
 /** The Monte Carlo models that draw from a covariance matrix, so ρ can apply. */
-export const CORRELATED_MODELS = ["normal", "student_t"];
+export const CORRELATED_MODELS = [
+  "normal",
+  "student_t",
+  ...Object.keys(FITTED_MODELS),
+];
+
+/** The jump model's threshold k, in robust standard deviations. */
+export const JUMP_THRESHOLD = { low: 2.5, high: 8, fallback: 4 };
 
 export type ReportForm = {
   confidence: string;
@@ -42,6 +66,10 @@ export type ReportForm = {
   /** "sample": the history's correlation; "override": every pair at ρ. */
   correlation: "sample" | "override";
   rho: string;
+  /** The jump model's threshold k; blank for the server's default (4). */
+  jumpThreshold: string;
+  /** A flat funding spread in basis points for the simplified FVA; blank for none. */
+  fundingSpread: string;
   /** Where the liquidity section's depth and spreads come from. */
   bookSource: "fixture" | "simulation";
   simulationId: string;
@@ -67,6 +95,8 @@ export function defaultReportForm(): ReportForm {
     runId: "",
     correlation: "sample",
     rho: "0.5",
+    jumpThreshold: "",
+    fundingSpread: "",
     bookSource: "fixture",
     simulationId: "",
     snapshot: "",
@@ -136,11 +166,27 @@ export function reportBody(
     const lowest = lowestCorrelation(assets ?? 0);
     if (!CORRELATED_MODELS.includes(form.model))
       errors.rho =
-        "The bootstrap models resample whole rows and keep the sample correlation: choose normal or Student t to override it.";
+        "The bootstrap models resample whole rows and keep the sample correlation: choose normal or Student t, or a fitted model, to override it.";
     else if (!(rho >= -1 && rho <= 1))
       errors.rho = "A correlation from −1 to 1.";
     else if (assets && rho < lowest - 1e-12)
       errors.rho = `${assets} assets need ρ ≥ ${String(Number(lowest.toFixed(4))).replace("-", "−")} (−1 / (n − 1)).`;
+  }
+  let jumpThreshold: number | null = null;
+  if (form.model === "jump_diffusion" && form.jumpThreshold.trim()) {
+    jumpThreshold = Number(form.jumpThreshold);
+    if (!(
+      jumpThreshold >= JUMP_THRESHOLD.low &&
+      jumpThreshold <= JUMP_THRESHOLD.high
+    ))
+      errors.jumpThreshold = `From ${JUMP_THRESHOLD.low} to ${JUMP_THRESHOLD.high} robust standard deviations, or blank for ${JUMP_THRESHOLD.fallback}.`;
+  }
+  let fundingSpread: number | null = null;
+  if (form.counterparty && form.fundingSpread.trim()) {
+    fundingSpread = Number(form.fundingSpread);
+    if (!(fundingSpread >= 0 && fundingSpread <= 2000))
+      errors.fundingSpread =
+        "From 0 to 2,000 basis points, or blank for no FVA.";
   }
   const simulated = form.liquidity && form.bookSource === "simulation";
   let snapshot: number | null = null;
@@ -165,6 +211,7 @@ export function reportBody(
       model: form.model,
       simulations: simulations!,
       ...(rho !== null ? { correlation: rho } : {}),
+      ...(jumpThreshold !== null ? { jump_threshold: jumpThreshold } : {}),
     },
     limits: { loss: loss ?? null, drawdown: drawdown ?? null },
     seed: seed!,
@@ -181,7 +228,11 @@ export function reportBody(
           },
         }
       : { fixture: true };
-  if (form.counterparty) config.counterparty = { fixture: true };
+  if (form.counterparty)
+    config.counterparty =
+      fundingSpread !== null
+        ? { fixture: true, funding: { spread_bps: fundingSpread } }
+        : { fixture: true };
   const body: ReportCreate = { portfolio_id: portfolioId, config };
   if (scenarioId) body.scenario_id = scenarioId;
   if (form.runId) body.run_id = form.runId;

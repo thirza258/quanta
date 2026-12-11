@@ -31,6 +31,57 @@ test("the risk lab loads the synthetic fixture and runs a report", async ({
   expect(errors).toEqual([]);
 });
 
+test("the risk lab fits a GARCH Monte Carlo and shows FVA beside CVA", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/risk");
+  await page.getByRole("button", { name: "Load synthetic fixture" }).click();
+  const newReport = page.getByRole("button", { name: "New report" });
+  await expect(newReport).toBeEnabled({ timeout: 30000 });
+  await newReport.click();
+
+  await page.getByLabel("Monte Carlo model").selectOption("garch");
+  await expect(
+    page.getByText(/Fitted to the history \(at least 250/),
+  ).toBeVisible();
+  // The fixture's counterparties get a funding spread for the simplified FVA.
+  const funding = page.getByLabel(/Funding spread for the simplified FVA/);
+  await expect(funding).toHaveValue("50");
+  const box = await funding.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+  await page.getByRole("button", { name: "Run report" }).click();
+  await expect(page.getByLabel("Headline figures of the report")).toBeVisible({
+    timeout: 60000,
+  });
+
+  const panels = page.getByRole("navigation", { name: "Risk Lab panels" });
+  await panels.getByRole("link", { name: "Monte Carlo" }).click();
+  await expect(page).toHaveURL(/\/risk\/monte-carlo/);
+  await expect(
+    page.getByRole("heading", {
+      level: 2,
+      name: /^Fitted parameters · GARCH\(1,1\)/,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText(/^α \+ β (=|from)/).first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "References" }),
+  ).toBeVisible();
+
+  await panels.getByRole("link", { name: "Counterparty" }).click();
+  await expect(
+    page.getByRole("heading", {
+      level: 2,
+      name: "Funding adjustment (FVA), simplified",
+    }),
+  ).toBeVisible();
+  await expect(page.getByText("FVA (simplified)").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("the market simulator runs a simulation and replays its snapshots", async ({
   page,
 }) => {

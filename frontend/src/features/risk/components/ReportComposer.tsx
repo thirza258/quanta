@@ -10,6 +10,8 @@ import {
 import {
   CORRELATED_MODELS,
   defaultReportForm,
+  FITTED_MODELS,
+  JUMP_THRESHOLD,
   lowestCorrelation,
   MC_MODELS,
   METHODS,
@@ -37,6 +39,8 @@ export function ReportComposer({
     factors: true,
     liquidity: fixture,
     counterparty: fixture,
+    // The fixture's counterparties show a simplified FVA beside the CVA.
+    fundingSpread: fixture ? "50" : "",
   }));
   const [scenarioId, setScenarioId] = useState(initialScenario);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -53,6 +57,7 @@ export function ReportComposer({
   if (!portfolio) return null;
   const assets = portfolio.positions.length;
   const correlated = CORRELATED_MODELS.includes(form.model);
+  const fittedMinimum = FITTED_MODELS[form.model];
 
   async function run() {
     const { body, errors: found } = reportBody(
@@ -160,7 +165,33 @@ export function ReportComposer({
               </option>
             ))}
           </select>
+          {fittedMinimum ? (
+            <span className="rl-unit">
+              Fitted to the history (at least {fittedMinimum} periods); the
+              Monte Carlo tab shows its estimates.
+            </span>
+          ) : null}
         </label>
+        {form.model === "jump_diffusion" ? (
+          <label>
+            Jump threshold{" "}
+            <span className="rl-unit">
+              (robust sd, {JUMP_THRESHOLD.low}–{JUMP_THRESHOLD.high}; blank for{" "}
+              {JUMP_THRESHOLD.fallback})
+            </span>
+            <input
+              type="number"
+              min={JUMP_THRESHOLD.low}
+              max={JUMP_THRESHOLD.high}
+              step={0.5}
+              placeholder={String(JUMP_THRESHOLD.fallback)}
+              value={form.jumpThreshold}
+              onChange={(e) => set("jumpThreshold", e.target.value)}
+              aria-invalid={!!errors.jumpThreshold}
+            />
+            {error("jumpThreshold")}
+          </label>
+        ) : null}
         <label>
           Correlation
           <select
@@ -290,6 +321,23 @@ export function ReportComposer({
               Counterparty (synthetic fixture, simplified model)
             </label>
           </div>
+          {form.counterparty ? (
+            <label className="rl-funding">
+              Funding spread for the simplified FVA{" "}
+              <span className="rl-unit">(bp; blank for no FVA)</span>
+              <input
+                type="number"
+                min={0}
+                max={2000}
+                step={5}
+                placeholder="none"
+                value={form.fundingSpread}
+                onChange={(e) => set("fundingSpread", e.target.value)}
+                aria-invalid={!!errors.fundingSpread}
+              />
+              {error("fundingSpread")}
+            </label>
+          ) : null}
           {form.liquidity ? (
             <div className="rl-book-source">
               <span className="dl-muted">Liquidity depth and spreads</span>

@@ -2,6 +2,7 @@
 // self-contained printable HTML page. The page is a download, not a window the
 // app opens, and every string in it is escaped: portfolio, scenario and factor
 // names come from their owners.
+import { fitHeadline } from "./fitted";
 import {
   amount,
   instant,
@@ -98,7 +99,7 @@ export function reportHtml(report: RiskReport): string {
   );
   if (mc?.status === "computed")
     sections.push(
-      `<h2>Monte Carlo</h2><p>${escapeHtml(mc.model)} model, ${escapeHtml(mc.simulations)} paths, seed ${escapeHtml(mc.seed)}; ${escapeHtml(correlationText(mc))}. Loss probability ${pct(mc.loss_probability)}; ruin probability ${pct(mc.ruin_probability)}; mean maximum drawdown ${pct(mc.drawdown?.mean)}.</p>`,
+      `<h2>Monte Carlo</h2><p>${escapeHtml(mc.model)} model${mc.fit ? ` (${escapeHtml(mc.fit.label)}, fitted to ${escapeHtml(mc.fit.observations)} periods; ${escapeHtml(fitHeadline(mc.fit))})` : ""}, ${escapeHtml(mc.simulations)} paths, seed ${escapeHtml(mc.seed)}; ${escapeHtml(correlationText(mc))}. Loss probability ${pct(mc.loss_probability)}; ruin probability ${pct(mc.ruin_probability)}; mean maximum drawdown ${pct(mc.drawdown?.mean)}.</p>`,
     );
   if (scenario)
     sections.push(

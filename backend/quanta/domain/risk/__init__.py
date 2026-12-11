@@ -16,11 +16,12 @@ running peak (0.25 is 25 % below it).
 | `portfolio` | Positions, NAV, weights, exposures, concentration, return history |
 | `performance` | Return, volatility, downside deviation, Sharpe, Sortino, Calmar, drawdown |
 | `tail` | VaR and ES: historical, parametric normal, Cornish-Fisher, Student t |
-| `montecarlo` | Seeded simulation: normal, bootstrap, block bootstrap, Student t |
+| `montecarlo` | Seeded simulation: normal, bootstrap, block bootstrap, Student t, and the fitted models |
+| `mcmodels` | Fitted models: GARCH(1,1), regime switching, jump diffusion, Gaussian and t copulas |
 | `scenarios` | Hypothetical multi-shock scenarios and their sensitivities |
 | `fixtures` | The labelled synthetic multi-asset portfolio and its M12 inputs |
 | `factors` | Factor exposures, ex-ante factor risk, realized attribution (M12) |
 | `liquidity` | Liquidity-adjusted VaR, time to liquidate, impact, book walk (M12) |
-| `counterparty` | Simplified counterparty exposure, EE/EPE/PFE and CVA (M12) |
+| `counterparty` | Simplified counterparty exposure, EE/EPE/PFE, CVA (M12) and FVA |
 | `report` | The configuration and the assembled report |
 """

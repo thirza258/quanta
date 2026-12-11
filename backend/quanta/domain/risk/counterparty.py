@@ -3,7 +3,7 @@
 **Not a production valuation framework.** Trades are not priced from market data:
 each is a stated mark-to-market value that moves with one synthetic Brownian risk
 factor. There is no term structure, no option pricing, no settlement risk, no
-two-way margining and no funding model. The figures illustrate how netting, collateral
+two-way margining, and funding is one flat spread. The figures illustrate how netting, collateral
 and the margin period of risk shape exposure; they are not a capital or CVA figure.
 
 Units: values, volatilities and collateral amounts in the base currency; volatilities
@@ -34,7 +34,15 @@ are annual standard deviations of the value; time in years; spreads in basis poi
   its spread is multiplied by `spread_multiplier`. EE becomes the mean of the k largest
   exposures (k = ceil(n x tail)). It bounds how much adverse dependence could matter;
   it is not an estimate of that dependence.
-- **FVA is not modelled.**
+- **FVA (simplified, on request).** With `funding.spread_bps` s_f, on the same paths:
+  FCA = s_f sum_i EE(t_i) dt DF(t_i), the cost of funding the positive exposure, and
+  FBA = s_f sum_i ENE(t_i) dt DF(t_i), the benefit of the negative exposure ENE(t) =
+  mean max(C(t) - V(t), 0) with netting and sum_j max(-V_j(t), 0) without (the negative
+  part of the quantity whose positive part is E). FVA = FBA - FCA, an adjustment to
+  value, negative when it is a cost; with no negative exposure it is
+  -s_f sum_i EE(t_i) dt DF(t_i). One spread for borrowing and lending, no survival
+  weighting, no collateral funding policy: an educational figure, not a production
+  valuation.
 """
 
 from __future__ import annotations
@@ -59,8 +67,15 @@ OWNER_LABEL = (
     "configuration: not verified by Quanta and not market data."
 )
 FVA = (
-    "Funding valuation adjustment is not modelled: it needs funding spreads and a "
-    "collateral and funding policy that this simplified model does not have."
+    "Simplified educational model, not a production valuation: FVA = FBA - FCA with one "
+    "flat funding spread s_f for borrowing and lending. FCA = s_f sum_i EE(t_i) dt "
+    "DF(t_i) funds the positive exposure; FBA = s_f sum_i ENE(t_i) dt DF(t_i) is the "
+    "benefit of the negative exposure. No survival weighting, no collateral funding "
+    "policy, no funding curve; the FBA overlaps with a DVA, which is not computed."
+)
+FVA_NOT_REQUESTED = (
+    "FVA is not requested: give counterparty.funding.spread_bps, a flat funding spread, "
+    "for the simplified funding adjustment."
 )
 TRADING_DAYS = 252
 MAX_GRID = 600
@@ -121,6 +136,13 @@ class NettingSet(BaseModel):
         return self
 
 
+class Funding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # A flat funding spread over the discount rate, for borrowing and lending alike.
+    spread_bps: float = Field(ge=0, le=2_000, allow_inf_nan=False)
+
+
 class WrongWay(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -140,6 +162,8 @@ class CounterpartyConfig(BaseModel):
     factor_correlation: float = Field(0.0, ge=-1, le=1, allow_inf_nan=False)
     discount_rate: float = Field(0.03, ge=-0.05, le=0.2, allow_inf_nan=False)
     wrong_way: WrongWay = Field(default_factory=WrongWay)
+    # Unset: no FVA, and the stored configuration leaves it out (report.OPTIONAL).
+    funding: Funding | None = None
 
     @model_validator(mode="after")
     def consistent(self):
@@ -269,6 +293,17 @@ def cva(times, ee, spread: float, recovery: float, rate: float) -> dict:
     }
 
 
+def fva(times, ee, ene, spread: float, rate: float, dt: float) -> dict:
+    """FCA = s sum EE dt DF, FBA = s sum ENE dt DF, FVA = FBA - FCA; spread as a decimal."""
+    rows, cost, benefit = [], 0.0, 0.0
+    for t, positive, negative in zip(times, ee, ene):
+        df = math.exp(-rate * t)
+        cost += spread * positive * dt * df
+        benefit += spread * negative * dt * df
+        rows.append({"time": t, "ee": positive, "ene": negative, "dt": dt, "df": df})
+    return {"fca": cost, "fba": benefit, "fva": benefit - cost, "spread": spread, "terms": rows}
+
+
 def _value(trade: Trade, t: float, w: np.ndarray) -> np.ndarray:
     if t > trade.maturity_years + 1e-12:
         return np.zeros_like(w)
@@ -303,8 +338,8 @@ def simulate(config: CounterpartyConfig, seed: int) -> dict:
     n = config.simulations
     rng = np.random.default_rng(np.random.SeedSequence([seed, 2]))
     w_prev = np.zeros((len(factors), n))
-    by_set = {s.id: {"ee": [], "pfe": []} for s in sets}
-    by_cp = {c.id: {"ee": [], "pfe": [], "ee_wrong_way": []} for c in counterparties}
+    by_set = {s.id: {"ee": [], "pfe": [], "ene": []} for s in sets}
+    by_cp = {c.id: {"ee": [], "pfe": [], "ee_wrong_way": [], "ene": []} for c in counterparties}
     for i, t in enumerate(times):
         t_prev = t - dt
         w_now = w_prev + math.sqrt(dt) * (root @ rng.standard_normal((len(factors), n)))
@@ -319,6 +354,7 @@ def simulate(config: CounterpartyConfig, seed: int) -> dict:
             lagged[days] = (s_time, point)
             anchor_t, anchor_w = s_time, point
         cp_exposure = {c.id: np.zeros(n) for c in counterparties}
+        cp_negative = {c.id: np.zeros(n) for c in counterparties}
         for s in sets:
             values = [_value(tr, t, w_now[index[tr.factor]]) for tr in s.trades]
             if s.netting:
@@ -334,21 +370,27 @@ def simulate(config: CounterpartyConfig, seed: int) -> dict:
                         past, c.threshold, c.minimum_transfer_amount
                     )
                 exposure = np.maximum(total - held, 0.0)
+                negative = np.maximum(held - total, 0.0)
             else:
                 exposure = np.sum([np.maximum(v, 0.0) for v in values], axis=0)
+                negative = np.sum([np.maximum(-v, 0.0) for v in values], axis=0)
             by_set[s.id]["ee"].append(float(np.mean(exposure)))
             by_set[s.id]["pfe"].append(_pfe(exposure, config.pfe_quantile))
+            by_set[s.id]["ene"].append(float(np.mean(negative)))
             cp_exposure[s.counterparty] += exposure
+            cp_negative[s.counterparty] += negative
         for c in counterparties:
             exposure = cp_exposure[c.id]
             by_cp[c.id]["ee"].append(float(np.mean(exposure)))
             by_cp[c.id]["pfe"].append(_pfe(exposure, config.pfe_quantile))
             by_cp[c.id]["ee_wrong_way"].append(_tail_mean(exposure, config.wrong_way.tail))
+            by_cp[c.id]["ene"].append(float(np.mean(cp_negative[c.id])))
         w_prev = w_now
     return {"times": times, "factors": factors, "sets": by_set, "counterparties": by_cp}
 
 
-def _summary(times, ee, pfe, life: float, steps_per_year: int) -> dict:
+def _summary(times, ee, pfe, life: float, steps_per_year: int, ene=None) -> dict:
+    """Profile figures; `ene`, when given (a funding spread is set), joins the profile."""
     points = max(1, min(len(times), math.ceil(life * steps_per_year - 1e-9)))
     effective, running = [], 0.0
     for value in ee:
@@ -364,7 +406,8 @@ def _summary(times, ee, pfe, life: float, steps_per_year: int) -> dict:
         "peak_ee": max(ee[:points]),
         "profile": [
             {"time": t, "ee": e, "effective_ee": f, "pfe": p}
-            for t, e, f, p in zip(times[:points], ee, effective, pfe)
+            | ({} if ene is None else {"ene": ene[i]})
+            for i, (t, e, f, p) in enumerate(zip(times[:points], ee, effective, pfe))
         ],
     }
 
@@ -390,6 +433,7 @@ def analyse(config: CounterpartyConfig, seed: int) -> dict:
     counterparties, sets = config.resolved()
     paths = simulate(config, seed)
     times = paths["times"]
+    funded = config.funding is not None
     set_rows = []
     for s in sets:
         life = max(t.maturity_years for t in s.trades)
@@ -429,11 +473,34 @@ def analyse(config: CounterpartyConfig, seed: int) -> dict:
                 "netting_sets": [r["id"] for r in mine],
                 "current_exposure": math.fsum(r["current"]["exposure"] for r in mine),
                 **(
-                    _summary(times, profile["ee"], profile["pfe"], life, config.steps_per_year)
+                    _summary(
+                        times,
+                        profile["ee"],
+                        profile["pfe"],
+                        life,
+                        config.steps_per_year,
+                        profile["ene"] if funded else None,
+                    )
                     if mine
                     else {"epe": 0.0, "effective_epe": 0.0, "peak_pfe": 0.0, "profile": []}
                 ),
                 "cva": {k: v for k, v in base.items() if k != "rows"} | {"terms": base["rows"]},
+                **(
+                    {
+                        "fva": fva(
+                            times[:points],
+                            profile["ee"][:points],
+                            profile["ene"][:points],
+                            config.funding.spread_bps / 10_000,
+                            config.discount_rate,
+                            1 / config.steps_per_year,
+                        )
+                        if mine
+                        else fva([], [], [], config.funding.spread_bps / 10_000, 0.0, 0.0)
+                    }
+                    if funded
+                    else {}
+                ),
                 "wrong_way": {
                     "kind": "scenario",
                     "tail": config.wrong_way.tail,
@@ -450,6 +517,9 @@ def analyse(config: CounterpartyConfig, seed: int) -> dict:
         "cva": math.fsum(r["cva"]["cva"] for r in cp_rows),
         "cva_wrong_way": math.fsum(r["wrong_way"]["cva"] for r in cp_rows),
     }
+    if funded:
+        for measure in ("fca", "fba", "fva"):
+            totals[measure] = math.fsum(r["fva"][measure] for r in cp_rows)
     return {
         "status": "computed",
         "nature": NATURE,
@@ -480,7 +550,17 @@ def analyse(config: CounterpartyConfig, seed: int) -> dict:
             f"{config.wrong_way.spread_multiplier:g}. It bounds the effect of adverse "
             "dependence; it does not estimate it."
         ),
-        "fva": {"status": "not modelled", "reason": FVA},
+        "fva": (
+            {
+                "status": "computed",
+                "model": FVA,
+                "spread_bps": config.funding.spread_bps,
+                "formula": "FVA = FBA - FCA; FCA = s_f sum EE dt DF; FBA = s_f sum ENE dt DF",
+                "sign": "An adjustment to value: negative is a net funding cost.",
+            }
+            if funded
+            else {"status": "not requested", "reason": FVA_NOT_REQUESTED}
+        ),
         "methodology": methodology(config),
         "assumptions": ASSUMPTIONS,
         "limitations": LIMITATIONS,
@@ -501,7 +581,8 @@ LIMITATIONS = [
     MODEL,
     "No real counterparty, rating or market data; the inputs are synthetic or owner-supplied.",
     "Monte Carlo profiles carry simulation error; they are reproducible for a seed.",
-    "CVA is unilateral (no own default, no DVA) and FVA is not modelled.",
+    "CVA is unilateral (no own default, no DVA). FVA, when a funding spread is given, is "
+    "a simplified flat-spread figure with no survival weighting and no funding policy.",
     "The wrong-way figure is a scenario bound, not a calibrated wrong-way model.",
 ]
 
@@ -527,6 +608,6 @@ def methodology(config: CounterpartyConfig) -> dict:
             f"Scenario: EE replaced by the mean of the worst {config.wrong_way.tail:.0%} "
             f"of exposures at each date, spread x {config.wrong_way.spread_multiplier:g}"
         ),
-        "fva": FVA,
+        "fva": FVA if config.funding is not None else FVA_NOT_REQUESTED,
         "grid": f"t_i = i / {config.steps_per_year} years up to the longest maturity",
     }

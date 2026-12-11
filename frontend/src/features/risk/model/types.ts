@@ -208,6 +208,98 @@ export type MethodResult = {
 
 export type Quantiles = Record<string, number>;
 
+/** A fitted GARCH(1,1) per position, with constant conditional correlation. */
+export type GarchParameters = {
+  positions: {
+    position: string;
+    mu: number;
+    omega: number;
+    alpha: number;
+    beta: number;
+    persistence: number;
+    unconditional_variance: number;
+    unconditional_volatility_annual: number;
+    start_volatility_annual: number;
+    half_life: number | null;
+    at_stationarity_bound: boolean | null;
+    /** α fitted at 0: no clustering, β not identified, constant variance. */
+    constant_variance: boolean | null;
+    loglik: number | null;
+  }[];
+  correlation: { kind: string; matrix: number[][] };
+  stationarity_margin: number;
+};
+
+export type Regime = {
+  label: string;
+  mean: Record<string, number>;
+  volatility_annual: Record<string, number>;
+  stationary_probability: number;
+  expected_duration: number | null;
+  weight: number | null;
+  start_probability: number;
+};
+
+/** A two-state Markov-switching Gaussian fitted by EM. */
+export type RegimeParameters = {
+  positions: string[];
+  regimes: Regime[];
+  transition_matrix: number[][];
+  stationary: number[];
+  loglik: number | null;
+  iterations: number | null;
+  converged: boolean;
+  initialisation: string;
+};
+
+/** Merton jumps on a Gaussian diffusion, by the threshold estimator. */
+export type JumpParameters = {
+  positions: {
+    position: string;
+    diffusion_mean: number;
+    diffusion_volatility_annual: number;
+    intensity: number;
+    intensity_per_year: number;
+    jumps_detected: number | null;
+    jump_mean: number | null;
+    jump_std: number | null;
+    implied_mean: number;
+    implied_variance: number;
+    sample_mean: number | null;
+    sample_variance: number | null;
+  }[];
+  threshold: number | null;
+  clean_periods: number | null;
+};
+
+/** A Gaussian or Student t copula with empirical marginals. */
+export type CopulaParameters = {
+  family: "gaussian" | "t";
+  positions: string[];
+  correlation: number[][];
+  correlation_adjusted: boolean;
+  pseudo_loglik: number | null;
+  nu?: number;
+  nu_bounds?: number[];
+  nu_at_bound?: boolean;
+  gaussian_pseudo_loglik?: number | null;
+};
+
+/** What a fitted Monte Carlo model estimated, and how (results.monte_carlo.fit). */
+export type FittedModel = {
+  model: string;
+  label: string;
+  observations: number;
+  estimator: string;
+  parameters:
+    GarchParameters | RegimeParameters | JumpParameters | CopulaParameters;
+  simulation: string;
+  correlation_override: number | null;
+  assumptions: string[];
+  limitations: string[];
+  references: string[];
+};
+
 export type MonteCarlo = {
   status: string;
   reason?: string;
@@ -229,6 +321,8 @@ export type MonteCarlo = {
   };
   losses?: { quantiles_amount: Quantiles };
   drawdown?: { mean: number; quantiles: Quantiles };
+  /** Only for a fitted model (GARCH, regime switching, jumps, copulas). */
+  fit?: FittedModel;
   /** A key is present only when that limit was set in the report's config. */
   limit_breaches?: {
     loss?: { limit: number; probability: number };
@@ -497,6 +591,16 @@ export type ExposurePoint = {
   ee: number;
   effective_ee: number;
   pfe: number;
+  /** Expected negative exposure, present when a funding spread was given. */
+  ene?: number;
+};
+
+/** The simplified FVA of one counterparty: FVA = FBA − FCA (negative is a cost). */
+export type FundingAdjustment = {
+  fca: number;
+  fba: number;
+  fva: number;
+  spread: number;
 };
 
 export type CounterpartyRow = {
@@ -514,6 +618,7 @@ export type CounterpartyRow = {
   profile: ExposurePoint[];
   cva: { cva: number; hazard_rate: number };
   wrong_way: { cva: number; cva_ratio: number | null; tail: number };
+  fva?: FundingAdjustment;
 };
 
 export type Share = {
@@ -553,10 +658,20 @@ export type CounterpartySection = {
     epe: number;
     cva: number;
     cva_wrong_way: number;
+    fca?: number;
+    fba?: number;
+    fva?: number;
   };
   concentration?: { by_epe: Share; by_current_exposure: Share };
   wrong_way_note?: string;
-  fva?: { status: string; reason: string };
+  fva?: {
+    status: string;
+    reason?: string;
+    model?: string;
+    spread_bps?: number;
+    formula?: string;
+    sign?: string;
+  };
   assumptions?: string[];
   limitations?: string[];
 };

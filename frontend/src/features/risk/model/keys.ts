@@ -125,6 +125,11 @@ const NAMED: Record<string, KeyInfo> = {
     kind: "amount",
     group: "Counterparty",
   },
+  "counterparty.fva": {
+    label: "FVA (simplified)",
+    kind: "amount",
+    group: "Counterparty",
+  },
 };
 
 const PATTERNS: [RegExp, (m: RegExpMatchArray) => KeyInfo][] = [

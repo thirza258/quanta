@@ -19,6 +19,7 @@ from quanta.domain.risk import (
     counterparty,
     factors,
     liquidity,
+    mcmodels,
     montecarlo,
     performance,
     portfolio,
@@ -29,10 +30,13 @@ from quanta.domain.risk.counterparty import CounterpartyConfig
 from quanta.domain.risk.factors import FactorConfig
 from quanta.domain.risk.liquidity import LiquidityConfig
 
-ENGINE = "quanta-risk/m12.1"
+ENGINE = "quanta-risk/m17.1"
 # The M12 sections. Each is computed only when the configuration has it, and is left
 # out of the stored configuration when absent, so an M11 configuration keeps its digest.
 SECTIONS = ("factors", "liquidity", "counterparty")
+# Settings added after M12, left out of the stored configuration while unset so that
+# an older configuration keeps its digest.
+OPTIONAL = {"monte_carlo": ("jump_threshold",), "counterparty": ("funding",)}
 METHODS = ("historical", "parametric", "cornish_fisher", "student_t", "monte_carlo")
 NATURE = "simulated_hypothetical"
 DISCLAIMER = (
@@ -116,13 +120,17 @@ class RiskConfig(BaseModel):
 def dump(config: RiskConfig) -> dict:
     """The stored configuration: defaults applied, absent M12 sections left out, and a
     liquidity section without a simulation stored as it was before one could feed it,
-    so their digests do not change."""
+    so their digests do not change. So are an unset jump threshold and funding spread."""
     dumped = config.model_dump(mode="json")
     for name in SECTIONS:
         if dumped.get(name) is None:
             dumped.pop(name, None)
     if "liquidity" in dumped and dumped["liquidity"].get("simulation") is None:
         dumped["liquidity"].pop("simulation", None)
+    for section, keys in OPTIONAL.items():
+        for key in keys:
+            if section in dumped and dumped[section].get(key) is None:
+                dumped[section].pop(key, None)
     return dumped
 
 
@@ -406,6 +414,7 @@ def assemble(
                 config.seed,
                 config.dof,
                 config.limits.model_dump(),
+                [p["id"] for p in book["positions"]],
             ),
         }
     _sections(results, book, history, scenario, config, warnings, simulated)
@@ -462,8 +471,29 @@ def _sections(
         results["counterparty"] = counterparty.analyse(config.counterparty, config.seed)
 
 
-def methodology(config: RiskConfig, scenario: dict | None) -> dict:
-    """What every number in the report means, how it was computed, and its limits."""
+def _monte_carlo_model(mc: montecarlo.MonteCarloConfig) -> str:
+    if mc.model not in montecarlo.FITTED_MODELS:
+        return mc.model
+    return f"{mc.model} ({mcmodels.LABELS[mc.model]}, fitted to the history)"
+
+
+def _monte_carlo_method(mc: montecarlo.MonteCarloConfig, results: dict | None) -> dict:
+    """The model and correlation; for a fitted model, its estimator and fitted
+    parameters (results.monte_carlo.fit), or null when Monte Carlo did not run."""
+    out = {"model": mc.model, "correlation": montecarlo.correlation_assumption(mc)}
+    if mc.model in montecarlo.FITTED_MODELS:
+        fit = ((results or {}).get("monte_carlo") or {}).get("fit")
+        out["fit"] = fit
+        if mc.model == "jump_diffusion":
+            out["jump_threshold"] = (
+                mcmodels.DEFAULT_JUMP_THRESHOLD if mc.jump_threshold is None else mc.jump_threshold
+            )
+    return out
+
+
+def methodology(config: RiskConfig, scenario: dict | None, results: dict | None = None) -> dict:
+    """What every number in the report means, how it was computed, and its limits.
+    `results` gives a fitted Monte Carlo model's parameters."""
     mc = config.monte_carlo
     return {
         "engine": ENGINE,
@@ -498,7 +528,7 @@ def methodology(config: RiskConfig, scenario: dict | None) -> dict:
             ),
             "monte_carlo": (
                 f"{mc.simulations} paths of {config.horizon_days} period(s), model "
-                f"{mc.model}, seed {config.seed}; "
+                f"{_monte_carlo_model(mc)}, seed {config.seed}; "
                 + (
                     "the sample correlation; "
                     if mc.correlation is None
@@ -508,10 +538,7 @@ def methodology(config: RiskConfig, scenario: dict | None) -> dict:
                 f"{mc.ci_resamples} percentile-bootstrap resamples at {mc.ci_level:.0%}."
             ),
         },
-        "monte_carlo": {
-            "model": mc.model,
-            "correlation": montecarlo.correlation_assumption(mc),
-        },
+        "monte_carlo": _monte_carlo_method(mc, results),
         "performance": (
             "Total return, CAGR, Sharpe, Sortino, Calmar and maximum drawdown from "
             "analytics.summarize, as in research reports; expected return is the "
