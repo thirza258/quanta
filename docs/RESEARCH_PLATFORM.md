@@ -996,7 +996,7 @@ A study searches the parameters of the experiment's strategy for the best value 
   - **Holdout** (the default without `validation.nested`): the validation window is `[0, cut)`. A trial is scored on `steps` expanding prefixes of it (default 4, each at least 21 bars). The last prefix is the whole window and gives the trial's value; the earlier ones are its intermediate values, which pruning reads.
   - **Nested** (the default when the experiment sets `validation.nested`; M6): the outer split is `nested.split(0, cut, n, …)`, so the purge and embargo before the test window are dropped too. The steps are M6's inner folds, and the value is their mean, with an undefined Sharpe or Sortino counted as 0, as M6 scores a configuration. A single outer split is used: the study selects once, not once per outer walk-forward fold.
 - **The best trial.** The best complete, feasible trial with a defined value wins; ties go to the lower trial number. It is then run once on the full history, and its metrics on the test window are reported as `best.out_of_sample` beside its validation metrics (`best.selection`) and the Sharpe decay. `best.causal` is false when the strategy's signals before the cut changed once the test window was visible: a look-ahead.
-- **Objectives.** `sharpe`, `sortino`, `max_drawdown` (maximized; it is 0 or negative) and `cost_adjusted_return` (the CAGR with commission and slippage multiplied by `cost_multiplier`, 1–10) are maximized; `turnover` is minimized.
+- **Objectives.** `sharpe`, `sortino`, `max_drawdown` (maximized; it is 0 or negative) and `cost_adjusted_return` (the CAGR with commission and slippage multiplied by `cost_multiplier`, 1–10) are maximized; `turnover`, `prediction_error` and `transaction_costs` (both M18A, [below](#objectives-prediction-error-and-transaction-costs)) are minimized. Every objective works with every algorithm, and as one of NSGA-II's objectives.
 - **Result constraints.** `result_constraints: [{metric, min, max}]` on any headline metric reject operationally unrealistic trials, such as `{"metric": "turnover", "max": 12}`. A trial that breaks one is complete but infeasible: it is recorded with its violations and is never the best. TPE is told the violation amounts and learns to avoid that region.
 - **Only built-in strategy types.** A trial runs the experiment's own strategy code, with its parameters, in the configured sandbox, one sandbox process per trial and step set. No user-supplied training code runs; a per-fold fit/predict contract for models is not built.
 
@@ -1062,11 +1062,12 @@ The same seed and settings on the same data give the same trial sequence and the
 `GET /compare?runs=a,b&experiments=c,d` compares 2 to 8 distinct completed runs; an experiment stands for its current run. Another owner's ids return 404, an experiment without a completed run 409, too few or too many runs 422. Every number is read from the stored results, so it equals what `GET /runs/{run_id}` shows.
 
 - **Items.** For each run: the experiment and its parent, the run kind and number, the strategy version, the dataset version, `config_sha256` and `result_sha256`, costs, validation settings, base parameters and, for a study, its algorithm, objective, seed and best parameters.
-- **Scoped categories** (return, risk, drawdown, trading): each metric in four scopes, labelled by sample: `full` (the base configuration over the whole history), `in_sample` (the selected configuration on the data it was selected on: the train/test split's in-sample window, or a study's validation window), `out_of_sample` (the same configuration on the test window) and `walk_forward` (the stitched walk-forward account). A study has no `full` or `walk_forward` figures.
+- **Scoped categories** (return, risk, drawdown, trading, and since M18A transaction costs and directional prediction): each metric in four scopes, labelled by sample: `full` (the base configuration over the whole history), `in_sample` (the selected configuration on the data it was selected on: the train/test split's in-sample window, or a study's validation window), `out_of_sample` (the same configuration on the test window) and `walk_forward` (the stitched walk-forward account). A study has no `full` or `walk_forward` figures.
 - **Run-level categories.** Execution: commission, slippage and the break-even cost from the cost stress. Robustness: the share of positive out-of-sample walk-forward folds, the parameter-stability score, the deflated Sharpe ratio and the probability of backtest overfitting. A study shows its own deflated Sharpe ratio and probability of backtest overfitting over its trials (M14).
-- **Not shown,** and listed in `unavailable`: drawdown duration and recovery (runs store a downsampled curve), slippage paid and fill ratio (the backtest fills at the next open with fixed costs), and ML metrics (strategies are signal rules).
+- **Not shown,** and listed in `unavailable`: before M18A, drawdown duration and recovery, slippage paid and fill ratio, and ML metrics. M18A measures them ([below](#m18a-comparison-measures-objectives-and-approval-thresholds)); what remains in `unavailable` is AUC and calibration while no compared run has a score or a probability, and realized slippage and fill ratio while no compared run has a linked simulation.
+- **Notes** (M18A). Each metric carries `notes`, one record per column (`{scope: reason}`, or `{run: reason}` for a run-level metric), saying why a value is null: not applicable, not recorded (a run stored before the measure), not simulated, not measured, not recovered, or undefined.
 
-The web app has a comparison page at `/research/compare`, reached by choosing experiments in the registry or from a study. The experiment page has an Optimization section to start a study and read its trials, the best-so-far curve, the parameter importance and the best trial in and out of sample.
+The web app has a comparison page at `/research/compare`, reached by choosing experiments in the registry, runs in the Research Workbench's Comparisons tab, or from a study. Since M18A the page can swap any run for another completed run, of any experiment, dataset version or strategy version; its header says whether the strategy or dataset versions differ, and each missing value shows a short label numbered to its reason below the table. The experiment page has an Optimization section to start a study and read its trials, the best-so-far curve, the parameter importance and the best trial in and out of sample.
 
 ### Recovery, retries and diagnostics (M14)
 
@@ -1209,7 +1210,7 @@ The run must be completed and belong to the owner: another owner's run returns 4
 | `dataset_version_id` | The dataset version the run read; the report adds its key, version, SHA-256, label, source and synthetic flag |
 | `parameters`, `selection` | The fixed parameters, and `selected`, `base` or `trial` |
 | `strategy_schema` | `kind: "signal_rule"`, the strategy name, version and SHA-256, the parameter grid and base, the study's search space, the dataset specification and the costs |
-| `signature` | The input (daily OHLCV bars of one asset), the parameter types, and the output (one long-or-cash signal per bar, traded at the next open) |
+| `signature` | The input (daily OHLCV bars of one asset, and the derived features), the parameter types, and the output (one long-or-cash signal per bar, traded at the next open). Since M18A each feature names its window, `sma_{window}`, beside the column that holds it ([Feature schema](#feature-schema)) |
 | `code_revision`, `environment` | The commit recorded in the run's provenance, and its environment (lockfile hash, engine ABI and the rest), engine, runtime and Quanta version |
 | `evaluation`, `evaluation_sha256` | The validation report, frozen at registration, and its digest |
 | `artifacts` | References to the run's artifacts, plus a `validation_report` artifact produced by the version (`producer_kind` `model_version`) |
@@ -1243,7 +1244,7 @@ Development -> Validation -> Approved -> Staging -> Production-ready
 
 - **Every change is audited.** Registration, each transition, each demotion and each rollback writes a `ModelStageEvent` row with `from_stage`, `to_stage`, `kind` (`register`, `transition`, `demotion`, `rollback` or `restore`), the actor, the reason and the time. Events are numbered per model.
 - **Refusals.** A transition outside the table returns 409 and names the allowed stages; so does a move into the stage the version is in. `expected_stage` makes a transition conditional: when the version moved meanwhile, 409.
-- **Approval gate.** Promotion to Approved needs the report's out-of-sample result with at least 126 bars (about six months of daily bars), and a look-ahead test that did not fail. `QUANTA_MODEL_MIN_OOS_BARS` sets the minimum and is read on every check. A refused promotion returns 409 with the reasons, and every version view carries `approval: {ready, reasons}`. A study trial's infeasibility is shown in the report but does not block approval.
+- **Approval gate.** Promotion to Approved needs the report's out-of-sample result with at least 126 bars (about six months of daily bars), and a look-ahead test that did not fail. `QUANTA_MODEL_MIN_OOS_BARS` sets the minimum and is read on every check. Since M18A it also checks risk thresholds: the out-of-sample maximum drawdown, the deflated Sharpe ratio and the probability of backtest overfitting ([Approval thresholds](#approval-thresholds)). A refused promotion returns 409 with the reasons, and every version view carries `approval: {ready, reasons, checks, records}`. A study trial's infeasibility is shown in the report but does not block approval.
 - **Single holders.** Staging and Production-ready hold at most one version per model. Promoting another version into one demotes its holder to Approved, with its own `demotion` event. A unique constraint on `(model_id, holds)` enforces it; a concurrent promotion that loses returns 409.
 - **Archived is terminal**, except for a restore to Development, which is audited as `restore`. A restored version passes the approval gate again.
 
@@ -1284,6 +1285,59 @@ Once the model is gone, the experiments that trained its versions can be deleted
 - A version's deflated Sharpe ratio is not recomputed when trials are added later; the report flags it as `undercounted`. PBO cannot include study trials, whose return series are not stored.
 - A study trial other than the best has no out-of-sample result, so it cannot be approved until its parameters are run as an experiment.
 - An experiment that backs a version cannot be deleted until the model is deleted. A single version cannot be deleted; archive it.
+
+## M18A comparison measures, objectives and approval thresholds
+
+Labs M18A (PRD §6.2 C, D and E; `docs/ADVANCED_LABS_STATUS.md` build-queue item 10) measures what the M7 comparison listed as unavailable, adds two study objectives, adds risk thresholds to the model approval gate, and names the SMA window in a model version's feature schema. It adds no table, no column and no migration, and no dependency: scikit-learn was already installed. The code is in `domain/research/evaluation.py`, `services/comparison.py`, `services/executions.py` and `services/model_registry.py`; `tests/test_research_m18a.py` pins every definition against hand-computed values.
+
+### Per-window measures
+
+A run's stored metric dictionaries come from a 600-point equity curve and each window's summary, so they cannot give drawdown durations, costs paid or prediction scores. A run now measures them on the full daily series of each window while it still has its signals, and stores them in `results.evaluation`: `full` (the base configuration on the whole history), `selected` and `base`, each with `in_sample`, `out_of_sample` and `walk_forward` (the stitched walk-forward folds). A study stores them for its best trial, in `best.evaluation` (`in_sample` is the validation window, `out_of_sample` the test window).
+
+- **Drawdown duration and time to recovery.** The risk lab's definition (`domain/risk/performance.py::drawdown`), on the window's daily returns: the duration counts bars from the maximum drawdown's peak to the first bar whose wealth regains the peak within `RECOVERY_TOLERANCE` (1e-9); the time to recovery counts bars from its trough to that bar. Both are null when the window ends below the peak, and the note says how many bars it has been under water.
+- **Transaction costs.** Commission plus slippage paid on the window's fills; slippage paid on a fill is its quantity times the distance between its price and the bar's open. Shown in bps of average equity a year (the initial capital and each close, over bars / 252 years) and in bps of traded notional.
+- **Directional prediction (ML).** A rule is not a fitted classifier, so its signal is read as one: the position at the close of bar t (long = 1, cash = 0) predicts whether the next close-to-close return, close[t + 1] / close[t] − 1, is positive; a zero return is "not up". Only pairs whose two closes are both in the window count, so the last in-sample label never reads the first test bar. Accuracy, precision, recall and F1 of "up" come from scikit-learn (`zero_division` gives null, with the reason).
+- **AUC and calibration.** AUC (`roc_auc_score`) needs a continuous score, and calibration (the Brier score and a five-bin reliability table) a probability. The sandbox accepts long/cash signals only, so both are "not applicable" for every strategy today, with that reason; `evaluation.classification` computes them when given a score or a probability, and the tests pin both.
+
+**Runs stored before M18A.** A run freezes `spec.evaluation` (the measures' version) beside `spec.experiment`, so `config_sha256` is unchanged. A rerun or reproduction measures what its original measured: a run stored before M18A has no flag, so its copies add no `results.evaluation` and still reproduce `identical`. Its comparison cells say "Not recorded", and a new run of the experiment measures them.
+
+### Simulated execution
+
+The research backtest fills every order at the next open with fixed costs, so a run has no realized slippage or fill ratio of its own. `POST /runs/{run_id}/executions` with `{"simulation_id"}` links a stored market simulation (M10) to a completed run as its execution. The owner asserts that the simulation's parent orders (TWAP, VWAP, POV or implementation shortfall agents) stand for the run's trades; nothing is inferred.
+
+- The link is an M1 `Artifact` of kind `simulated_execution`: a receipt with no stored bytes, produced by the simulation, whose provenance names the run and freezes the figures measured when it was linked. Linking the same pair again returns the same link. The run's latest link is the one compared, and deleting the run's experiment deletes its links.
+- **Realized slippage** is the parent orders' slippage in bps against the arrival mid, weighted by the quantity each filled. **Fill ratio** is the quantity filled over the quantity asked for. Both are simulated.
+- A run with no link shows "Not simulated"; a linked simulation with no parent order shows "Not measured".
+- Returns 404 for another owner's or an unknown run or simulation, 409 for a run that has not completed, and 410 when the simulation's stored result is missing.
+
+### Objectives: prediction error and transaction costs
+
+- **`prediction_error`** (minimized) is the directional error rate: the share of a window's pairs whose signal missed the next return's sign, 1 − accuracy. The mean squared error between a signal-implied expected return and the realized return was rejected: a long/cash signal states a direction, not a magnitude, so any expected return given to it would be invented.
+- **`transaction_costs`** (minimized) is the commission and slippage paid, in bps of average equity a year. The PRD asks for costs in bps of traded notional, but with fixed commission and slippage rates that ratio is the same for every trial (about `commission_bps + slippage_bps`), so it cannot rank them. Costs a year rank trials by how much they trade. The comparison shows both.
+- Both are validated by `StudySpec` like the other objectives, and work for every algorithm and as NSGA-II objectives (TPE, GP and NSGA-II are tested). They are objectives only: `result_constraints` still bound headline metrics.
+
+### Approval thresholds
+
+Promotion to Approved also checks three risk thresholds, read from the environment on every check:
+
+| Variable | Default | Check |
+| --- | --- | --- |
+| `QUANTA_MODEL_MAX_DRAWDOWN` | 0.25 | The out-of-sample maximum drawdown is at most 25% |
+| `QUANTA_MODEL_MIN_DSR` | 0.95 | The deflated Sharpe ratio is at least 0.95, the red team's threshold |
+| `QUANTA_MODEL_MAX_PBO` | 0.2 | The probability of backtest overfitting is at most 0.2, the red team's threshold |
+
+- A report without the figure fails the check, with the reason. A threshold at its loosest value (1 for drawdown and PBO, 0 for the DSR) switches the check off. An invalid value falls back to the default.
+- Each check (`approval.checks`: id, label, status `pass`, `fail` or `off`, value, threshold and reason) is shown on the version's page, with each failure's reason.
+- An approval writes a receipt: an `Artifact` of kind `model_approval`, produced by the version, recording the thresholds and every check's value. `approval.records` lists them, newest first.
+- The gate applies to new transitions only. A version approved earlier stays approved when the gate tightens, and promotion past Approved, rollback and demotion are not gated. Its page says when today's gate would refuse it.
+
+### Feature schema
+
+`analytics.strategy_data` names the trailing SMA column `sma_50` whatever the dataset's `window`, and strategies read it by that name. A version registered since M18A derives its feature schema from the run's frozen specification: `signature.input.derived` names `sma_{window}`, and `signature.input.features` lists each feature's name, the column that holds it, its window and its definition. A version registered earlier stored `sma_50` whatever the window; it is read unchanged, with `features` inferred from its strategy schema's window, `features_inferred: true`, and a `features_note`.
+
+### Output artifacts
+
+`GET /runs/{run_id}`, and the experiment's `current` run, carry `artifacts`: the run's output artifacts as the Artifact Explorer lists them (its results document, and the validation reports, risk reports and simulated executions that name it). The experiment page lists them in its Provenance section, each linked to `/research/artifacts?run=…&artifact=…`.
 
 ## M15B Research Workbench hub
 
@@ -1362,7 +1416,8 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec`, `strategy_version_id` (as for `POST`) and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
 | DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running, and when its runs trained a registered model version |
 | POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. The optional body `{"store": {…}}` runs it on one member of an as-of universe from the data lab ([M4](#m4-data-lab)); 422 when the security is not a member then, 404 for another owner's dataset. Returns 409 with an active run, 503 when the queue is full, and 429 |
-| GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results |
+| GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results, and its output `artifacts` (M18A) |
+| POST | `/runs/{run_id}/executions` | 201 | Link a stored market simulation `{simulation_id}` to a completed run as its execution ([M18A](#simulated-execution)). Returns the existing link when repeated; 404 for another owner's run or simulation, 409 for a run that has not completed, 410 when the simulation's result is missing |
 | POST | `/runs/{run_id}/rerun` | 202 | Run a completed run again on the current data. Returns 409 when it has not completed or another run is active, 503 when the queue is full, and 429 |
 | POST | `/runs/{run_id}/reproduce` | 202 | Run a completed run again on the dataset version it read ([M2](#m2-reproduce-and-fork)). Returns 409 when it has not completed, another run is active, or the version's bytes cannot be read back and verified; 503 when the queue is full, and 429 |
 | POST | `/experiments/{experiment_id}/fork` | 201 | Copy the experiment's specification into a new experiment linked to it. Optional body `{title, hypothesis}`. Returns 409 at 200 experiments |
@@ -1380,11 +1435,11 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | GET | `/workbench` | 200 | The Research Workbench overview ([M15B](#m15b-research-workbench-hub)): counts of experiments, runs, studies, walk-forward results, nested ones, active runs, models and artifacts, and the 8 newest runs |
 | GET | `/workbench/studies?offset=…&limit=…` | 200 | Every study, newest first: frozen settings (a gp study's acquisition included), status, trial counts, the best trial with its out-of-sample Sharpe ratio, DSR and PBO. Returns 422 for an offset below 0 or a limit outside 1 to 100 |
 | GET | `/workbench/walk-forward?mode=…&offset=…&limit=…` | 200 | Completed runs that asked for a walk-forward (`mode` `single` or `nested` narrows it), newest first, with each one's out-of-sample aggregate or the reason it was skipped, and whether it is its experiment's current run |
-| GET | `/workbench/runs?status=…&offset=…&limit=…` | 200 | Runs of every kind, newest first, optionally of one status, to choose for a comparison |
+| GET | `/workbench/runs?status=…&offset=…&limit=…` | 200 | Runs of every kind, newest first, optionally of one status, to choose for a comparison; each with the dataset version it read (M18A) |
 | GET | `/compare?runs=…&experiments=…` | 200 | Compare 2 to 8 completed runs; an experiment stands for its current run. Returns 422 for fewer than 2 or more than 8, 409 for an experiment without a completed run or an unfinished run |
-| GET | `/models` | 200 | The owner's models ([M8](#m8-model-registry)), newest first, each with its version count, latest version, stage holders and synthetic flag; plus `limits` (quotas and the approval minimum) |
+| GET | `/models` | 200 | The owner's models ([M8](#m8-model-registry)), newest first, each with its version count, latest version, stage holders and synthetic flag; plus `limits` (quotas, the approval minimum and, since M18A, the risk thresholds) |
 | POST | `/models` | 201 | Register `{name, description, version: {run_id, trial_number, configuration, note}}`: a model and its first version. Returns 404 for another owner's run, 409 for a run that has not completed, a trial that is not complete, a duplicate name or a full quota, and 422 for `configuration` on a study or `trial_number` on a run |
-| GET | `/models/{model_id}` | 200 | The model: versions with lineage, report, allowed moves and approval readiness; holders; rollback targets; history, newest first; the approval minimum and the notice |
+| GET | `/models/{model_id}` | 200 | The model: versions with lineage, report, allowed moves and approval checks and records; holders; rollback targets; history, newest first; the gate's thresholds and the notice |
 | PATCH | `/models/{model_id}` | 200 | Update `description`, the one annotation |
 | POST | `/models/{model_id}/versions` | 201 | Register the next version from `{run_id, trial_number, configuration, note}`. Errors as for `POST /models`, without the name |
 | GET | `/models/{model_id}/versions/{version}` | 200 | One version with its history |

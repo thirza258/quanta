@@ -11,7 +11,14 @@ from __future__ import annotations
 from typing import Callable
 
 from quanta.domain.analytics import generate, strategy_data
-from quanta.domain.research import diagnostics, nested, redteam, robustness, validation
+from quanta.domain.research import (
+    diagnostics,
+    evaluation,
+    nested,
+    redteam,
+    robustness,
+    validation,
+)
 from quanta.domain.research.metrics import (
     compact_curve,
     evaluate,
@@ -45,7 +52,10 @@ def execute(
     run_many: RunMany,
     progress: Progress,
     prior_trials: int = 0,
+    measures: int | None = None,
 ) -> dict:
+    """`measures`, the comparison measures' version frozen with the run (labs M18A), adds
+    `results["evaluation"]`; without it the results are what they were before them."""
     n = len(bars)
     window = spec.dataset.params.window
     configs = expand_grid(spec.strategy.parameters)
@@ -245,6 +255,9 @@ def execute(
         "robustness": {"surface": surface, "costs": stress, "seeds": seeds},
         "diagnostics": diagnostic,
     }
+    if measures:
+        # Only when the run froze them: a rerun of a run stored before them must match it.
+        results["evaluation"] = evaluation.run(bars, signal_sets, base_index, split, walk, spec)
     if failed:
         # Only when one failed: a key every result carried would change the digest of
         # every run, and make each rerun of a stored run "different".

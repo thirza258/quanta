@@ -11,6 +11,7 @@ import {
   gpRequest,
   PARALLEL_ALGORITHMS,
   formatComparison,
+  OBJECTIVES,
   frontLine,
   historyNote,
   objectiveValue,
@@ -154,6 +155,17 @@ describe("comparison helpers", () => {
     expect(formatComparison(41.6, "count")).toBe("42");
     expect(formatComparison(null, "ratio")).toBe("—");
     expect(formatComparison(Number.NaN, "number")).toBe("—");
+    // Labs M18A: drawdown duration and time to recovery count bars.
+    expect(formatComparison(12, "bars")).toBe("12 bars");
+    expect(formatComparison(1, "bars")).toBe("1 bar");
+  });
+
+  it("offers the prediction-error and transaction-cost objectives (labs M18A)", () => {
+    const found = Object.fromEntries(
+      OBJECTIVES.map((o) => [o.id, o.direction]),
+    );
+    expect(found.prediction_error).toBe("minimize");
+    expect(found.transaction_costs).toBe("minimize");
   });
 
   it("builds and reads the comparison link", () => {

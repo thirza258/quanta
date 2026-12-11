@@ -47,7 +47,7 @@ from quanta.db.models import (
 )
 from quanta.db.session import engine
 from quanta.domain.analytics import DatasetParams
-from quanta.domain.research import pipeline, provenance, redteam, report
+from quanta.domain.research import evaluation, pipeline, provenance, redteam, report
 from quanta.domain.research.diagnostics import data_quality
 from quanta.domain.research.spec import (
     INDICATORS,
@@ -379,7 +379,7 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
         ],
         "runs": [_run_view(r, job=job_of.get(r.id)) for r in runs],
         "active_run": _run_view(active, job=job_of.get(active.id)) if active else None,
-        "current": _run_view(full, full=True, job=job_of.get(full.id)) if full else None,
+        "current": _full_view(db, exp.owner, full, job_of.get(full.id)) if full else None,
         "reproduction": reproduction,
         # Lineage (M2): the experiment this one was forked from, and those forked from it.
         "parent": parent,
@@ -734,11 +734,15 @@ def _enqueue(
         raise HTTPException(503, "The research queue is full. Try again in a minute.")
     strategy = strategies.register(db, owner, spec.strategy.name, spec.strategy.code)
     # The trial count is history, not specification: freeze it with the run so
-    # that a rerun repeats the original's multiple-testing context exactly.
+    # that a rerun repeats the original's multiple-testing context exactly. The
+    # comparison measures (labs M18A) are frozen the same way: a copy measures what its
+    # original measured, so a rerun of a run stored before them still matches it.
     if kind in COPIES:
         prior = db.get(ResearchRun, rerun_of).spec.get("prior_trials", 0)
+        measures = db.get(ResearchRun, rerun_of).spec.get("evaluation")
     else:
         prior = _prior_trials(owner, spec, strategy.sha256, pin)
+        measures = evaluation.VERSION
     number = (
         db.exec(
             select(func.max(ResearchRun.number)).where(ResearchRun.experiment_id == exp.id)
@@ -765,6 +769,7 @@ def _enqueue(
                 "sha256": strategy.sha256,
             },
             **({"dataset_version": pin} if pin is not None else {}),
+            **({"evaluation": measures} if measures else {}),
             **(extra or {}),
         },
         heartbeat_at=time.time(),
@@ -989,10 +994,19 @@ def _owned_run(db: Session, owner: str, run_id: str) -> ResearchRun:
     return run
 
 
+def _full_view(db: Session, owner: str, run: ResearchRun, job: ResearchJob | None) -> dict:
+    """A run with its specification, provenance and results, and (labs M18A) its output
+    artifacts: what it produced and what names it."""
+    from quanta.services import reproducibility
+
+    view = _run_view(run, full=True, job=job)
+    return {**view, "artifacts": reproducibility.run_artifacts(db, owner, run.id)}
+
+
 def get_run(db: Session, owner: str, run_id: str) -> dict:
     run = _owned_run(db, owner, run_id)
     _settle(db, [run])
-    return _run_view(run, full=True, job=jobs.for_runs(db, [run.id]).get(run.id))
+    return _full_view(db, owner, run, jobs.for_runs(db, [run.id]).get(run.id))
 
 
 def cancel_run(db: Session, owner: str, run_id: str) -> dict:
@@ -1426,6 +1440,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             kind, rerun_of = run.kind, run.rerun_of
             owner, experiment_id, number = run.owner, run.experiment_id, run.number
             prior = run.spec.get("prior_trials", 0)
+            measures = run.spec.get("evaluation")
             pin = run.spec.get("dataset_version")
             frozen_study = run.spec.get("study")
             record.update(
@@ -1465,6 +1480,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
                 _run_many(spec.strategy.code, control),
                 _Progress(run_id, control),
                 prior,
+                measures,
             )
         if store_run:
             results = _relabelled(results)

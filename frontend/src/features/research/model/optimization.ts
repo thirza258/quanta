@@ -221,6 +221,18 @@ export const OBJECTIVES: {
     label: "Cost-adjusted return (CAGR)",
     direction: "maximize",
   },
+  // Labs M18A: the share of bars whose signal missed the next return's sign,
+  // and the commission and slippage paid, in bps of average equity a year.
+  {
+    id: "prediction_error",
+    label: "Prediction error (directional)",
+    direction: "minimize",
+  },
+  {
+    id: "transaction_costs",
+    label: "Transaction costs (bps a year)",
+    direction: "minimize",
+  },
 ];
 
 export const TRIAL_STATUS: Record<TrialStatus, { label: string; tone: Tone }> =
@@ -518,6 +530,8 @@ export function formatComparison(
       return `${decimal(value, value % 1 === 0 ? 0 : 1)} bps`;
     case "count":
       return String(Math.round(value));
+    case "bars":
+      return `${Math.round(value)} ${Math.round(value) === 1 ? "bar" : "bars"}`;
     case "number":
       return decimal(value, value % 1 === 0 ? 0 : 2);
   }

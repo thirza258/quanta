@@ -115,6 +115,22 @@ def folds(n: int, train: int, test: int, anchored: bool) -> list[tuple[int, int,
     return out
 
 
+def stitch(signal_sets, windows, choices) -> tuple[list, bool]:
+    """The out-of-sample windows stitched into one continuous account: its signals from
+    the first test bar to the last, and the signal from the close before them.
+
+    The position at each open comes from the configuration chosen for that bar's fold,
+    evaluated at the previous close, when that choice was already known; so signal j
+    belongs to the configuration chosen for bar j + 1."""
+    first, end = windows[0][2], windows[-1][3]
+    owner = [chosen for (_, _, c, d), chosen in zip(windows, choices) for _ in range(c, d)]
+    stitched = [
+        signal_sets[owner[j + 1] if j + 1 < len(owner) else owner[j]][first + j]
+        for j in range(end - first)
+    ]
+    return stitched, bool(signal_sets[owner[0]][first - 1])
+
+
 def walk_forward(bars, signal_sets, configs, base_index, costs, validation):
     n = len(bars)
     windows = folds(n, validation.train_bars, validation.test_bars, validation.anchored)
@@ -151,16 +167,8 @@ def walk_forward(bars, signal_sets, configs, base_index, costs, validation):
                 "base_out_of_sample_return": base_oos["total_return"],
             }
         )
-    # Stitch the out-of-sample windows into one continuous account. The position
-    # at each open comes from the configuration chosen for that bar's fold,
-    # evaluated at the previous close, when that choice was already known.
     first, end = windows[0][2], windows[-1][3]
-    owner = [chosen for (_, _, c, d), chosen in zip(windows, choices) for _ in range(c, d)]
-    stitched = [
-        signal_sets[owner[j + 1] if j + 1 < len(owner) else owner[j]][first + j]
-        for j in range(end - first)
-    ]
-    prior = bool(signal_sets[owner[0]][first - 1])
+    stitched, prior = stitch(signal_sets, windows, choices)
     oos = evaluate(bars[first:end], stitched, costs, prior_signal=prior)
     base = segment(bars, signal_sets[base_index], first, end, costs)
     in_sample = [r["in_sample_sharpe"] for r in rows if r["in_sample_sharpe"] is not None]

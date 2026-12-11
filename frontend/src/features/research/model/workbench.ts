@@ -35,6 +35,9 @@ export type HubDataset = {
   label: string | null;
   /** Generated data: every figure computed on it is simulated. */
   synthetic: boolean;
+  /** Labs M18A: the dataset version the run read, once it has run. */
+  key?: string | null;
+  version?: number | null;
 };
 
 export type HubRun = {
@@ -227,6 +230,9 @@ const OBJECTIVE_FORMAT: Record<string, MetricFormat> = {
   max_drawdown: "percent",
   turnover: "ratio",
   cost_adjusted_return: "percent",
+  // Labs M18A: a share of bars, and bps a year (the objective's label says so).
+  prediction_error: "percent",
+  transaction_costs: "ratio",
 };
 
 /** The best trial's objective value, in the objective's unit. */
@@ -302,6 +308,15 @@ export function datasetLabel(dataset: HubDataset): string {
   if (dataset.synthetic) return "Simulated data";
   if (dataset.kind === "historical") return "Historical data";
   return "Data not recorded";
+}
+
+/**
+ * The dataset version a run read (labs M18A), so that runs on different
+ * versions can be told apart when choosing what to compare.
+ */
+export function datasetVersion(dataset: HubDataset): string {
+  if (dataset.version == null) return "—";
+  return `${dataset.label ?? dataset.key ?? "Dataset"} v${dataset.version}`;
 }
 
 // ---------------------------------------------------------------- comparison

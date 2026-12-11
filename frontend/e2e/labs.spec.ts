@@ -436,3 +436,111 @@ test("an earlier dataset version is restored after an in-app confirmation", asyn
   await expect(audit).toContainText("v2 came from a bad export");
   expect(errors).toEqual([]);
 });
+
+test("the workbench compares runs of two experiments with their prediction metrics in and out of sample", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/workbench");
+  // Two experiments on two dataset versions (two seeds), with the slow stress
+  // tests switched off; run one after the other.
+  const stamp = Date.now();
+  const made: { id: string; number: number; title: string; seed: number }[] =
+    [];
+  for (const seed of [42, 7]) {
+    const title = `E2E compare seed ${seed} ${stamp}`;
+    const created = await page.request.post("/api/v1/research/experiments", {
+      data: {
+        title,
+        hypothesis:
+          "A 20/150 moving-average crossover beats buy-and-hold on Sharpe after costs.",
+        spec: {
+          dataset: { params: { years: 3, seed } },
+          strategy: {
+            parameters: [
+              { name: "fast", values: [20] },
+              { name: "slow", values: [150] },
+            ],
+            base: { fast: 20, slow: 150 },
+          },
+          validation: { permutations: 0, seed_paths: 0 },
+        },
+        run: true,
+      },
+    });
+    expect(created.status()).toBe(201);
+    const experiment = await created.json();
+    await expect
+      .poll(
+        async () =>
+          (
+            await (
+              await page.request.get(
+                `/api/v1/research/runs/${experiment.active_run.id}`,
+              )
+            ).json()
+          ).status,
+        { timeout: 90000 },
+      )
+      .toBe("completed");
+    made.push({ id: experiment.id, number: experiment.number, title, seed });
+  }
+
+  // Pick one run of each in the Comparisons tab, with its dataset version.
+  await page.goto("/workbench/comparisons");
+  for (const experiment of made) {
+    const row = page.getByRole("row").filter({ hasText: experiment.title });
+    await expect(row).toContainText(
+      new RegExp(`seed ${experiment.seed} · 3y v\\d+`),
+    );
+    await page
+      .getByRole("checkbox", {
+        name: `Compare Run #1 of #${experiment.number} ${experiment.title}`,
+      })
+      .check();
+  }
+  await page.getByRole("link", { name: "Compare 2 runs" }).click();
+  await expect(page).toHaveURL(/\/research\/compare\?runs=/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "2 runs side by side" }),
+  ).toBeVisible({ timeout: 30000 });
+  // The header says the two runs read different dataset versions.
+  await expect(
+    page.getByText("These runs used different versions"),
+  ).toBeVisible();
+  await expect(page.getByText(/Dataset versions differ:/)).toBeVisible();
+
+  // The ML metrics, each scope labelled in or out of sample.
+  const ml = page.getByRole("table", { name: "Directional prediction (ML)" });
+  await expect(ml).toBeVisible();
+  await expect(
+    ml.getByRole("columnheader", {
+      name: /In sample \(selected configuration\)/,
+    }),
+  ).toHaveCount(2);
+  await expect(
+    ml.getByRole("columnheader", {
+      name: /Out of sample \(selected configuration\)/,
+    }),
+  ).toHaveCount(2);
+  await expect(
+    ml.getByRole("row", { name: /Accuracy \(signal against/ }),
+  ).toContainText("%");
+  // AUC needs a continuous score: the cell says why there is none.
+  await expect(ml.getByRole("row", { name: /^AUC/ })).toContainText("n/a");
+  await expect(
+    page.getByRole("list", { name: "Notes on Directional prediction (ML)" }),
+  ).toContainText("Not applicable");
+  // The drawdown table counts bars, and execution says it was not simulated.
+  await expect(
+    page
+      .getByRole("table", { name: "Drawdown" })
+      .getByRole("row", { name: /Maximum drawdown duration/ }),
+  ).toContainText(/\d+ bars?|not recovered/);
+  await expect(
+    page.getByRole("table", { name: /Execution/ }).first(),
+  ).toContainText("not simulated");
+  expect(errors).toEqual([]);
+});

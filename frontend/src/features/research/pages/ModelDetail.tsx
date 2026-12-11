@@ -14,9 +14,12 @@ import {
   shortHash,
 } from "@/features/research/model/experiment";
 import {
+  approvalRows,
   compareVersionsHref,
   describeEvent,
   evidenceLine,
+  featureRows,
+  gateSummary,
   HELD_STAGES,
   LIFECYCLE,
   modelApi,
@@ -156,7 +159,7 @@ export default function ModelDetail() {
           id="lifecycle"
           eyebrow="LIFECYCLE"
           title="Where each version stands"
-          description={`Approval needs a validation report with at least ${model.gate.min_oos_bars} out-of-sample bars and a passed look-ahead test. Staging and Production-ready hold one version at a time.`}
+          description={`${gateSummary(model.gate)} Staging and Production-ready hold one version at a time.`}
         />
         <ol className="model-lifecycle">
           {LIFECYCLE.map((stage) => (
@@ -490,6 +493,22 @@ function VersionCard({
           </dd>
         </div>
         <div>
+          <dt>Features</dt>
+          <dd>
+            <ul className="model-artifacts">
+              {featureRows(version.signature.input).map((feature) => (
+                <li key={feature.name} title={feature.definition || undefined}>
+                  <code>{feature.name}</code>
+                  {feature.detail ? ` · ${feature.detail}` : ""}
+                </li>
+              ))}
+            </ul>
+            {version.signature.input.features_note ? (
+              <p className="xd-hint">{version.signature.input.features_note}</p>
+            ) : null}
+          </dd>
+        </div>
+        <div>
           <dt>Code revision</dt>
           <dd>
             {version.code_revision.commit
@@ -524,6 +543,7 @@ function VersionCard({
       </dl>
 
       <Report report={version.evaluation} minimum={model.gate.min_oos_bars} />
+      <GateChecks version={version} />
 
       {actions.length ? (
         <form
@@ -570,6 +590,78 @@ function VersionCard({
         </form>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Each check of the approval gate on this version, with its value and
+ * threshold, and why it fails (labs M18A). An approval already given stands
+ * when the gate tightens later; its record keeps the thresholds it met.
+ */
+function GateChecks({ version }: { version: ModelVersion }) {
+  const rows = approvalRows(version.approval);
+  const records = version.approval.records ?? [];
+  if (!rows.length && !records.length) return null;
+  const failed = rows.filter((row) => row.reason);
+  return (
+    <details
+      className="model-report"
+      open={failed.length > 0 && version.stage === "validation"}
+    >
+      <summary>
+        <Scale size={14} aria-hidden="true" />
+        Approval gate ·{" "}
+        {version.approval.ready
+          ? "every check passes"
+          : `${failed.length} ${failed.length === 1 ? "check fails" : "checks fail"}`}
+      </summary>
+      {rows.length ? (
+        <div className="table-scroll xd-table xd-table-full">
+          <table>
+            <caption className="sr-only">
+              Approval checks of version {version.version}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Check</th>
+                <th scope="col">Value</th>
+                <th scope="col">Threshold</th>
+                <th scope="col">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <th scope="row">{row.label}</th>
+                  <td>{row.value}</td>
+                  <td>{row.threshold}</td>
+                  <td className={`model-check is-${row.tone}`}>{row.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {failed.length ? (
+        <ul className="xd-hint is-error">
+          {failed.map((row) => (
+            <li key={row.id}>{row.reason}</li>
+          ))}
+        </ul>
+      ) : null}
+      {records.map((record) => (
+        <p key={record.id} className="xd-hint">
+          Approved {formatTimestamp(record.approved_at)} (history #
+          {record.event}). {gateSummary(record.gate, "The gate then needed")}
+        </p>
+      ))}
+      {records.length && !version.approval.ready ? (
+        <p className="xd-hint">
+          The gate is stricter now than when this version was approved. The
+          approval stands; the gate applies to new approvals.
+        </p>
+      ) : null}
+    </details>
   );
 }
 

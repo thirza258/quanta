@@ -44,6 +44,15 @@ def no_job_left_behind():
     assert experiments.idle(60), "a research job outlived its test"
 
 
+@pytest.fixture(autouse=True)
+def loose_gate(monkeypatch):
+    """These tests cover the M8 gate (out-of-sample bars, look-ahead): the labs M18A risk
+    thresholds are switched off here and tested in test_research_m18a.py."""
+    monkeypatch.setenv("QUANTA_MODEL_MAX_DRAWDOWN", "1")
+    monkeypatch.setenv("QUANTA_MODEL_MIN_DSR", "0")
+    monkeypatch.setenv("QUANTA_MODEL_MAX_PBO", "1")
+
+
 # ---------------------------------------------------------------- helpers
 
 
@@ -193,7 +202,7 @@ def test_registration_records_lineage_and_a_frozen_validation_report(client):
     assert report["trials"]["run"] == 4 and report["trials"]["deflation_n"] == 4
     assert report["trials"]["at_registration"] == {"runs": 4, "study_trials": 0, "total": 4}
     assert report["trials"]["undercounted"] is False
-    assert version["approval"] == {"ready": True, "reasons": []}
+    assert version["approval"]["ready"] is True and version["approval"]["reasons"] == []
 
     # Registration is the first audit row; the experiment's base configuration is a
     # second version of the same model, with the base arms in its report.

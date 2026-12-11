@@ -29,6 +29,15 @@ def no_job_left_behind():
     assert experiments.idle(60), "a research job outlived its test"
 
 
+@pytest.fixture(autouse=True)
+def loose_gate(monkeypatch):
+    """Models here are approved to test deletion, not the gate: the labs M18A risk
+    thresholds are switched off (test_research_m18a.py tests them)."""
+    monkeypatch.setenv("QUANTA_MODEL_MAX_DRAWDOWN", "1")
+    monkeypatch.setenv("QUANTA_MODEL_MIN_DSR", "0")
+    monkeypatch.setenv("QUANTA_MODEL_MAX_PBO", "1")
+
+
 def ok(response, status=200):
     assert response.status_code == status, response.text
     return response.json() if response.content else None

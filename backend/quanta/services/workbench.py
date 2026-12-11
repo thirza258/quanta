@@ -91,6 +91,10 @@ def _dataset(run: ResearchRun) -> dict:
         "kind": kind,
         "label": label,
         "synthetic": kind == "synthetic" or source.get("synthetic") is True,
+        # The dataset version it read (labs M18A), once it has run: runs on different
+        # versions can then be told apart when picking a comparison.
+        "key": source.get("key"),
+        "version": source.get("version"),
     }
 
 

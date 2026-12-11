@@ -17,6 +17,7 @@ import {
   RUN_KIND,
 } from "@/features/research/model/optimization";
 import {
+  datasetVersion,
   PAGE_SIZE,
   runLink,
   toggleRun,
@@ -31,8 +32,21 @@ import { Link } from "react-router-dom";
 const runName = (run: HubRun) =>
   `${RUN_KIND[run.kind] ?? run.kind} #${run.number} of #${run.experiment.number} ${run.experiment.title}`;
 
-/** Experiment Comparison (PRD §6.3): pick completed runs from any experiments. */
-export default function ComparisonsPanel() {
+export type ChosenRun = { id: string; name: string };
+
+/**
+ * Experiment Comparison (PRD §6.3): pick completed runs from any experiments.
+ * The comparison page shows it too (labs M18A), starting from the runs it
+ * compares, so any run can be swapped for another: another run of the same
+ * experiment, or a run on another dataset or strategy version.
+ */
+export default function ComparisonsPanel({
+  initial = [],
+  title = "Experiment Comparison",
+}: {
+  initial?: ChosenRun[];
+  title?: string;
+}) {
   const [offset, setOffset] = usePageOffset();
   const page = useLoad(
     () => workbenchApi.runs({ offset, limit: PAGE_SIZE, status: "completed" }),
@@ -40,7 +54,7 @@ export default function ComparisonsPanel() {
   );
   const data = page.data;
   // The choice survives paging: a run on page 2 can join one on page 1.
-  const [chosen, setChosen] = useState<{ id: string; name: string }[]>([]);
+  const [chosen, setChosen] = useState<ChosenRun[]>(initial);
   const ids = chosen.map((item) => item.id);
   const toggle = (run: HubRun) => {
     const next = toggleRun(ids, run.id);
@@ -121,6 +135,13 @@ export default function ComparisonsPanel() {
       value: (run) => (run.dataset.synthetic ? 1 : 0),
     },
     {
+      key: "dataset",
+      header: "Dataset version",
+      cell: (run) => datasetVersion(run.dataset),
+      value: (run) => datasetVersion(run.dataset),
+      secondary: true,
+    },
+    {
       key: "finished",
       header: "Finished",
       cell: (run) => formatTimestamp(run.finished_at),
@@ -131,7 +152,7 @@ export default function ComparisonsPanel() {
   const ready = ids.length >= 2;
   return (
     <section className="wb-panel" aria-labelledby="wb-compare-title">
-      <PanelHeading id="wb-compare" title="Experiment Comparison">
+      <PanelHeading id="wb-compare" title={title}>
         Choose 2 to {MAX_COMPARE} completed runs from any experiments, then open
         them side by side. The comparison shows each run's versions and
         settings, and its in-sample and out-of-sample figures apart. A study

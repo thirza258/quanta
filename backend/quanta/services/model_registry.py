@@ -18,7 +18,12 @@ The lifecycle (PRD §6.2 E) is a state machine:
     Staging -> Approved, Production-ready -> Approved
 
 - Approval needs the validation report's out-of-sample result, with at least
-  `min_oos_bars()` bars, and a passed look-ahead test.
+  `min_oos_bars()` bars, and a passed look-ahead test. Labs M18A adds risk thresholds
+  (`gate()`): the out-of-sample maximum drawdown, the deflated Sharpe ratio and the
+  probability of backtest overfitting. The gate applies to a move from Validation to
+  Approved only, so a version approved before keeps its stage. Each approval leaves a
+  receipt (an M1 `Artifact` of kind `model_approval`, no stored bytes) recording the
+  thresholds it was checked against and the values it had.
 - Staging and Production-ready have at most one version per model: promoting another
   demotes the holder to Approved. A rollback re-promotes the previous holder.
 - Every change writes a `ModelStageEvent` row: from, to, actor, reason and time.
@@ -38,6 +43,7 @@ digest. The training experiments can then be deleted again.
 
 from __future__ import annotations
 
+import math
 import os
 import uuid
 from datetime import datetime, timezone
@@ -59,7 +65,7 @@ from quanta.db.models import (
     ResearchRun,
     ResearchTrial,
 )
-from quanta.domain.research import provenance
+from quanta.domain.research import provenance, redteam
 from quanta.services import artifacts, comparison, experiments, studies
 
 __all__ = ["ImmutableRow"]
@@ -100,6 +106,17 @@ LIMITS = {
 NAME_MAX, DESCRIPTION_MAX, NOTE_MAX, REASON_MAX = 80, 2000, 2000, 500
 # About six months of daily bars.
 MIN_OOS_BARS = 126
+# Labs M18A risk thresholds of the approval gate, each overridable by its environment
+# variable (read on every check). Conservative by default: the red team's pass marks for
+# the deflated Sharpe ratio and PBO (`redteam.DSR_THRESHOLD`, `PBO_THRESHOLD`), and an
+# out-of-sample drawdown of at most a quarter of equity. A threshold at its loosest value
+# (drawdown 1, DSR 0, PBO 1) switches its check off.
+THRESHOLDS = {
+    "max_drawdown": ("QUANTA_MODEL_MAX_DRAWDOWN", 0.25),
+    "min_dsr": ("QUANTA_MODEL_MIN_DSR", redteam.DSR_THRESHOLD),
+    "max_pbo": ("QUANTA_MODEL_MAX_PBO", redteam.PBO_THRESHOLD),
+}
+APPROVAL = "model_approval"
 CHANGED = "The model changed meanwhile. Reload it and try again."
 # The receipt a model's deletion leaves (an M1 artifact with no stored bytes).
 DELETION, MODEL = "model_deletion", "model"
@@ -113,6 +130,27 @@ def min_oos_bars() -> int:
         return max(1, int(os.getenv("QUANTA_MODEL_MIN_OOS_BARS", str(MIN_OOS_BARS))))
     except ValueError:
         return MIN_OOS_BARS
+
+
+def _threshold(name: str) -> float:
+    variable, default = THRESHOLDS[name]
+    try:
+        value = float(os.getenv(variable, str(default)))
+    except ValueError:
+        return default
+    return min(1.0, max(0.0, value)) if math.isfinite(value) else default
+
+
+def gate() -> dict:
+    """The approval gate's thresholds as they stand now: the fewest out-of-sample bars,
+    the deepest out-of-sample drawdown (a positive fraction), the lowest deflated Sharpe
+    ratio and the highest probability of backtest overfitting."""
+    return {
+        "min_oos_bars": min_oos_bars(),
+        "max_drawdown": _threshold("max_drawdown"),
+        "min_dsr": _threshold("min_dsr"),
+        "max_pbo": _threshold("max_pbo"),
+    }
 
 
 def _now() -> str:
@@ -224,27 +262,163 @@ def _event_view(event: ModelStageEvent) -> dict:
     }
 
 
-def approval(version: ModelVersion) -> list[str]:
-    """Why the version cannot be approved now; empty when it can."""
+def _percent(value: float) -> str:
+    return f"{value * 100:.1f}%"
+
+
+def checks(version: ModelVersion, thresholds: dict | None = None) -> list[dict]:
+    """Every check of the approval gate on the version's validation report, in order:
+    `{id, label, status ("pass", "fail" or "off"), value, threshold, reason}`. A failed
+    check's reason says why; a check whose threshold is at its loosest is off."""
+    thresholds = thresholds or gate()
     report = version.evaluation
-    reasons = []
     found = report.get("out_of_sample")
-    need = min_oos_bars()
+    out = []
+
+    def add(check, label, status, value, threshold, reason=None):
+        out.append(
+            {
+                "id": check,
+                "label": label,
+                "status": status,
+                "value": value,
+                "threshold": threshold,
+                "reason": reason if status == "fail" else None,
+            }
+        )
+
+    need = thresholds["min_oos_bars"]
+    bars = found["bars"] if found else None
     if found is None:
-        reasons.append(
-            f"Approval needs an out-of-sample result. {report.get('missing') or ''}".strip()
-        )
-    elif found["bars"] < need:
-        reasons.append(
+        reason = f"Approval needs an out-of-sample result. {report.get('missing') or ''}".strip()
+        add("out_of_sample_bars", "Out-of-sample bars", "fail", None, need, reason)
+    elif bars < need:
+        reason = (
             f"Approval needs at least {need} out-of-sample bars; the validation report has "
-            f"{found['bars']} out-of-sample bars ({found['label']})."
+            f"{bars} out-of-sample bars ({found['label']})."
         )
-    if (report.get("look_ahead") or {}).get("passed") is False:
-        reasons.append(
-            "The look-ahead test failed: the strategy's signals changed when later data "
-            "was visible, so its results cannot be trusted."
+        add("out_of_sample_bars", "Out-of-sample bars", "fail", bars, need, reason)
+    else:
+        add("out_of_sample_bars", "Out-of-sample bars", "pass", bars, need)
+    passed = (report.get("look_ahead") or {}).get("passed")
+    add(
+        "look_ahead",
+        "Look-ahead test",
+        "fail" if passed is False else "pass",
+        passed,
+        True,
+        "The look-ahead test failed: the strategy's signals changed when later data "
+        "was visible, so its results cannot be trusted.",
+    )
+
+    limit = thresholds["max_drawdown"]
+    depth = (found or {}).get("metrics", {}).get("max_drawdown") if found else None
+    depth = None if depth is None else abs(depth)
+    label = "Out-of-sample maximum drawdown"
+    if limit >= 1:
+        add("max_drawdown", label, "off", depth, limit)
+    elif depth is None:
+        add(
+            "max_drawdown",
+            label,
+            "fail",
+            None,
+            limit,
+            f"Approval needs an out-of-sample maximum drawdown of at most {_percent(limit)}; "
+            "the validation report has no out-of-sample drawdown to check.",
         )
-    return reasons
+    elif depth > limit:
+        add(
+            "max_drawdown",
+            label,
+            "fail",
+            depth,
+            limit,
+            f"The out-of-sample maximum drawdown is {_percent(depth)}; approval allows at "
+            f"most {_percent(limit)}.",
+        )
+    else:
+        add("max_drawdown", label, "pass", depth, limit)
+
+    minimum = thresholds["min_dsr"]
+    dsr = (report.get("deflated_sharpe") or {}).get("dsr")
+    label = "Deflated Sharpe ratio"
+    if minimum <= 0:
+        add("deflated_sharpe", label, "off", dsr, minimum)
+    elif dsr is None:
+        add(
+            "deflated_sharpe",
+            label,
+            "fail",
+            None,
+            minimum,
+            f"Approval needs a deflated Sharpe ratio of at least {_percent(minimum)}; the "
+            "validation report has none (the run or study did not compute one).",
+        )
+    elif dsr < minimum:
+        add(
+            "deflated_sharpe",
+            label,
+            "fail",
+            dsr,
+            minimum,
+            f"The deflated Sharpe ratio is {_percent(dsr)}; approval needs at least "
+            f"{_percent(minimum)}, given every configuration tried.",
+        )
+    else:
+        add("deflated_sharpe", label, "pass", dsr, minimum)
+
+    maximum = thresholds["max_pbo"]
+    pbo = report.get("pbo")
+    label = "Probability of backtest overfitting"
+    if maximum >= 1:
+        add("pbo", label, "off", pbo, maximum)
+    elif pbo is None:
+        add(
+            "pbo",
+            label,
+            "fail",
+            None,
+            maximum,
+            f"Approval needs a probability of backtest overfitting of at most "
+            f"{_percent(maximum)}; the validation report has none (it needs at least two "
+            "configurations that completed).",
+        )
+    elif pbo > maximum:
+        add(
+            "pbo",
+            label,
+            "fail",
+            pbo,
+            maximum,
+            f"The probability of backtest overfitting is {_percent(pbo)}; approval allows "
+            f"at most {_percent(maximum)}.",
+        )
+    else:
+        add("pbo", label, "pass", pbo, maximum)
+    return out
+
+
+def approval(version: ModelVersion, thresholds: dict | None = None) -> list[str]:
+    """Why the version cannot be approved now; empty when it can."""
+    return [c["reason"] for c in checks(version, thresholds) if c["status"] == "fail"]
+
+
+def _approval_view(version: ModelVersion, thresholds: dict, receipts: list[Artifact]) -> dict:
+    found = checks(version, thresholds)
+    reasons = [c["reason"] for c in found if c["status"] == "fail"]
+    return {
+        "ready": not reasons,
+        "reasons": reasons,
+        "checks": found,
+        # The records of the version's approvals, newest first, with the thresholds each
+        # was checked against: an earlier gate may have been looser than today's.
+        "records": [
+            {"id": row.id, **{k: row.provenance[k] for k in ("approved_at", "event", "gate")}}
+            | {"checks": row.provenance["checks"]}
+            for row in sorted(receipts, key=lambda r: r.created_at, reverse=True)
+        ],
+    }
 
 
 def _context(db: Session, versions: list[ModelVersion]) -> tuple[dict, dict]:
@@ -276,10 +450,50 @@ def _context(db: Session, versions: list[ModelVersion]) -> tuple[dict, dict]:
     return exps, runs
 
 
-def _version_view(version: ModelVersion, exps: dict, runs: dict) -> dict:
+def _receipts(db: Session, versions: list[ModelVersion]) -> dict[str, list[Artifact]]:
+    """The approval records of these versions, by version id."""
+    found: dict[str, list[Artifact]] = {}
+    for row in artifacts.produced_by_any(db, artifacts.MODEL_VERSION, [v.id for v in versions]):
+        if row.kind == APPROVAL:
+            found.setdefault(row.producer_id, []).append(row)
+    return found
+
+
+def signature_view(signature: dict, schema: dict) -> dict:
+    """The version's signature with its feature schema (labs M18A).
+
+    A version registered since labs M18A stores its features. An earlier one stored the
+    fixed name `sma_50` whatever the SMA window: its features are inferred from the
+    window its strategy schema froze, and marked so."""
+    found = signature.get("input") or {}
+    if "features" in found:
+        return signature
+    window = ((schema.get("dataset") or {}).get("params") or {}).get("window", DEFAULT_WINDOW)
+    inferred = signature_input(window)
+    return {
+        **signature,
+        "input": {
+            **found,
+            "features": inferred["features"],
+            "features_inferred": True,
+            "features_note": (
+                "Registered before the feature schema named the SMA window: its `derived` "
+                f"list says sma_50, but the column sma_50 holds SMA({window}) of the close."
+            ),
+        },
+    }
+
+
+def _version_view(
+    version: ModelVersion,
+    exps: dict,
+    runs: dict,
+    thresholds: dict | None = None,
+    receipts: list[Artifact] | None = None,
+) -> dict:
     exp = exps.get(version.experiment_id)
     number, kind = runs.get(version.run_id, (None, None))
-    reasons = approval(version)
+    thresholds = thresholds or gate()
     return {
         "id": version.id,
         "version": version.version,
@@ -302,13 +516,13 @@ def _version_view(version: ModelVersion, exps: dict, runs: dict) -> dict:
         "dataset": version.evaluation.get("dataset"),
         "strategy": version.strategy_schema.get("strategy"),
         "schema": version.strategy_schema,
-        "signature": version.signature,
+        "signature": signature_view(version.signature, version.strategy_schema),
         "code_revision": version.code_revision,
         "environment": version.environment,
         "evaluation": version.evaluation,
         "evaluation_sha256": version.evaluation_sha256,
         "artifacts": version.artifacts,
-        "approval": {"ready": not reasons, "reasons": reasons},
+        "approval": _approval_view(version, thresholds, receipts or []),
     }
 
 
@@ -328,6 +542,7 @@ def _detail(db: Session, model: Model) -> dict:
     versions = _versions(db, model.id)
     events = _events(db, model.id)
     exps, runs = _context(db, versions)
+    thresholds, receipts = gate(), _receipts(db, versions)
     rollback = {}
     for stage in SINGLE_HOLDER:
         previous = _previous_holder(versions, events, stage)
@@ -338,14 +553,16 @@ def _detail(db: Session, model: Model) -> dict:
         "name": model.name,
         "description": model.description,
         "created_at": model.created_at,
-        "versions": [_version_view(v, exps, runs) for v in versions],
+        "versions": [
+            _version_view(v, exps, runs, thresholds, receipts.get(v.id)) for v in versions
+        ],
         "holders": {
             stage: next((v.version for v in versions if v.holds == stage), None)
             for stage in SINGLE_HOLDER
         },
         "rollback": rollback,
         "history": [_event_view(e) for e in events],
-        "gate": {"min_oos_bars": min_oos_bars()},
+        "gate": thresholds,
         "notice": NOTICE,
     }
 
@@ -390,7 +607,7 @@ def list_models(db: Session, owner: str) -> dict:
                 "synthetic": any(r[4] for r in mine),
             }
         )
-    return {"models": listed, "limits": {**_limits(owner), "min_oos_bars": min_oos_bars()}}
+    return {"models": listed, "limits": {**_limits(owner), **gate()}}
 
 
 def get_model(db: Session, owner: str, model_id: str) -> dict:
@@ -407,7 +624,7 @@ def get_version(db: Session, owner: str, model_id: str, number: int) -> dict:
         .order_by(ModelStageEvent.number.desc())
     ).all()
     return {
-        **_version_view(version, exps, runs),
+        **_version_view(version, exps, runs, receipts=_receipts(db, [version]).get(version.id)),
         "model": {"id": model.id, "name": model.name},
         "history": [_event_view(e) for e in events],
         "notice": NOTICE,
@@ -674,12 +891,47 @@ def _report(owner: str, training: _Training, dataset: dict) -> dict:
     }
 
 
-SIGNATURE_INPUT = {
-    "type": "bars",
-    "frequency": "daily",
-    "columns": ["open", "high", "low", "close", "volume"],
-    "derived": ["sma_50", "sma_200", "returns"],
-}
+# The window of the SMA a strategy reads as data["sma_50"] when a specification sets
+# none (`DatasetParams.window`).
+DEFAULT_WINDOW = 50
+
+
+def signature_input(window: int) -> dict:
+    """What a version's strategy reads (labs M18A): the bars and the derived columns.
+
+    `analytics.strategy_data` names the trailing SMA column `sma_50` whatever the
+    window, and strategies read it by that name, so each feature records both its name,
+    `sma_{window}`, and the column that holds it."""
+    return {
+        "type": "bars",
+        "frequency": "daily",
+        "columns": ["open", "high", "low", "close", "volume"],
+        "derived": [f"sma_{window}", "sma_200", "returns"],
+        "features": [
+            {
+                "name": f"sma_{window}",
+                "column": "sma_50",
+                "window": window,
+                "definition": f"Mean of the last {window} closes (of all closes so far "
+                "before the window fills).",
+            },
+            {
+                "name": "sma_200",
+                "column": "sma_200",
+                "window": 200,
+                "definition": "Mean of the last 200 closes (of all closes so far before "
+                "the window fills).",
+            },
+            {
+                "name": "returns",
+                "column": "returns",
+                "window": None,
+                "definition": "Close-to-close return; 0 on the first bar.",
+            },
+        ],
+    }
+
+
 SIGNATURE_OUTPUT = {
     "type": "signal",
     "values": "One boolean per bar: true holds the asset (long), false holds cash.",
@@ -738,7 +990,7 @@ def _prepare(db: Session, owner: str, training: _Training, note: str) -> dict:
                 "costs": frozen["costs"],
             },
             "signature": {
-                "input": SIGNATURE_INPUT,
+                "input": signature_input(frozen["dataset"]["params"]["window"]),
                 "parameters": {k: _kind_of(v) for k, v in training.params.items()},
                 "output": SIGNATURE_OUTPUT,
             },
@@ -1013,10 +1265,14 @@ def transition(
             f"Version {number} is in {LABELS[current]} and cannot move to {LABELS[target]}. "
             f"From {LABELS[current]} it can move to {_listed(allowed)}.",
         )
+    record = None
     if target == "approved" and current == "validation":
-        reasons = approval(version)
+        thresholds = gate()
+        found = checks(version, thresholds)
+        reasons = [c["reason"] for c in found if c["status"] == "fail"]
         if reasons:
             raise HTTPException(409, "Approval refused. " + " ".join(reasons))
+        record = {"gate": thresholds, "checks": found}
     try:
         audit = _Audit(db, model, owner)
         if target in SINGLE_HOLDER:
@@ -1026,11 +1282,42 @@ def transition(
             )
         kind = "restore" if current == "archived" else "transition"
         audit.move(version, target, kind, request.reason)
+        if record is not None:
+            db.add(_approval_record(model, version, audit.number, owner, record))
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, CHANGED) from None
     return _detail(db, model)
+
+
+def _approval_record(
+    model: Model, version: ModelVersion, event: int, owner: str, found: dict
+) -> Artifact:
+    """The receipt of an approval: the thresholds the gate applied and the values the
+    version had, beside the stage event (`event`) that approved it."""
+    record = {
+        "model_id": model.id,
+        "version": version.version,
+        "experiment_id": version.experiment_id,
+        "event": event,
+        "actor": owner,
+        "approved_at": _now(),
+        "evaluation_sha256": version.evaluation_sha256,
+        **found,
+    }
+    return Artifact(
+        id=str(uuid.uuid4()),
+        owner=owner,
+        kind=APPROVAL,
+        sha256=provenance.digest(record),
+        size=len(provenance.canonical(record)),
+        media_type="application/json",
+        storage_ref=None,
+        producer_kind=artifacts.MODEL_VERSION,
+        producer_id=version.id,
+        provenance=record,
+    )
 
 
 def rollback(db: Session, owner: str, model_id: str, request: RollbackRequest) -> dict:
@@ -1110,6 +1397,30 @@ def _scopes(db: Session, version: ModelVersion, run: ResearchRun) -> dict:
     }
 
 
+def _measures(version: ModelVersion, run: ResearchRun) -> dict | str:
+    """The per-scope measures (labs M18A) of the configuration a version registered, or
+    why it has none."""
+    results = run.results
+    if version.selection != "trial":
+        return comparison.evaluated(
+            results, "selected" if version.selection == "selected" else "base"
+        )
+    if (results.get("best") or {}).get("number") == version.trial_number:
+        return comparison.evaluated(results)
+    member = (_front(results) or {}).get(version.trial_number)
+    if member is None or member.get("out_of_sample") is None:
+        return comparison.NOT_RECORDED_TRIAL
+    found = member.get("evaluation")
+    if found is None:
+        return comparison.NOT_RECORDED_STUDY
+    return {
+        "full": None,
+        "in_sample": found["in_sample"],
+        "out_of_sample": found["out_of_sample"],
+        "walk_forward": None,
+    }
+
+
 VERSION_SCOPES = {
     "in_sample": "In sample (the version's configuration)",
     "out_of_sample": "Out of sample (the version's configuration)",
@@ -1125,14 +1436,15 @@ def compare(db: Session, owner: str, model_id: str, numbers: list[int]) -> dict:
     columns = []
     for version in versions:
         run = db.get(ResearchRun, version.run_id)
-        columns.append((run, _scopes(db, version, run)))
+        columns.append((run, _scopes(db, version, run), _measures(version, run)))
     exps, runs = _context(db, versions)
+    found = _receipts(db, versions)
     table = comparison.table(db, owner, columns)
     # Each column is the version's own configuration, selected, base or a trial.
     for scope in table["scopes"]:
         scope["label"] = VERSION_SCOPES.get(scope["id"], scope["label"])
     return {
         "model": {"id": model.id, "name": model.name},
-        "versions": [_version_view(v, exps, runs) for v in versions],
+        "versions": [_version_view(v, exps, runs, receipts=found.get(v.id)) for v in versions],
         **table,
     }

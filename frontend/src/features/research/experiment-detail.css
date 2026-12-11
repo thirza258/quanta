@@ -1738,3 +1738,38 @@
 .xd-compare .is-sample-in {
   background: var(--surface-sunken);
 }
+
+/* -------------------------------------------------------------- comparison (M18A) */
+.xd-note-mark {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 0.7em;
+}
+.xd-notes {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.xd-compare tr.is-different th[scope="row"] small {
+  display: block;
+  font-weight: 600;
+  color: var(--warning);
+}
+.xd-compare-picker > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.xd-output-artifacts {
+  margin-top: 12px;
+}
+.xd-output-artifacts h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.xd-output-artifacts ul {
+  margin: 0;
+  padding-left: 18px;
+}

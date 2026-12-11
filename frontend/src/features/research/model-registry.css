@@ -117,3 +117,15 @@
 .model-register {
   margin-top: 12px;
 }
+
+/* Approval gate checks (labs M18A) */
+.model-check.is-pass {
+  color: var(--positive);
+}
+.model-check.is-fail {
+  color: var(--negative);
+  font-weight: 600;
+}
+.model-check.is-neutral {
+  color: var(--muted);
+}

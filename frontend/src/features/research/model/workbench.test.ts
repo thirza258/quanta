@@ -4,6 +4,7 @@ import {
   acquisitionLabel,
   algorithmLabel,
   datasetLabel,
+  datasetVersion,
   formatStudyBest,
   objectivesLabel,
   pageInfo,
@@ -265,6 +266,14 @@ describe("studies", () => {
         }).study,
       ),
     ).toBe("-15.3%");
+    expect(
+      formatStudyBest(
+        study({
+          objective: "prediction_error",
+          best: { ...study().study.best!, value: 0.4286 },
+        }).study,
+      ),
+    ).toBe("42.9%");
     expect(formatStudyBest(study({ best: null }).study)).toBe("—");
     // A multi-objective study has a Pareto front, not a single best.
     expect(
@@ -354,6 +363,25 @@ describe("links and labels", () => {
     ).toBe("Historical data");
     expect(datasetLabel({ kind: null, label: null, synthetic: false })).toBe(
       "Data not recorded",
+    );
+  });
+
+  it("names the dataset version a run read, once it has run", () => {
+    const read = {
+      kind: "synthetic" as const,
+      label: "GBM · seed 7 · 3y",
+      synthetic: true,
+      key: "synthetic:gbm:abc",
+      version: 2,
+    };
+    expect(datasetVersion(read)).toBe("GBM · seed 7 · 3y v2");
+    expect(datasetVersion({ ...read, label: null })).toBe(
+      "synthetic:gbm:abc v2",
+    );
+    expect(datasetVersion({ ...read, version: null })).toBe("—");
+    // A row from an older server has no version.
+    expect(datasetVersion({ kind: null, label: null, synthetic: false })).toBe(
+      "—",
     );
   });
 });

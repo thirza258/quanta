@@ -1,6 +1,9 @@
 import {
+  approvalRows,
   compareVersionsHref,
   describeEvent,
+  featureRows,
+  gateSummary,
   evidenceLine,
   MAX_COMPARE_VERSIONS,
   modelApi,
@@ -261,5 +264,167 @@ describe("version comparison helpers", () => {
     expect(toggleVersion([1], 2)).toEqual([1, 2]);
     const full = Array.from({ length: MAX_COMPARE_VERSIONS }, (_, i) => i + 1);
     expect(toggleVersion(full, 99)).toEqual(full);
+  });
+});
+
+describe("the approval gate (labs M18A)", () => {
+  const GATE = {
+    min_oos_bars: 126,
+    max_drawdown: 0.25,
+    min_dsr: 0.95,
+    max_pbo: 0.2,
+  };
+
+  it("states every threshold it checks", () => {
+    expect(gateSummary(GATE)).toBe(
+      "Approval needs a validation report with at least 126 out-of-sample bars, a passed look-ahead test, an out-of-sample maximum drawdown of at most 25.0%, a deflated Sharpe ratio of at least 95.0% and a probability of backtest overfitting of at most 20.0%.",
+    );
+  });
+
+  it("words a past gate for an approval record", () => {
+    expect(
+      gateSummary({ min_oos_bars: 60, max_pbo: 0.5 }, "The gate then needed"),
+    ).toBe(
+      "The gate then needed a validation report with at least 60 out-of-sample bars, a passed look-ahead test and a probability of backtest overfitting of at most 50.0%.",
+    );
+  });
+
+  it("leaves out a threshold switched off, and reads an older server", () => {
+    expect(
+      gateSummary({ ...GATE, max_drawdown: 1, min_dsr: 0, max_pbo: 1 }),
+    ).toBe(
+      "Approval needs a validation report with at least 126 out-of-sample bars and a passed look-ahead test.",
+    );
+    expect(gateSummary({ min_oos_bars: 60 })).toBe(
+      "Approval needs a validation report with at least 60 out-of-sample bars and a passed look-ahead test.",
+    );
+  });
+
+  it("shows each check with its value, threshold and reason", () => {
+    const rows = approvalRows({
+      ready: false,
+      reasons: [
+        "The out-of-sample maximum drawdown is 31.0%; approval allows at most 25.0%.",
+      ],
+      checks: [
+        {
+          id: "out_of_sample_bars",
+          label: "Out-of-sample bars",
+          status: "pass",
+          value: 200,
+          threshold: 126,
+          reason: null,
+        },
+        {
+          id: "look_ahead",
+          label: "Look-ahead test",
+          status: "pass",
+          value: null,
+          threshold: true,
+          reason: null,
+        },
+        {
+          id: "max_drawdown",
+          label: "Out-of-sample maximum drawdown",
+          status: "fail",
+          value: 0.31,
+          threshold: 0.25,
+          reason:
+            "The out-of-sample maximum drawdown is 31.0%; approval allows at most 25.0%.",
+        },
+        {
+          id: "deflated_sharpe",
+          label: "Deflated Sharpe ratio",
+          status: "pass",
+          value: 0.97,
+          threshold: 0.95,
+          reason: null,
+        },
+        {
+          id: "pbo",
+          label: "Probability of backtest overfitting",
+          status: "off",
+          value: null,
+          threshold: 1,
+          reason: null,
+        },
+      ],
+      records: [],
+    });
+    expect(rows.map((r) => [r.label, r.status, r.value, r.threshold])).toEqual([
+      ["Out-of-sample bars", "Passed", "200", "at least 126"],
+      ["Look-ahead test", "Passed", "not run", "passed"],
+      ["Out-of-sample maximum drawdown", "Failed", "31.0%", "at most 25.0%"],
+      ["Deflated Sharpe ratio", "Passed", "97.0%", "at least 95.0%"],
+      ["Probability of backtest overfitting", "Off", "—", "not checked"],
+    ]);
+    expect(rows.map((r) => r.tone)).toEqual([
+      "pass",
+      "pass",
+      "fail",
+      "pass",
+      "neutral",
+    ]);
+    expect(rows[2].reason).toMatch(
+      /^The out-of-sample maximum drawdown is 31.0%/,
+    );
+    expect(rows[0].reason).toBeNull();
+  });
+
+  it("falls back to the reasons alone from an older server", () => {
+    expect(approvalRows({ ready: false, reasons: ["Too few bars."] })).toEqual(
+      [],
+    );
+  });
+});
+
+describe("the feature schema (labs M18A)", () => {
+  it("names the SMA by its window and the column that holds it", () => {
+    const rows = featureRows({
+      type: "bars",
+      frequency: "daily",
+      columns: ["open", "close"],
+      derived: ["sma_20", "sma_200", "returns"],
+      features: [
+        {
+          name: "sma_20",
+          column: "sma_50",
+          window: 20,
+          definition: "Mean of the last 20 closes.",
+        },
+        {
+          name: "returns",
+          column: "returns",
+          window: null,
+          definition: "Close-to-close return.",
+        },
+      ],
+    });
+    expect(rows).toEqual([
+      {
+        name: "sma_20",
+        detail: "column sma_50 · window 20",
+        definition: "Mean of the last 20 closes.",
+      },
+      {
+        name: "returns",
+        detail: "column returns",
+        definition: "Close-to-close return.",
+      },
+    ]);
+  });
+
+  it("reads a version stored before the schema, by its derived names", () => {
+    expect(
+      featureRows({
+        type: "bars",
+        frequency: "daily",
+        columns: [],
+        derived: ["sma_50", "returns"],
+      }),
+    ).toEqual([
+      { name: "sma_50", detail: "", definition: "" },
+      { name: "returns", detail: "", definition: "" },
+    ]);
   });
 });

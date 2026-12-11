@@ -11,9 +11,19 @@ run's own results. It shows the PRD §6.2 D categories that exist today:
     split's `selected.in_sample`, or a study's best trial on its validation window);
   - `out_of_sample`: that configuration on the untouched test window;
   - `walk_forward`: the stitched walk-forward out-of-sample account.
-- **Execution**: the cost assumptions and the break-even cost from the cost stress.
+- **Execution**: the cost assumptions and the break-even cost from the cost stress, and
+  (labs M18A) the realized slippage and fill ratio of a linked market-simulator
+  execution (`services/executions.py`), or "not simulated".
 - **Robustness**: fold consistency, parameter stability, the deflated Sharpe ratio and
   the probability of backtest overfitting.
+
+Labs M18A adds per-scope measures a metric dictionary cannot give, read from the run's
+`results["evaluation"]` (`domain/research/evaluation.py`): the maximum drawdown's
+duration and time to recovery, costs paid, and directional prediction scores (accuracy,
+precision, recall, F1, AUC and calibration). A value that is undefined, not applicable
+or not recorded comes with its reason in the metric's `notes`, one per column. A run
+stored before the measures existed has none, and a rerun of it adds none (it repeats the
+original), so its reason says to start a new run.
 
 Lineage and versions come with each item: the experiment and its parent, the strategy
 version, the dataset version, the configuration digest, costs and validation settings.
@@ -25,7 +35,7 @@ from fastapi import HTTPException
 from sqlmodel import Session
 
 from quanta.db.models import ResearchExperiment, ResearchRun
-from quanta.services import studies
+from quanta.services import executions, studies
 
 MAX_ITEMS = 8
 
@@ -55,7 +65,15 @@ SCOPED = (
             ("calmar", "Calmar ratio", "ratio"),
         ),
     ),
-    ("drawdown", "Drawdown", (("max_drawdown", "Maximum drawdown", "percent"),)),
+    (
+        "drawdown",
+        "Drawdown",
+        (
+            ("max_drawdown", "Maximum drawdown", "percent"),
+            ("max_drawdown_duration", "Maximum drawdown duration (bars, peak to recovery)", "bars"),
+            ("time_to_recovery", "Time to recovery (bars, trough to recovery)", "bars"),
+        ),
+    ),
     (
         "trading",
         "Trading",
@@ -67,25 +85,69 @@ SCOPED = (
             ("exposure", "Exposure", "percent"),
         ),
     ),
+    (
+        "costs",
+        "Transaction costs",
+        (
+            ("costs_bps_per_year", "Costs paid (bps of average equity a year)", "bps"),
+            ("costs_bps_of_notional", "Costs paid (bps of traded notional)", "bps"),
+        ),
+    ),
+    (
+        "ml",
+        "Directional prediction (ML)",
+        (
+            ("accuracy", "Accuracy (signal against the next return's sign)", "percent"),
+            ("precision", "Precision (of an up move)", "percent"),
+            ("recall", "Recall (of an up move)", "percent"),
+            ("f1", "F1 score", "ratio"),
+            ("auc", "AUC", "ratio"),
+            ("brier", "Calibration (Brier score)", "ratio"),
+            ("predictions", "Predictions scored (bar pairs)", "count"),
+        ),
+    ),
 )
 
-UNAVAILABLE = (
-    {
-        "category": "drawdown",
-        "metrics": ["Drawdown duration", "Recovery time"],
-        "reason": "Runs store a downsampled equity curve, so durations are not exact.",
-    },
-    {
-        "category": "execution",
-        "metrics": ["Slippage paid", "Fill ratio"],
-        "reason": "The research backtest fills every order at the next open with fixed costs.",
-    },
-    {
-        "category": "ml",
-        "metrics": ["Accuracy", "Precision", "Recall", "F1", "AUC", "Calibration"],
-        "reason": "Strategies are signal rules, not fitted models.",
-    },
+# Metrics read from `results["evaluation"]`, not from a scope's metric dictionary.
+MEASURED = (
+    "max_drawdown_duration",
+    "time_to_recovery",
+    "costs_bps_per_year",
+    "costs_bps_of_notional",
+    "accuracy",
+    "precision",
+    "recall",
+    "f1",
+    "auc",
+    "brier",
+    "predictions",
 )
+NOT_RECORDED_RUN = (
+    "Not recorded: this run was stored before these measures existed. Start a new run of "
+    "the experiment to measure them; a rerun repeats the original, so it adds none."
+)
+NOT_RECORDED_STUDY = (
+    "Not recorded: this study was stored before these measures existed. Start a new "
+    "study to measure them."
+)
+NOT_RECORDED_TRIAL = (
+    "Not recorded: only a study's best trial and its Pareto-front trials are measured on "
+    "their windows."
+)
+NO_TRADE = "Undefined: no trade in this window."
+SCORE_GAP = {
+    "category": "ml",
+    "metrics": ["AUC", "Calibration"],
+    "reason": "Strategies emit long/cash signals: AUC needs a continuous score and "
+    "calibration a probability, so neither applies to these runs.",
+}
+SIMULATION_GAP = {
+    "category": "execution",
+    "metrics": ["Realized slippage", "Fill ratio"],
+    "reason": "Not simulated: the research backtest fills every order at the next open with "
+    "fixed costs. Link a stored market simulation to a run "
+    "(POST /api/v1/research/runs/{run_id}/executions) to measure them.",
+}
 
 
 def _completed(section: dict | None) -> dict | None:
@@ -110,6 +172,57 @@ def scopes(results: dict) -> dict:
         "out_of_sample": split["selected"]["out_of_sample"] if split else None,
         "walk_forward": walk["aggregate"]["out_of_sample"] if walk else None,
     }
+
+
+def evaluated(results: dict, arm: str = "selected") -> dict | str:
+    """The measures of each scope (labs M18A), or why the run has none.
+
+    `arm` is the configuration a run's in-sample, out-of-sample and walk-forward scopes
+    show: `selected` (the train/test selection) or `base`. A study's are its best
+    trial's."""
+    if results.get("kind") == studies.STUDY:
+        found = (results.get("best") or {}).get("evaluation")
+        if found is None:
+            return NOT_RECORDED_STUDY
+        return {
+            "full": None,
+            "in_sample": found["in_sample"],
+            "out_of_sample": found["out_of_sample"],
+            "walk_forward": None,
+        }
+    found = results.get("evaluation")
+    if found is None:
+        return NOT_RECORDED_RUN
+    return {"full": found["full"], **found[arm]}
+
+
+def measured(found: dict) -> tuple[dict, dict]:
+    """The MEASURED values of one scope, and the reason for each undefined one."""
+    drawdown, costs, prediction = found["drawdown"], found["costs"], found["prediction"]
+    values = {
+        "max_drawdown_duration": drawdown["duration"],
+        "time_to_recovery": drawdown["recovery"],
+        "costs_bps_per_year": costs["bps_per_year"],
+        "costs_bps_of_notional": costs["bps_of_notional"],
+        "predictions": prediction["samples"],
+        **{
+            key: prediction[key]
+            for key in ("accuracy", "precision", "recall", "f1", "auc", "brier")
+        },
+    }
+    notes = {
+        key: prediction["notes"][key]
+        for key in ("accuracy", "precision", "recall", "f1", "auc", "brier")
+        if key in prediction["notes"]
+    }
+    if not drawdown["recovered"]:
+        notes["max_drawdown_duration"] = notes["time_to_recovery"] = (
+            "Not recovered: still below its peak at the end of the window, "
+            f"{drawdown['underwater']} bars after it."
+        )
+    if costs["bps_of_notional"] is None:
+        notes["costs_bps_of_notional"] = NO_TRADE
+    return values, notes
 
 
 def run_level(run: ResearchRun) -> dict:
@@ -155,6 +268,8 @@ RUN_LEVEL = (
             ("commission_bps", "Commission (bps per fill)", "bps"),
             ("slippage_bps", "Slippage (bps per fill)", "bps"),
             ("break_even_bps", "Break-even cost (bps per fill)", "bps"),
+            ("realized_slippage_bps", "Realized slippage (bps, simulated execution)", "bps"),
+            ("fill_ratio", "Fill ratio (simulated execution)", "percent"),
         ),
     ),
     (
@@ -236,21 +351,44 @@ def compare(db: Session, owner: str, run_ids: list[str], experiment_ids: list[st
     return table(db, owner, [(run, None) for run in unique])
 
 
-def table(db: Session, owner: str, columns: list[tuple[ResearchRun, dict | None]]) -> dict:
+def table(db: Session, owner: str, columns: list[tuple]) -> dict:
     """The comparison of completed runs, one column each, in order.
 
-    A column's second element, when given, replaces the run's own scopes: a model
-    version (M8) compares the configuration it registered, which may be the base
-    configuration or a study trial other than the best. A run may fill several columns.
+    A column is `(run, scopes)` or `(run, scopes, measures)`. `scopes`, when given,
+    replaces the run's own scopes: a model version (M8) compares the configuration it
+    registered, which may be the base configuration or a study trial other than the
+    best. `measures`, when given, replaces the run's own per-scope measures
+    (`evaluated`) the same way; a string is the reason it has none. A run may fill
+    several columns.
     """
     from quanta.services import experiments
 
     owners = {
-        run.experiment_id: experiments._owned(db, owner, run.experiment_id) for run, _ in columns
+        column[0].experiment_id: experiments._owned(db, owner, column[0].experiment_id)
+        for column in columns
     }
-    items = [_item(db, run, owners[run.experiment_id]) for run, _ in columns]
-    scoped = [found if found is not None else scopes(run.results) for run, found in columns]
-    levels = [run_level(run) for run, _ in columns]
+    runs = [column[0] for column in columns]
+    items = [_item(db, run, owners[run.experiment_id]) for run in runs]
+    scoped = [
+        column[1] if column[1] is not None else scopes(column[0].results) for column in columns
+    ]
+    measures = [
+        column[2] if len(column) > 2 else evaluated(column[0].results) for column in columns
+    ]
+    linked = executions.for_runs(db, owner, [run.id for run in runs])
+    levels, level_notes = [], []
+    for run in runs:
+        level, notes = run_level(run), {}
+        found = linked.get(run.id)
+        level["realized_slippage_bps"] = found["slippage_bps"] if found else None
+        level["fill_ratio"] = found["fill_ratio"] if found else None
+        if found is None:
+            notes["realized_slippage_bps"] = notes["fill_ratio"] = executions.NOT_SIMULATED
+        elif found["reason"]:
+            notes["realized_slippage_bps"] = notes["fill_ratio"] = found["reason"]
+        levels.append(level)
+        level_notes.append(notes)
+    cells = [_cells(found, measure) for found, measure in zip(scoped, measures)]
     categories = []
     for category, label, metrics in SCOPED:
         categories.append(
@@ -264,13 +402,16 @@ def table(db: Session, owner: str, columns: list[tuple[ResearchRun, dict | None]
                         "label": text,
                         "unit": unit,
                         "values": [
+                            {scope: values[scope].get(metric) for scope, _, _ in SCOPES}
+                            for values, _ in cells
+                        ],
+                        "notes": [
                             {
-                                scope: (found[scope] or {}).get(metric)
-                                if found[scope] is not None
-                                else None
+                                scope: notes[scope][metric]
                                 for scope, _, _ in SCOPES
+                                if metric in notes[scope]
                             }
-                            for found in scoped
+                            for _, notes in cells
                         ],
                     }
                     for metric, text, unit in metrics
@@ -289,16 +430,55 @@ def table(db: Session, owner: str, columns: list[tuple[ResearchRun, dict | None]
                         "label": text,
                         "unit": unit,
                         "values": [{"run": level[metric]} for level in levels],
+                        "notes": [
+                            {"run": notes[metric]} if metric in notes else {}
+                            for notes in level_notes
+                        ],
                     }
                     for metric, text, unit in metrics
                 ],
             }
         )
+    unavailable = []
+    if not any(
+        isinstance(measure, dict)
+        and any(
+            (measure[scope] or {}).get("prediction", {}).get("auc") is not None
+            or (measure[scope] or {}).get("prediction", {}).get("brier") is not None
+            for scope, _, _ in SCOPES
+        )
+        for measure in measures
+    ):
+        unavailable.append(SCORE_GAP)
+    if not linked:
+        unavailable.append(SIMULATION_GAP)
     return {
         "items": items,
         "scopes": [
             {"id": scope, "label": text, "sample": sample} for scope, text, sample in SCOPES
         ],
         "categories": categories,
-        "unavailable": list(UNAVAILABLE),
+        "unavailable": unavailable,
     }
+
+
+def _cells(found: dict, measures: dict | str) -> tuple[dict, dict]:
+    """One column's values and notes, by scope: the scope's metric dictionary merged with
+    its measures. A scope the run has no metrics for stays empty, without a reason."""
+    values: dict = {}
+    notes: dict = {}
+    for scope, _, _ in SCOPES:
+        metrics = found[scope]
+        values[scope], notes[scope] = {}, {}
+        if metrics is None:
+            continue
+        values[scope] = dict(metrics)
+        if isinstance(measures, str):
+            notes[scope] = {metric: measures for metric in MEASURED}
+            continue
+        if measures[scope] is None:
+            continue
+        extra, why = measured(measures[scope])
+        values[scope].update(extra)
+        notes[scope] = why
+    return values, notes

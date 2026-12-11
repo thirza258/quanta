@@ -22,7 +22,14 @@ import {
   verdictSummary,
   type CopyKind,
 } from "@/features/research/model/runActions";
-import { FileCheck2, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
+import { runArtifactLinks } from "@/features/research/model/artifacts";
+import {
+  Boxes,
+  FileCheck2,
+  LoaderCircle,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import { RegisterModel } from "@/features/research/components/models/RegisterModel";
 import { RUN_KIND } from "@/features/research/model/optimization";
@@ -217,6 +224,43 @@ export function ReproductionPanel({
   );
 }
 
+/**
+ * What the run produced and what names it (labs M18A): its results document,
+ * and any validation report, risk report or simulated execution linked to it,
+ * each opening in the Artifact Explorer.
+ */
+function OutputArtifacts({
+  run,
+}: {
+  run: NonNullable<ExperimentDetail["current"]>;
+}) {
+  if (!run.artifacts) return null;
+  const links = runArtifactLinks(run.id, run.artifacts);
+  return (
+    <div className="xd-output-artifacts">
+      <h4>
+        <Boxes size={14} aria-hidden="true" /> Output artifacts
+      </h4>
+      {links.items.length ? (
+        <ul>
+          {links.items.map((item) => (
+            <li key={item.id}>
+              <Link to={item.href}>{item.label}</Link>{" "}
+              <span className="muted">{item.kind}</span> ·{" "}
+              <HashValue value={item.sha256} label={`${item.kind} SHA-256`} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="xd-hint">This run has no stored artifact.</p>
+      )}
+      <p className="xd-hint">
+        <Link to={links.all}>Open its lineage in the Artifact Explorer</Link>
+      </p>
+    </div>
+  );
+}
+
 export function ProvenanceSection({
   experiment,
   running,
@@ -288,6 +332,7 @@ export function ProvenanceSection({
         ) : (
           <p className="xd-hint">No provenance was recorded for this run.</p>
         )}
+        {run ? <OutputArtifacts run={run} /> : null}
         {run ? (
           <div className="xd-inline-actions model-register-entry">
             <RegisterModel

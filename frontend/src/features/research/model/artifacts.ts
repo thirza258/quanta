@@ -16,6 +16,8 @@ export const ARTIFACT_KINDS = [
   "risk_report",
   "market_simulation",
   "model_deletion",
+  "simulated_execution",
+  "model_approval",
 ] as const;
 
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
@@ -28,6 +30,8 @@ export const ARTIFACT_KIND_LABELS: Record<ArtifactKind, string> = {
   risk_report: "Risk report",
   market_simulation: "Market simulation",
   model_deletion: "Model deletion record",
+  simulated_execution: "Simulated execution",
+  model_approval: "Model approval record",
 };
 
 export type ArtifactSummary = {
@@ -199,3 +203,38 @@ export function storageLabel(
 
 export const runFacetLabel = (facet: RunFacet) =>
   `Experiment #${facet.experiment_number} · ${facet.experiment_title} · run #${facet.run_number}`;
+
+/**
+ * A run's output artifacts (labs M18A), each linked to its page in the
+ * Artifact Explorer, filtered by the run so the rest of its lineage is a click
+ * away.
+ */
+export function runArtifactLinks(
+  runId: string,
+  artifacts: ArtifactSummary[] | undefined,
+): {
+  all: string;
+  items: {
+    id: string;
+    kind: string;
+    label: string;
+    sha256: string;
+    href: string;
+  }[];
+} {
+  const query = (artifact?: string) => {
+    const params = new URLSearchParams({ run: runId });
+    if (artifact) params.set("artifact", artifact);
+    return `${base}?${params}`;
+  };
+  return {
+    all: query(),
+    items: (artifacts ?? []).map((artifact) => ({
+      id: artifact.id,
+      kind: ARTIFACT_KIND_LABELS[artifact.kind] ?? artifact.kind,
+      label: artifact.label,
+      sha256: artifact.sha256,
+      href: query(artifact.id),
+    })),
+  };
+}

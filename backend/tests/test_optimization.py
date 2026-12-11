@@ -952,6 +952,8 @@ def test_comparison_numbers_equal_the_stored_run_results(client):
         "risk",
         "drawdown",
         "trading",
+        "costs",
+        "ml",
         "execution",
         "robustness",
     }
@@ -987,7 +989,9 @@ def test_comparison_numbers_equal_the_stored_run_results(client):
     assert values(comparison, "robustness", "fold_consistency")[0]["run"] == (
         walk["aggregate"]["positive_folds"] / len(walk["folds"])
     )
-    assert {u["category"] for u in comparison["unavailable"]} == {"drawdown", "execution", "ml"}
+    # Labs M18A measures drawdown durations and prediction; AUC and calibration need a
+    # score or a probability, and slippage a linked simulation (test_research_m18a.py).
+    assert {u["category"] for u in comparison["unavailable"]} == {"execution", "ml"}
 
 
 def test_comparison_refuses_too_few_unknown_or_unfinished_runs(client):

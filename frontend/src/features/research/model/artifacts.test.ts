@@ -5,8 +5,10 @@ import {
   filtersToParams,
   formatBytes,
   provenanceRows,
+  runArtifactLinks,
   runFacetLabel,
   storageLabel,
+  type ArtifactSummary,
 } from "@/features/research/model/artifacts";
 import { describe, expect, it } from "vitest";
 
@@ -105,5 +107,58 @@ describe("labels", () => {
         experiment_title: "Trend",
       }),
     ).toBe("Experiment #5 · Trend · run #2");
+  });
+});
+
+describe("a run's output artifacts (labs M18A)", () => {
+  const artifact = (
+    id: string,
+    kind: ArtifactSummary["kind"],
+    label: string,
+  ): ArtifactSummary => ({
+    id,
+    kind,
+    label,
+    sha256: `${id}`.padEnd(64, "0"),
+    size: 10,
+    media_type: "application/json",
+    producer_kind: "research_run",
+    producer_id: "r 1",
+    run_id: "r 1",
+    experiment_id: "e1",
+    downloadable: true,
+    created_at: "2026-12-11T00:00:00Z",
+  });
+
+  it("links each to the Artifact Explorer, filtered by the run", () => {
+    const found = runArtifactLinks("r 1", [
+      artifact("a1", "run_results", "Run #1 results"),
+      artifact("a2", "simulated_execution", "Execution of run #1"),
+    ]);
+    expect(found.all).toBe("/research/artifacts?run=r+1");
+    expect(found.items).toEqual([
+      {
+        id: "a1",
+        kind: "Run results",
+        label: "Run #1 results",
+        sha256: "a1".padEnd(64, "0"),
+        href: "/research/artifacts?run=r+1&artifact=a1",
+      },
+      {
+        id: "a2",
+        kind: "Simulated execution",
+        label: "Execution of run #1",
+        sha256: "a2".padEnd(64, "0"),
+        href: "/research/artifacts?run=r+1&artifact=a2",
+      },
+    ]);
+  });
+
+  it("is empty for a run from an older server, and names the new kinds", () => {
+    expect(runArtifactLinks("r1", undefined).items).toEqual([]);
+    expect(ARTIFACT_KIND_LABELS.simulated_execution).toBe(
+      "Simulated execution",
+    );
+    expect(ARTIFACT_KIND_LABELS.model_approval).toBe("Model approval record");
   });
 });

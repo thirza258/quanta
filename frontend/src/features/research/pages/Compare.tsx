@@ -1,6 +1,13 @@
 import "@/features/research/experiment-detail.css";
-import { SectionHeading } from "@/features/research/components/experiment/ui";
+import "@/features/research/research-registry.css";
+import "@/features/research/workbench.css";
+import {
+  Notice,
+  SectionHeading,
+} from "@/features/research/components/experiment/ui";
 import { ComparisonTables } from "@/features/research/components/registry/ComparisonTables";
+import ComparisonsPanel from "@/features/research/components/workbench/ComparisonsPanel";
+import { versionDifferences } from "@/features/research/model/comparison";
 import {
   formatTimestamp,
   shortHash,
@@ -36,10 +43,14 @@ const runLabel = (item: ComparisonItem) =>
 /** Two or more completed runs side by side (labs M7). */
 export default function Compare() {
   const [params] = useSearchParams();
-  const runs = useMemo(() => parseIds(params.get("runs")), [params]);
+  // Keyed by the ids, not the whole query: paging the run picker below changes
+  // the query without changing what is compared.
+  const runsParam = params.get("runs");
+  const experimentsParam = params.get("experiments");
+  const runs = useMemo(() => parseIds(runsParam), [runsParam]);
   const experiments = useMemo(
-    () => parseIds(params.get("experiments")),
-    [params],
+    () => parseIds(experimentsParam),
+    [experimentsParam],
   );
   const count = runs.length + experiments.length;
   const [state, setState] = useState<Load>({ status: "loading" });
@@ -78,11 +89,12 @@ export default function Compare() {
       <div className="page xd">
         <EmptyState
           icon={<Scale size={28} />}
-          title={`Choose 2 to ${MAX_COMPARE} experiments to compare.`}
-          description="Select experiments in the research registry, or open a study and compare it with the experiment's current run."
+          title={`Choose 2 to ${MAX_COMPARE} runs to compare.`}
+          description="Pick any completed runs below, from any experiments, on any dataset or strategy version. You can also select experiments in the research registry."
         >
           {back}
         </EmptyState>
+        <ComparisonsPanel title="Choose runs to compare" />
       </div>
     );
   if (state.status === "loading")
@@ -106,6 +118,8 @@ export default function Compare() {
 
   const { comparison } = state;
   const { items } = comparison;
+  const versions = versionDifferences(items);
+  const differs = versions.strategy.differs || versions.dataset.differs;
   return (
     <div className="page xd xd-compare">
       <div className="page-eyebrow">
@@ -118,6 +132,16 @@ export default function Compare() {
         figures come from the data the configuration was selected on;
         out-of-sample figures come from data it never saw.
       </p>
+      <Notice
+        tone={differs ? "warn" : "info"}
+        title={
+          differs
+            ? "These runs used different versions"
+            : "Same strategy and dataset versions"
+        }
+      >
+        {versions.summary.join(" ")}
+      </Notice>
 
       <section className="xd-section" aria-labelledby="versions-title">
         <SectionHeading
@@ -156,6 +180,7 @@ export default function Compare() {
               />
               <Row
                 label="Strategy version"
+                differs={versions.strategy.differs}
                 items={items}
                 cell={(i) =>
                   `${i.strategy.name} v${i.strategy.version} · ${shortHash(i.strategy.sha256)}`
@@ -163,6 +188,7 @@ export default function Compare() {
               />
               <Row
                 label="Dataset version"
+                differs={versions.dataset.differs}
                 items={items}
                 cell={(i) =>
                   `${i.dataset.label ?? i.dataset.key ?? "—"}${i.dataset.version != null ? ` v${i.dataset.version}` : ""}`
@@ -205,6 +231,18 @@ export default function Compare() {
           detail: runLabel(items[index]),
         })}
       />
+
+      <details className="xd-section xd-compare-picker">
+        <summary>Change the runs compared</summary>
+        <ComparisonsPanel
+          key={items.map((item) => item.run_id).join(",")}
+          title="Choose runs to compare"
+          initial={items.map((item) => ({
+            id: item.run_id,
+            name: `${runLabel(item)} of ${name(item)}`,
+          }))}
+        />
+      </details>
     </div>
   );
 }
@@ -213,14 +251,19 @@ function Row({
   label,
   items,
   cell,
+  differs = false,
 }: {
   label: string;
   items: ComparisonItem[];
   cell: (item: ComparisonItem) => string;
+  differs?: boolean;
 }) {
   return (
-    <tr>
-      <th scope="row">{label}</th>
+    <tr className={differs ? "is-different" : undefined}>
+      <th scope="row">
+        {label}
+        {differs ? <small>differs</small> : null}
+      </th>
       {items.map((item) => (
         <td key={item.run_id} className="xd-mono-line">
           {cell(item)}

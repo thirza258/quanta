@@ -1,5 +1,6 @@
 // Contract for the research registry API (/api/v1/research). It mirrors the
 // backend's services/experiments.py and domain/research/pipeline.py output.
+import type { ArtifactSummary } from "@/features/research/model/artifacts";
 import type { Params as DatasetParams } from "@/features/research/model/types";
 import { api, ApiError, post } from "@/shared/api/client";
 
@@ -572,6 +573,11 @@ export type RunDetail = RunSummary & {
   };
   provenance: Provenance | Record<string, never>;
   results: Results | null;
+  /**
+   * Labs M18A: the run's output artifacts, what it produced and what names it,
+   * as the Artifact Explorer lists them. Absent from older servers.
+   */
+  artifacts?: ArtifactSummary[];
 };
 
 // ---------------------------------------------------------------- studies (M7)
@@ -589,7 +595,13 @@ export type StudyAlgorithm =
 export type StudyAcquisition = "ei" | "ucb" | "pi";
 
 export type StudyObjective =
-  "sharpe" | "sortino" | "max_drawdown" | "turnover" | "cost_adjusted_return";
+  | "sharpe"
+  | "sortino"
+  | "max_drawdown"
+  | "turnover"
+  | "cost_adjusted_return"
+  | "prediction_error"
+  | "transaction_costs";
 
 export type SpaceParameter = {
   type: "integer" | "float" | "categorical";
@@ -841,13 +853,20 @@ export type ComparisonItem = {
   } | null;
 };
 
-export type ComparisonUnit = "percent" | "ratio" | "number" | "count" | "bps";
+export type ComparisonUnit =
+  "percent" | "ratio" | "number" | "count" | "bps" | "bars";
 
 export type ComparisonMetric = {
   id: string;
   label: string;
   unit: ComparisonUnit;
   values: Partial<Record<ComparisonScope | "run", number | null>>[];
+  /**
+   * Labs M18A: why a value is missing, one record per column (`{scope:
+   * reason}`, or `{run: reason}` for a run-level metric). Absent from older
+   * servers.
+   */
+  notes?: Partial<Record<ComparisonScope | "run", string>>[];
 };
 
 export type Comparison = {

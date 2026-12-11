@@ -26,6 +26,13 @@ Objectives (computed on a window by `metrics.evaluate`, net of the experiment's 
 | max_drawdown | maximize | maximum drawdown, a fraction <= 0: closer to 0 is better |
 | turnover | minimize | turnover, times per year |
 | cost_adjusted_return | maximize | CAGR with commission and slippage scaled by cost_multiplier |
+| prediction_error | minimize | directional error rate: the share of bars whose signal (long or cash) missed the sign of the next close-to-close return (labs M18A) |
+| transaction_costs | minimize | commission and slippage paid, in bps of average equity a year (labs M18A) |
+
+Both labs M18A objectives are computed by `domain/research/evaluation.py`, the functions
+the run comparison uses, so a study and a comparison agree on a window. Costs as bps of
+traded notional would rank nothing: with fixed per-fill costs every fill pays about
+commission + slippage of its notional, whatever the strategy (`evaluation.costs`).
 
 An undefined value (the Sharpe ratio of a curve that never moved) is never best. In
 nested mode a window where the Sharpe or Sortino ratio is undefined scores 0, as in M6.
@@ -73,8 +80,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, model
 
 from quanta.domain.analytics import strategy_data
 from quanta.domain.research import diagnostics as overfitting
+from quanta.domain.research import evaluation, provenance
 from quanta.domain.research import nested as nested_folds
-from quanta.domain.research import provenance
 from quanta.domain.research.hpo import gp, optimizers, pareto
 from quanta.domain.research.hpo import space as spaces
 from quanta.domain.research.metrics import HEADLINE, evaluate, per_period_sharpe
@@ -91,6 +98,14 @@ OBJECTIVES = {
     "max_drawdown": ("maximize", "Maximum drawdown (a fraction at most 0; closer to 0 is better)"),
     "turnover": ("minimize", "Turnover (times per year)"),
     "cost_adjusted_return": ("maximize", "CAGR after costs scaled by the cost multiplier"),
+    "prediction_error": (
+        "minimize",
+        "Directional error rate (signal against the next close-to-close return)",
+    ),
+    "transaction_costs": (
+        "minimize",
+        "Transaction costs paid (bps of average equity a year)",
+    ),
 }
 # Metrics whose undefined value means "held cash": scored 0 in nested mode, as in M6.
 CASH_IS_ZERO = ("sharpe", "sortino")
@@ -410,7 +425,14 @@ class Objective:
         self.multiplier = cost_multiplier
 
     def measure(self, bars, signals, start: int, end: int) -> tuple[float | None, dict]:
-        metrics = segment(bars, signals, start, end, self.costs)["metrics"]
+        found = segment(bars, signals, start, end, self.costs)
+        metrics = found["metrics"]
+        if self.metric == "prediction_error":
+            closes = [bar["close"] for bar in bars[start:end]]
+            return evaluation.prediction_error(signals[start:end], closes), metrics
+        if self.metric == "transaction_costs":
+            paid = evaluation.costs(found["result"], bars[start:end], self.costs.capital)
+            return paid["bps_per_year"], metrics
         if self.metric != "cost_adjusted_return":
             return metrics.get(self.metric), metrics
         if self.multiplier == 1:
@@ -991,6 +1013,11 @@ def _tested(ctx: Context, trial: Trial, output: dict, spec, bars) -> dict:
         # The strategy gave the same signals on the selection bars with the test window
         # visible: it did not read ahead (false flags a look-ahead).
         "causal": signals[: window.data_end] == trial.signals,
+        # Labs M18A: drawdown duration, costs paid and directional prediction on the
+        # selection window (the signals the search saw) and on the test window.
+        "evaluation": evaluation.tested(
+            bars, trial.signals, window.data_end, signals, window.cut, spec.costs
+        ),
     }
 
 

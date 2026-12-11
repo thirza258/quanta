@@ -11,7 +11,7 @@ from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
 from quanta.domain.research.hpo.study import StudySpec
-from quanta.services import comparison, jobs, studies
+from quanta.services import comparison, executions, jobs, studies
 from quanta.services import experiments as service
 
 router = APIRouter(prefix="/api/v1/research", tags=["Research registry"])
@@ -162,6 +162,20 @@ def study(
     cancellation as any run; its trials are read from `GET /runs/{run_id}/trials`."""
     _limit_runs(request, user)
     return studies.start(db, account, experiment_id, payload, idempotency_key)
+
+
+@router.post("/runs/{run_id}/executions", status_code=201)
+def link_execution(
+    run_id: str,
+    payload: executions.LinkRequest,
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Link a stored market simulation to a completed run as its execution (labs M18A).
+
+    The simulation's parent orders give the run's realized slippage and fill ratio in a
+    comparison; both are frozen now. Linking the same simulation again returns the link."""
+    return executions.link(db, account, run_id, payload)
 
 
 @router.get("/runs/{run_id}/trials")

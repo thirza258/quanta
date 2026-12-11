@@ -46,6 +46,10 @@ KINDS: dict[str, str] = {
     artifacts.RISK_REPORT: "Risk report",
     datasets.SIMULATION: "Market simulation",
     "model_deletion": "Model deletion record",
+    # Labs M18A: a market simulation linked to a run as its execution, and the record of
+    # a model version's approval with the thresholds the gate applied.
+    artifacts.SIMULATED_EXECUTION: "Simulated execution",
+    "model_approval": "Model approval record",
 }
 Kind = Literal[
     "run_results",
@@ -54,6 +58,8 @@ Kind = Literal[
     "risk_report",
     "market_simulation",
     "model_deletion",
+    "simulated_execution",
+    "model_approval",
 ]
 assert set(get_args(Kind)) == set(KINDS), "Kind and KINDS name the same kinds"
 LIST_LIMIT, LIST_MAX = 200, 500
@@ -154,6 +160,14 @@ def _run_facets(db: Session, owner: str, rows: list[Artifact]) -> list[dict]:
         if run.experiment_id in titles
     ]
     return sorted(facets, key=lambda f: (-f["experiment_number"], -f["run_number"]))
+
+
+def run_artifacts(db: Session, owner: str, run_id: str) -> list[dict]:
+    """A run's output artifacts as the explorer lists them (labs M18A): what it produced,
+    then what names it, oldest first."""
+    return [
+        _summary(row) for row in artifacts.linked_to_run(db, owner, run_id) if row.kind in KINDS
+    ]
 
 
 def list_artifacts(

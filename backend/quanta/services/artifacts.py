@@ -46,8 +46,12 @@ RUN, EXPERIMENT = "research_run", "research_experiment"
 VALIDATION_REPORT, MODEL_VERSION = "validation_report", "model_version"
 # A stored risk report, kept inline on its `riskreport` row; kind and producer kind.
 RISK_REPORT = "risk_report"
+# A market simulation linked to a run as its execution (labs M18A): a receipt whose
+# producer is the simulation and whose provenance names the run and freezes the
+# realized slippage and fill ratio measured when it was linked.
+SIMULATED_EXECUTION = "simulated_execution"
 # Kinds whose provenance may name a run (`run_id`) that did not produce them.
-RUN_LINKED_KINDS = (RESEARCH_NOTE, VALIDATION_REPORT, RISK_REPORT)
+RUN_LINKED_KINDS = (RESEARCH_NOTE, VALIDATION_REPORT, RISK_REPORT, SIMULATED_EXECUTION)
 
 
 class ContentNotRetained(LookupError):
@@ -335,7 +339,8 @@ def record_note(
 
 
 def delete_for_experiment(db: Session, owner: str, experiment_id: str, run_ids: list[str]):
-    """Stage the deletion of an experiment's artifacts: its runs' and its notes'.
+    """Stage the deletion of an experiment's artifacts: its runs' and its notes', and the
+    simulated executions linked to its runs (labs M18A).
 
     The caller commits, in the same transaction that deletes the experiment.
     """
@@ -348,3 +353,7 @@ def delete_for_experiment(db: Session, owner: str, experiment_id: str, run_ids: 
     )
     for row in db.exec(query).all():
         db.delete(row)
+    links = select(Artifact).where(Artifact.owner == owner, Artifact.kind == SIMULATED_EXECUTION)
+    for row in db.exec(links).all():
+        if (row.provenance or {}).get("run_id") in run_ids:
+            db.delete(row)

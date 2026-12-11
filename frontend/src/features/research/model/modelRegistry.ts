@@ -103,7 +103,7 @@ export type ModelVersion = {
     search_space: Record<string, unknown> | null;
   };
   signature: {
-    input: { type: string; frequency: string; columns: string[] };
+    input: SignatureInput;
     parameters: Record<string, string>;
     output: { type: string; values: string; execution: string };
   };
@@ -112,7 +112,67 @@ export type ModelVersion = {
   evaluation: ValidationReport;
   evaluation_sha256: string;
   artifacts: ArtifactRef[];
-  approval: { ready: boolean; reasons: string[] };
+  approval: Approval;
+};
+
+/**
+ * What a version's strategy reads. Labs M18A names each derived feature by its
+ * window (`sma_20`) beside the column that holds it (`sma_50`); a version
+ * registered earlier has only `derived`, and the server infers its features
+ * from the strategy schema and says so.
+ */
+export type SignatureInput = {
+  type: string;
+  frequency: string;
+  columns: string[];
+  derived?: string[];
+  features?: {
+    name: string;
+    column: string;
+    window: number | null;
+    definition: string;
+  }[];
+  features_inferred?: boolean;
+  features_note?: string;
+};
+
+export type ApprovalCheck = {
+  id:
+    | "out_of_sample_bars"
+    | "look_ahead"
+    | "max_drawdown"
+    | "deflated_sharpe"
+    | "pbo";
+  label: string;
+  status: "pass" | "fail" | "off";
+  value: number | boolean | null;
+  threshold: number | boolean;
+  reason: string | null;
+};
+
+/** The thresholds the approval gate checks (labs M8, risk thresholds M18A). */
+export type Gate = {
+  min_oos_bars: number;
+  max_drawdown?: number;
+  min_dsr?: number;
+  max_pbo?: number;
+};
+
+/**
+ * The gate on the version now, and (labs M18A) each check and the records of
+ * its approvals, with the thresholds each was checked against.
+ */
+export type Approval = {
+  ready: boolean;
+  reasons: string[];
+  checks?: ApprovalCheck[];
+  records?: {
+    id: string;
+    approved_at: string;
+    event: number;
+    gate: Gate;
+    checks: ApprovalCheck[];
+  }[];
 };
 
 export type StageEvent = {
@@ -135,7 +195,7 @@ export type ModelDetail = {
   holders: Record<HeldStage, number | null>;
   rollback: Record<HeldStage, number | null>;
   history: StageEvent[];
-  gate: { min_oos_bars: number };
+  gate: Gate;
   notice: string;
 };
 
@@ -407,4 +467,106 @@ export function toggleVersion(selected: number[], version: number): number[] {
   if (selected.includes(version)) return selected.filter((v) => v !== version);
   if (selected.length >= MAX_COMPARE_VERSIONS) return selected;
   return [...selected, version];
+}
+
+// ---------------------------------------------------------------- approval gate (labs M18A)
+
+const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+/** The gate in one sentence, leaving out a threshold that is switched off. */
+export function gateSummary(gate: Gate, lead = "Approval needs"): string {
+  const parts = [
+    `at least ${gate.min_oos_bars} out-of-sample bars`,
+    "a passed look-ahead test",
+  ];
+  if (gate.max_drawdown != null && gate.max_drawdown < 1)
+    parts.push(
+      `an out-of-sample maximum drawdown of at most ${pct(gate.max_drawdown)}`,
+    );
+  if (gate.min_dsr != null && gate.min_dsr > 0)
+    parts.push(`a deflated Sharpe ratio of at least ${pct(gate.min_dsr)}`);
+  if (gate.max_pbo != null && gate.max_pbo < 1)
+    parts.push(
+      `a probability of backtest overfitting of at most ${pct(gate.max_pbo)}`,
+    );
+  const listed =
+    parts.length === 1
+      ? parts[0]
+      : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return `${lead} a validation report with ${listed}.`;
+}
+
+const STATUS: Record<
+  ApprovalCheck["status"],
+  { label: string; tone: "pass" | "fail" | "neutral" }
+> = {
+  pass: { label: "Passed", tone: "pass" },
+  fail: { label: "Failed", tone: "fail" },
+  off: { label: "Off", tone: "neutral" },
+};
+
+function checkValue(check: ApprovalCheck): string {
+  if (check.id === "look_ahead")
+    return check.value == null ? "not run" : check.value ? "passed" : "failed";
+  if (typeof check.value !== "number") return "—";
+  return check.id === "out_of_sample_bars"
+    ? String(check.value)
+    : pct(check.value);
+}
+
+function checkThreshold(check: ApprovalCheck): string {
+  if (check.status === "off") return "not checked";
+  if (check.id === "look_ahead") return "passed";
+  const limit = Number(check.threshold);
+  switch (check.id) {
+    case "out_of_sample_bars":
+      return `at least ${limit}`;
+    case "deflated_sharpe":
+      return `at least ${pct(limit)}`;
+    default:
+      return `at most ${pct(limit)}`;
+  }
+}
+
+/** One row per check of the gate; an older server sends only the reasons. */
+export function approvalRows(approval: Approval): {
+  id: string;
+  label: string;
+  status: string;
+  tone: "pass" | "fail" | "neutral";
+  value: string;
+  threshold: string;
+  reason: string | null;
+}[] {
+  return (approval.checks ?? []).map((check) => ({
+    id: check.id,
+    label: check.label,
+    status: STATUS[check.status].label,
+    tone: STATUS[check.status].tone,
+    value: checkValue(check),
+    threshold: checkThreshold(check),
+    reason: check.reason,
+  }));
+}
+
+/** The features a version reads: from its schema, or its derived names. */
+export function featureRows(
+  input: SignatureInput,
+): { name: string; detail: string; definition: string }[] {
+  if (input.features)
+    return input.features.map((feature) => ({
+      name: feature.name,
+      detail: [
+        `column ${feature.column}`,
+        feature.window != null ? `window ${feature.window}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      definition: feature.definition,
+    }));
+  return (input.derived ?? []).map((name) => ({
+    name,
+    detail: "",
+    definition: "",
+  }));
 }
