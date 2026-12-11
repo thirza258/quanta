@@ -79,6 +79,7 @@ Portfolio risk, VaR and ES, Monte Carlo, hypothetical stress, factors, liquidity
 - **Quotas and deletion.** Every lab is owner-scoped. Every lab has count caps, guests get smaller ones, and one byte quota covers dataset blobs, staged ingestion files and stored simulations. Delete routes exist for datasets, versions, jobs, experiments, models, simulations, portfolios, scenarios and reports. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#caps-and-quotas).
 - **Practical exercises.** `content/labs/exercises.json` holds 29 exercises across the four labs in guided, research and challenge modes. The web lists them at `/labs/exercises` and shows one at `/labs/exercises/:exerciseId`. `GET /api/v1/labs/exercises`, `/api/v1/labs/exercises/{exercise_id}` and `/api/v1/labs/exercises/schema` serve them read-only.
 - **Operations.** Environment variables, the worker, backups, caps and known limits are in [LABS_OPERATIONS.md](LABS_OPERATIONS.md).
+- **Layouts.** Lab pages with panes side by side (the Pipeline designer, the Data Lab explorer, the simulation workspace) have a handle between them: drag it, or focus it and use the arrow keys (Shift for bigger steps, Home to reset). The Workbench overview's panels collapse and move up or down. Each page's layout is kept in this browser's `localStorage` under `quanta.labLayout.<page>`, and a Reset layout button appears once it differs from the default. Below 1024 px (1100 px for the simulation workspace) the panes stack and the handles are hidden. Code: `frontend/src/features/labs/layout/`.
 
 ## The research lifecycle
 
@@ -173,6 +174,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `f469123` | 2026-12-11 | Item 10     | Quality rule editor and drift panel on the Quality page | |
 | `1b53c0d` | 2026-12-11 | Item 11     | Stream pipelines: simulated, replayed and hand-written sources; schema, time, dedup, watermark and retry stages with backpressure and dead letters; dataset and simulator sinks; runs as lab jobs | |
 | `86c7c16` | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
+| pending   | 2026-12-11 | Item 11     | Lab layouts: resizable splits, collapsible and reorderable Workbench overview panels, layouts kept per page | |
 
 ## Verification
 

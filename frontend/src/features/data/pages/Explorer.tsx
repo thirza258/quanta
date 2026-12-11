@@ -22,12 +22,16 @@ import {
 } from "@/features/data/model/events";
 import type { Bar, View } from "@/features/data/model/types";
 import { Loading } from "@/shared/components/ui";
+import { ResizableSplit } from "@/features/labs/layout/ResizableSplit";
+import { ResetLayout } from "@/features/labs/layout/LabPanels";
+import { useLabLayout } from "@/features/labs/layout/useLabLayout";
 import { useState } from "react";
 
 const VIEWS = Object.keys(VIEW_LABELS) as View[];
 
 /** One security's series in any view, as known at any instant, from any version. */
 export default function Explorer() {
+  const layout = useLabLayout("data-lab.explorer");
   const { catalog } = useDataLab();
   const dataset = useChosenDataset(["security_store"]);
   const [securityId, setSecurityId] = useState("");
@@ -180,63 +184,77 @@ export default function Explorer() {
               No session is known at this instant.
             </div>
           )}
-          <div className="dl-two">
-            <DataTable
-              caption={`${chosen?.ticker ?? sid} ${VIEW_LABELS[s.view]} bars`}
-              columns={columns}
-              rows={[...s.bars].reverse()}
-              rowKey={(b) => b.time}
-              exportName={`${chosen?.ticker ?? sid}-${s.view}`}
-              emptyTitle="No bars"
-            />
-            <div>
-              <section className="dl-panel">
-                <h2>Methodology</h2>
-                <p className="dl-muted">{s.methodology}</p>
-              </section>
-              <section className="dl-panel">
-                <h2>Actions applied ({s.applied_actions.length})</h2>
-                {s.actions.length ? (
-                  <ul
-                    className="dl-muted"
-                    style={{ paddingLeft: "1rem", margin: 0 }}
-                  >
-                    {s.actions.map((a) => (
-                      <li key={a.id}>
-                        {a.ex_date} · {a.type.replace(/_/g, " ")} ·{" "}
-                        {actionTerms(a)}
-                        {s.applied_actions.includes(a.id)
-                          ? ""
-                          : " (not applied)"}
-                        {s.factors?.[a.id] ? (
-                          <div>{factorLine(s.factors[a.id])}</div>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="dl-muted">
-                    No corporate action known at this instant.
-                  </p>
-                )}
-              </section>
-              {s.delisting ? (
-                <section className="dl-panel">
-                  <h2>{exitTitle(s.delisting.type)}</h2>
-                  <p className="dl-muted">
-                    {s.delisting.ex_date} ·{" "}
-                    {s.delisting.consideration
-                      ? `${s.delisting.consideration.cash} cash + ${s.delisting.consideration.ratio} × ${s.delisting.consideration.acquirer ?? "—"} at its close ${s.delisting.consideration.acquirer_close ?? "(not yet known)"}`
-                      : (s.delisting.reason ?? "no reason given")}{" "}
-                    · proceeds {s.delisting.proceeds ?? "—"} · delisting return{" "}
-                    {s.delisting.delisting_return == null
-                      ? "—"
-                      : `${(s.delisting.delisting_return * 100).toFixed(2)}%`}
-                  </p>
-                </section>
-              ) : null}
-            </div>
-          </div>
+          <ResetLayout layout={layout} />
+          <ResizableSplit
+            label="Bars table width"
+            share={layout.layout.splits.bars}
+            defaultShare={2 / 3}
+            onChange={(share) => layout.setSplit("bars", share)}
+            start={
+              <>
+                <DataTable
+                  caption={`${chosen?.ticker ?? sid} ${VIEW_LABELS[s.view]} bars`}
+                  columns={columns}
+                  rows={[...s.bars].reverse()}
+                  rowKey={(b) => b.time}
+                  exportName={`${chosen?.ticker ?? sid}-${s.view}`}
+                  emptyTitle="No bars"
+                />
+              </>
+            }
+            end={
+              <>
+                <div>
+                  <section className="dl-panel">
+                    <h2>Methodology</h2>
+                    <p className="dl-muted">{s.methodology}</p>
+                  </section>
+                  <section className="dl-panel">
+                    <h2>Actions applied ({s.applied_actions.length})</h2>
+                    {s.actions.length ? (
+                      <ul
+                        className="dl-muted"
+                        style={{ paddingLeft: "1rem", margin: 0 }}
+                      >
+                        {s.actions.map((a) => (
+                          <li key={a.id}>
+                            {a.ex_date} · {a.type.replace(/_/g, " ")} ·{" "}
+                            {actionTerms(a)}
+                            {s.applied_actions.includes(a.id)
+                              ? ""
+                              : " (not applied)"}
+                            {s.factors?.[a.id] ? (
+                              <div>{factorLine(s.factors[a.id])}</div>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="dl-muted">
+                        No corporate action known at this instant.
+                      </p>
+                    )}
+                  </section>
+                  {s.delisting ? (
+                    <section className="dl-panel">
+                      <h2>{exitTitle(s.delisting.type)}</h2>
+                      <p className="dl-muted">
+                        {s.delisting.ex_date} ·{" "}
+                        {s.delisting.consideration
+                          ? `${s.delisting.consideration.cash} cash + ${s.delisting.consideration.ratio} × ${s.delisting.consideration.acquirer ?? "—"} at its close ${s.delisting.consideration.acquirer_close ?? "(not yet known)"}`
+                          : (s.delisting.reason ?? "no reason given")}{" "}
+                        · proceeds {s.delisting.proceeds ?? "—"} · delisting
+                        return{" "}
+                        {s.delisting.delisting_return == null
+                          ? "—"
+                          : `${(s.delisting.delisting_return * 100).toFixed(2)}%`}
+                      </p>
+                    </section>
+                  ) : null}
+                </div>
+              </>
+            }
+          />
         </>
       )}
     </>

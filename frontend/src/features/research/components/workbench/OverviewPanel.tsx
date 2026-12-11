@@ -15,6 +15,8 @@ import {
   type HubOverview,
   type HubRun,
 } from "@/features/research/model/workbench";
+import { LabPanelGroup, ResetLayout } from "@/features/labs/layout/LabPanels";
+import { useLabLayout } from "@/features/labs/layout/useLabLayout";
 import { Loading } from "@/shared/components/ui";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -146,11 +148,16 @@ function Kpis({ counts }: { counts: HubOverview["counts"] }) {
 /** Research Overview (PRD §6.3): counts and the newest runs across experiments. */
 export default function OverviewPanel() {
   const overview = useLoad(() => workbenchApi.overview(), "overview");
+  const layout = useLabLayout("workbench.overview");
   const data = overview.data;
   useRefreshWhile(!!data && data.counts.active > 0, overview.reload);
   return (
     <section className="wb-panel" aria-labelledby="wb-overview-title">
-      <PanelHeading id="wb-overview" title="Research Overview">
+      <PanelHeading
+        id="wb-overview"
+        title="Research Overview"
+        action={layout.customised ? <ResetLayout layout={layout} /> : undefined}
+      >
         Everything you have registered, across every experiment.
         {data?.counts.active
           ? ` ${data.counts.active} ${data.counts.active === 1 ? "run is" : "runs are"} queued or running.`
@@ -164,40 +171,55 @@ export default function OverviewPanel() {
         />
       ) : !data ? (
         <Loading label="Counting your research…" />
-      ) : (
-        <>
-          <Kpis counts={data.counts} />
-          <div className="wb-block">
-            <h3>Recent activity</h3>
-            <DataTable
-              caption="The newest runs across your experiments"
-              columns={recentColumns}
-              rows={data.recent}
-              rowKey={(run) => run.id}
-              emptyTitle="No runs yet"
-              emptyBody="Register an experiment in the Research Registry and run it; its runs, studies and reproductions appear here."
-            />
-          </div>
-        </>
-      )}
-      <div className="wb-block">
-        <h3>Research pages</h3>
-        <ul className="wb-pages">
-          {[...PAGES, reportPage(data?.recent)].map(([title, to, note]) => (
-            <li key={title}>
-              {to ? (
-                <Link to={to}>
-                  {title}
-                  <ArrowUpRight size={14} aria-hidden="true" />
-                </Link>
-              ) : (
-                <strong>{title}</strong>
-              )}
-              <span>{note}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      ) : null}
+      <LabPanelGroup
+        group="overview"
+        layout={layout}
+        panels={[
+          {
+            id: "counts",
+            title: "Counts",
+            content: data ? <Kpis counts={data.counts} /> : null,
+          },
+          {
+            id: "recent",
+            title: "Recent activity",
+            content: data ? (
+              <DataTable
+                caption="The newest runs across your experiments"
+                columns={recentColumns}
+                rows={data.recent}
+                rowKey={(run) => run.id}
+                emptyTitle="No runs yet"
+                emptyBody="Register an experiment in the Research Registry and run it; its runs, studies and reproductions appear here."
+              />
+            ) : null,
+          },
+          {
+            id: "pages",
+            title: "Research pages",
+            content: (
+              <ul className="wb-pages">
+                {[...PAGES, reportPage(data?.recent)].map(
+                  ([title, to, note]) => (
+                    <li key={title}>
+                      {to ? (
+                        <Link to={to}>
+                          {title}
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <strong>{title}</strong>
+                      )}
+                      <span>{note}</span>
+                    </li>
+                  ),
+                )}
+              </ul>
+            ),
+          },
+        ]}
+      />
     </section>
   );
 }

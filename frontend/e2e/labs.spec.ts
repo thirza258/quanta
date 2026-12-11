@@ -684,3 +684,72 @@ test("a stream pipeline is designed, checked, run and monitored", async ({
   await expect(page.getByText("No stream runs yet")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("lab layouts resize, collapse, reorder and are kept across visits", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // A split moves with the keyboard and by dragging, and the share is kept.
+  await page.goto("/data-lab/pipelines");
+  const handle = page.getByRole("separator", { name: "Editor width" });
+  await expect(handle).toHaveAttribute("aria-valuenow", "67");
+  await handle.focus();
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press("ArrowLeft");
+  await expect(handle).toHaveAttribute("aria-valuenow", "57");
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 150, box.y + 40, { steps: 5 });
+  await page.mouse.up();
+  const dragged = Number(await handle.getAttribute("aria-valuenow"));
+  expect(dragged).toBeLessThan(57);
+  await page.reload();
+  await expect(handle).toHaveAttribute("aria-valuenow", String(dragged));
+  await page.getByRole("button", { name: "Reset layout" }).click();
+  await expect(handle).toHaveAttribute("aria-valuenow", "67");
+  await expect(page.getByRole("button", { name: "Reset layout" })).toHaveCount(
+    0,
+  );
+
+  // Narrow screens stack the panes and hide the handle.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(handle).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // A dashboard's panels collapse and move, and stay that way.
+  await page.goto("/workbench");
+  const counts = page.getByRole("button", { name: "Counts", exact: true });
+  await expect(counts).toHaveAttribute("aria-expanded", "true");
+  await counts.click();
+  await expect(counts).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("list", { name: "Counts across your experiments" }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Move Research pages up" }).click();
+  await page.getByRole("button", { name: "Move Research pages up" }).click();
+  const titles = page.locator(".lab-panel-toggle h3");
+  await expect(titles).toHaveText([
+    "Research pages",
+    "Counts",
+    "Recent activity",
+  ]);
+  await page.reload();
+  await expect(titles).toHaveText([
+    "Research pages",
+    "Counts",
+    "Recent activity",
+  ]);
+  await expect(
+    page.getByRole("button", { name: "Counts", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Reset layout" }).click();
+  await expect(titles).toHaveText([
+    "Counts",
+    "Recent activity",
+    "Research pages",
+  ]);
+  expect(errors).toEqual([]);
+});

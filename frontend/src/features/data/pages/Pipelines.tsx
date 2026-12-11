@@ -18,6 +18,9 @@ import {
 } from "@/features/data/model/streams";
 import type { LabJob } from "@/features/labs/api/jobs";
 import { LabJobProgress } from "@/features/labs/components/LabJobProgress";
+import { ResizableSplit } from "@/features/labs/layout/ResizableSplit";
+import { ResetLayout } from "@/features/labs/layout/LabPanels";
+import { useLabLayout } from "@/features/labs/layout/useLabLayout";
 import { Loading } from "@/shared/components/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -40,6 +43,7 @@ function writeDraft(text: string) {
 
 export default function Pipelines() {
   const { datasetId } = useDataLab();
+  const layout = useLabLayout("data-lab.pipelines");
   const navigate = useNavigate();
   const templates = useLoad(() => streamsApi.templates(), "stream-templates");
   const [text, setText] = useState(readDraft);
@@ -161,82 +165,95 @@ export default function Pipelines() {
         </p>
       ) : null}
 
-      <div className="dl-two">
-        <label className="dl-spec">
-          Specification (JSON)
-          <textarea
-            rows={22}
-            spellCheck={false}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            aria-invalid={!parsed.ok || check?.valid === false}
-            aria-describedby="dl-spec-check"
-          />
-        </label>
-        <div>
-          <section className="dl-panel">
-            <h2>Check</h2>
-            <div id="dl-spec-check" role="status" aria-live="polite">
-              {!parsed.ok ? (
-                <p className="dl-field-error">{parsed.error}</p>
-              ) : checking && !check ? (
-                <p className="dl-muted">Checking…</p>
-              ) : check?.valid ? (
-                <p className="dl-ok">
-                  Valid. Runs in this order: {check.order?.join(" → ")}.
-                </p>
-              ) : check ? (
-                <>
-                  <p className="dl-field-error">
-                    {check.errors.length === 1
-                      ? "1 problem"
-                      : `${check.errors.length} problems`}
-                  </p>
-                  <ul className="dl-problems">
-                    {check.errors.map((problem, index) => (
-                      <li key={`${problem.path}-${index}`}>
-                        {problem.path ? <code>{problem.path}</code> : null}{" "}
-                        {problem.message}
+      <ResetLayout layout={layout} />
+      <ResizableSplit
+        label="Editor width"
+        share={layout.layout.splits.editor}
+        defaultShare={2 / 3}
+        onChange={(share) => layout.setSplit("editor", share)}
+        start={
+          <>
+            <label className="dl-spec">
+              Specification (JSON)
+              <textarea
+                rows={22}
+                spellCheck={false}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                aria-invalid={!parsed.ok || check?.valid === false}
+                aria-describedby="dl-spec-check"
+              />
+            </label>
+          </>
+        }
+        end={
+          <>
+            <div>
+              <section className="dl-panel">
+                <h2>Check</h2>
+                <div id="dl-spec-check" role="status" aria-live="polite">
+                  {!parsed.ok ? (
+                    <p className="dl-field-error">{parsed.error}</p>
+                  ) : checking && !check ? (
+                    <p className="dl-muted">Checking…</p>
+                  ) : check?.valid ? (
+                    <p className="dl-ok">
+                      Valid. Runs in this order: {check.order?.join(" → ")}.
+                    </p>
+                  ) : check ? (
+                    <>
+                      <p className="dl-field-error">
+                        {check.errors.length === 1
+                          ? "1 problem"
+                          : `${check.errors.length} problems`}
+                      </p>
+                      <ul className="dl-problems">
+                        {check.errors.map((problem, index) => (
+                          <li key={`${problem.path}-${index}`}>
+                            {problem.path ? <code>{problem.path}</code> : null}{" "}
+                            {problem.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : null}
+                </div>
+              </section>
+              <section className="dl-panel">
+                <h2>Graph</h2>
+                {columns.length ? (
+                  <ol className="dl-dag" aria-label="Pipeline graph">
+                    {columns.map((column, index) => (
+                      <li key={index} className="dl-dag-col">
+                        {column.map((node) => {
+                          const outputs = parsed.ok
+                            ? outputsOf(parsed.spec, node.id)
+                            : [];
+                          return (
+                            <div key={node.id} className="dl-node">
+                              <strong>{node.id}</strong>
+                              <span>{node.type}</span>
+                              {outputs.length ? (
+                                <span className="dl-muted">
+                                  to {outputs.join(", ")}
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </li>
                     ))}
-                  </ul>
-                </>
-              ) : null}
+                  </ol>
+                ) : (
+                  <p className="dl-muted">
+                    The graph appears once the JSON parses.
+                  </p>
+                )}
+              </section>
             </div>
-          </section>
-          <section className="dl-panel">
-            <h2>Graph</h2>
-            {columns.length ? (
-              <ol className="dl-dag" aria-label="Pipeline graph">
-                {columns.map((column, index) => (
-                  <li key={index} className="dl-dag-col">
-                    {column.map((node) => {
-                      const outputs = parsed.ok
-                        ? outputsOf(parsed.spec, node.id)
-                        : [];
-                      return (
-                        <div key={node.id} className="dl-node">
-                          <strong>{node.id}</strong>
-                          <span>{node.type}</span>
-                          {outputs.length ? (
-                            <span className="dl-muted">
-                              to {outputs.join(", ")}
-                            </span>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="dl-muted">
-                The graph appears once the JSON parses.
-              </p>
-            )}
-          </section>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       <div className="dl-toolbar">
         <label>

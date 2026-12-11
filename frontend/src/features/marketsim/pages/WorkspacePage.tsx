@@ -61,6 +61,9 @@ import type {
 } from "@/features/marketsim/model/types";
 import { instant, shortId } from "@/features/risk/model/format";
 import { Loading } from "@/shared/components/ui";
+import { ResetLayout } from "@/features/labs/layout/LabPanels";
+import { ResizableSplit } from "@/features/labs/layout/ResizableSplit";
+import { useLabLayout } from "@/features/labs/layout/useLabLayout";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -220,6 +223,7 @@ function Workspace({
   analytics: Analytics;
   codes: Record<string, number>;
 }) {
+  const layout = useLabLayout("market-sim.workspace");
   const n = snapshots.length;
   // Open on the last snapshot of continuous trading, where the book is full,
   // rather than after the close, where it is empty.
@@ -517,24 +521,38 @@ function Workspace({
         </p>
       </section>
 
-      <div className="ms-grid">
-        <section className="dl-panel">
-          <h2>Price · mid and trades</h2>
-          <PriceChart
-            mids={mids}
-            before={before}
-            after={after}
-            shades={shades}
-            cursor={time}
-            endMs={endMs}
-            digits={digits}
-          />
-        </section>
-        <section className="dl-panel" aria-label="Order book">
-          <h2>Order book · L2 at T+{simTime(time)}</h2>
-          <Ladder ladder={ladder} scale={scale} snapshot={snapshot} />
-        </section>
-      </div>
+      <ResetLayout layout={layout} />
+      <ResizableSplit
+        label="Price chart width"
+        share={layout.layout.splits.price}
+        defaultShare={2 / 3}
+        stackBelow={1100}
+        onChange={(share) => layout.setSplit("price", share)}
+        start={
+          <>
+            <section className="dl-panel">
+              <h2>Price · mid and trades</h2>
+              <PriceChart
+                mids={mids}
+                before={before}
+                after={after}
+                shades={shades}
+                cursor={time}
+                endMs={endMs}
+                digits={digits}
+              />
+            </section>
+          </>
+        }
+        end={
+          <>
+            <section className="dl-panel" aria-label="Order book">
+              <h2>Order book · L2 at T+{simTime(time)}</h2>
+              <Ladder ladder={ladder} scale={scale} snapshot={snapshot} />
+            </section>
+          </>
+        }
+      />
 
       <div className="ms-grid">
         <section className="dl-panel" aria-label="Candles">
