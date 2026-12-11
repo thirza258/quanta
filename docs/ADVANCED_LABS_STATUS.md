@@ -44,7 +44,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
 | §5 Market Simulator | 82 | 7 | 0 | 2 | 91 |
-| §6 Research Workbench | 107 | 11 | 0 | 0 | 118 |
+| §6 Research Workbench | 108 | 10 | 0 | 0 | 118 |
 | §7 Risk Lab | 98 | 3 | 1 | 6 | 108 |
 | §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
@@ -53,7 +53,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §14 Invariants | 13 | 1 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **475** | **40** | **9** | **12** | **536** |
+| **Total** | **476** | **39** | **9** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -293,7 +293,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Two or more experiments | Done | `backend/quanta/api/routes/experiments.py:177`; `comparison.py:207` | 2 to 8. |
 | Strategy versions | Done | `test_runs_offered_for_comparison_can_be_compared_across_experiments`; `/workbench/comparisons` | The Workbench comparison picks any runs, of any experiment or strategy version. |
 | Model versions | Done | `model_registry.py:1057`; `test_model_registry.py:507` | |
-| Dataset versions | Partial | `comparison.py:184-190` | API only. |
+| Dataset versions | Done | `comparison.py:184-190`; `workbench/ComparisonsPanel.tsx:138-141` | The Workbench comparison shows each run's dataset version and its synthetic or unverified label, so runs on different versions compare side by side. |
 | Execution assumptions | Done | `comparison.py:120-121`, `:193` | |
 | In-sample vs out-of-sample | Done | `comparison.py:32-37`, `:95` | |
 
@@ -590,8 +590,8 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Local CSV | Done | `adapters.py:254`; `test_data_ingestion.py:278` | |
 | Parquet | Done | `adapters.py:302`; `test_data_ingestion.py:379` | |
 | REST APIs | Done | `adapters.py:363`; `test_data_ingestion.py:191` | API only, off unless `QUANTA_INGEST_REST_HOSTS` is set. No UI form. |
-| Database connections | Missing | `adapters.py:55` | |
-| Streaming interfaces | Partial | `services/streams.py`; `streaming/sources.py`; `test_streams_api.py` | Stream pipelines read simulated, replayed and hand-written events and can write a dataset version ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). No adapter for an external live stream. |
+| Database connections | Missing | `adapters.py:55` | A network database needs stored credentials, which wait on the pending credentials and data-source decision. A local DuckDB or SQLite file adapter needs no decision (build-queue item 15). |
+| Streaming interfaces | Partial | `services/streams.py`; `streaming/sources.py`; `test_streams_api.py` | Stream pipelines read simulated, replayed and hand-written events and can write a dataset version ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). No adapter for an external live stream: PRD §4.2 puts unverified real-time data out of scope, and §8.2E lets the first version stop at simulated streams and replay. |
 | User-defined providers | Partial | `adapters.py:150` (`SourceAdapter`); `market_data.py:38` | Extensible in code. Users cannot register a provider. |
 | No single hard-coded provider | Done | `market_data.py:122`; `adapters.py:438` | |
 
@@ -762,12 +762,12 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | --- | --- | --- | --- |
 | Role-based access control | Deferred by decision | `backend/quanta/db/models.py:9` (`User`, no role) | Per-owner ownership, no roles. |
 | Project-level resource ownership | Deferred by decision | `owner` column on every lab table, e.g. `models.py:385-394` | Per-owner ownership, no projects. |
-| Isolated computation workers | Partial | `backend/quanta/execution/worker.py`; `execution/sandbox_worker.py:608-613` (rlimits); `execution/runner.py:35` (`--network`); `test_in_external_mode_the_api_never_executes_a_run` | Research runs and studies only. Simulations, risk reports and ingestion run inside the API process (`services/market_sim.py:3-7`). |
+| Isolated computation workers | Partial | `backend/quanta/execution/worker.py`; `execution/lab_worker.py:1-17`; `execution/sandbox_worker.py:608-613` (rlimits); `execution/runner.py:35` (`--network`); `test_in_external_mode_the_api_never_executes_a_run` | With `QUANTA_WORKER=external`, research runs and lab jobs (simulations, risk reports, ingestion) run in the worker process, not the API. Research code runs in a sandboxed subprocess with CPU, memory and file limits and the network flag. Lab jobs run configuration, not user code, in worker threads. Container isolation waits on the pending container-runtime decision. |
 | API rate limiting | Done | `backend/quanta/core/limits.py:9`; `api/routes/datasets.py:39`, `experiments.py:22`, `market_sim.py:26`, `risk.py:26-28` | Model-registry writes are not limited (`api/routes/model_registry.py:4`). |
 | Job quotas | Done | `services/jobs.py:42-47`; `test_every_lab_gives_guests_smaller_caps_than_accounts` | One active job per owner, guest caps, byte quota. |
 | Secure credential storage | Partial | `backend/quanta/core/auth.py:15-26` (0600 JWT secret) | No store for data-source credentials. The REST adapter takes a URL only (`services/adapters.py:99-101`). |
 | Dataset access controls | Done | `test_another_owner_gets_404` (`backend/tests/test_data_lab.py:818`, `test_data_ingestion.py:667`) | Per owner. |
-| Audit logs | Partial | `models.py:273` (`ModelStageEvent`) | Model stage changes only. No general audit log of lab writes or reads. |
+| Audit logs | Partial | `models.py:341` (`ModelStageEvent`), `:510` (`DatasetRestore`) | Model stage changes and dataset restores only. No general audit log of lab writes or reads. |
 | Dependency vulnerability scanning | Done | `.github/workflows/ci.yml` (Dependency audit: `pip-audit --strict`, `npm audit`) | Runs on every push. No Dependabot. |
 | Input validation | Done | Pydantic models, e.g. `marketsim/config.py:60-266`; `test_the_api_refuses_over_limit_configurations_with_their_codes` | |
 | Artifact access authorization | Done | `test_another_owner_cannot_see_a_simulation`; `test_models_are_private_to_their_owner` | No artifact route exists. Artifacts are reached only through their owner-checked producers. |
@@ -809,7 +809,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Sim: matching follows the configured allocation | Done | `test_fills_follow_the_configured_allocation_rule` (`backend/tests/test_orderbook.py:453`) | Price-time and pro-rata. |
 | Sim: cash and inventory reconcile with executions | Done | `test_cash_and_inventory_reconcile_with_the_tape_for_every_participant` (`backend/tests/test_market_sim.py:182`) | |
 | Research: outer test never influences inner selection | Done | `test_perturbing_outer_test_bars_never_changes_an_inner_selection` (`backend/tests/test_nested_validation.py:333`) | |
-| Research: metadata immutable after completion, except audited annotations | Partial | `backend/quanta/services/experiments.py:1015`, `:1332` (writes only while running); `backend/quanta/db/models.py:299-314` (registry guard) | Runs are write-once by convention, with no row guard. Experiment notebook edits have no audit trail. |
+| Research: metadata immutable after completion, except audited annotations | Partial | `backend/quanta/services/experiments.py:1015`, `:1332` (writes only while running); `backend/quanta/db/models.py:366-381` (registry guard) | Runs are write-once by convention, with no row guard. Experiment notebook edits have no audit trail. |
 | Research: model artifacts reference training experiment and data version | Done | `backend/quanta/db/models.py:255-260` | |
 | Risk: weights and exposures reconcile | Done | `test_weights_and_exposures_reconcile_by_hand` | |
 | Risk: VaR and ES follow documented sign conventions | Done | `backend/quanta/domain/risk/tail.py:5`; `test_historical_var_and_es_on_ten_points_by_hand` | Losses are positive. |
@@ -872,6 +872,14 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Done (`ee6acc1`): GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Done (`9ed8796`): adverse-selection and order-flow-imbalance metrics. Done (`0242cb4`): approval thresholds on drawdown, DSR and PBO; the `sma_{window}` feature schema; drawdown duration and recovery, transaction costs and directional ML metrics in the comparison; comparison of any run or dataset version in the UI; prediction-error and transaction-cost objectives; output artifacts on runs; simulated executions linked to runs. Done (`48b49bb`): opt-in quality rules (robust outliers, KS and PSI distribution drift with a sample-size bound, historical revisions, cross-asset consistency, market calendar, trading session, schema), versioned per-dataset rule configuration, the rule catalog and the drift view. Done (`f469123`): the rule editor and drift panel on the Quality page.
 11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). Done (`1b53c0d`): a simulated, replayed and hand-written event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, run as a lab job, writing a dataset version or feeding the market simulator. Done (`86c7c16`): the Pipeline Designer and Streaming Monitor pages. Done (`b8fa1f3`): resizable splits and saved layouts on lab pages, and a configurable Workbench overview. Done (`c1bcbbc`): pinned lab pages and lab keyboard shortcuts. Done (`fd58f41`): table filters kept in the URL, and JSON downloads of simulations and stream runs. A simplified FVA (done, `ee6acc1`). Left: free-form panel docking, and collapsible, reorderable panels on dashboards other than the Workbench overview.
 12. **Done (`55746ee`). Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab. Research Overview, Hyperparameter Optimization and Walk-Forward Validation (§6.3) are tabs of it; `/lab` redirects to `/workbench/sandbox`.
+
+The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come from the rows still open then that need no user decision, ranked by the rule above.
+
+13. **P0: research integrity and lineage** (§14, §6.2F, §6.2D, §8.2A). Completed runs refuse changes with a row guard like the registry's, and notebook edits after completion are kept as audited annotations. The environment record gains the CPU model, memory and the installed package list, stored beside the hashed snapshot so `environment_id` and old runs' drift checks do not change. Bars get an optional per-row ingestion time (migration 0012, nullable, no backfill: null means the version's time).
+14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
+15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates; financial-statement observations through the CSV and Parquet adapters; an FX and commodity schema; a local DuckDB or SQLite file adapter. Uploaded data stays labelled unverified and fixtures synthetic.
+16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
+17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays; the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking.
 
 ## Needs a user decision
 
