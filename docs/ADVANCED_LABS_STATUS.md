@@ -44,16 +44,16 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
 | §5 Market Simulator | 82 | 7 | 0 | 2 | 91 |
-| §6 Research Workbench | 108 | 10 | 0 | 0 | 118 |
+| §6 Research Workbench | 110 | 8 | 0 | 0 | 118 |
 | §7 Risk Lab | 98 | 3 | 1 | 6 | 108 |
 | §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
 | §12 Security, reliability, integrity | 22 | 4 | 0 | 2 | 28 |
-| §14 Invariants | 13 | 1 | 0 | 0 | 14 |
+| §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **476** | **39** | **9** | **12** | **536** |
+| **Total** | **479** | **36** | **9** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -314,7 +314,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Store: evaluation reports | Done | `model_registry.py:701-702`; `artifacts.py:190` | |
 | Store: dataset references | Done | `models.py:260`; `model_registry.py:653-661` | |
 | Store: code revision | Done | `model_registry.py:691-694` | |
-| Store: dependencies | Partial | `model_registry.py:695-700` | Lockfile digest and Python/NumPy versions. No package list. |
+| Store: dependencies | Done | `model_registry.py:1007-1008`; `provenance.py:232` (`packages`); `test_a_run_records_hardware_and_packages_beside_the_environment` | The lockfile digest, Python and NumPy versions, and since item 13 the installed packages as `name==version` with their digest, copied from the training run. Versions registered from runs stored before item 13 show none. |
 | Store: signatures | Done | `model_registry.py:686-690` | |
 | Store: version history | Done | `models.py:273`; `backend/quanta/api/routes/model_registry.py:101` | Audited, immutable. |
 | Rollback | Done | `model_registry.py:982`; `test_model_registry.py:385` | |
@@ -328,7 +328,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Dependency lockfile | Done | `backend/requirements.lock`; `provenance.py:148`; `test_lineage.py:261` | Digest only. Not shown in the UI. |
 | Container image | Partial | `backend/Dockerfile:42-45`; `test_the_environment_reads_the_image_and_commit_variables` | The image sets `QUANTA_IMAGE` and takes `QUANTA_GIT_COMMIT` at build time; the commit is empty unless the build passes it. |
 | Native engine version | Done | `provenance.py:120-133`, `:149-150` | ABI and library SHA. |
-| Hardware metadata | Partial | `provenance.py:71`, `:152` | OS, arch, CPU count. No CPU model or memory. |
+| Hardware metadata | Done | `provenance.py:217` (`hardware`); `test_a_run_records_hardware_and_packages_beside_the_environment`; `test_the_current_environment_reports_hardware_and_packages`; `reproducibility.test.ts` | OS, architecture, logical CPUs, CPU model, physical memory and a container memory limit, recorded beside the environment snapshot and compared on the Reproducibility Report. |
 | Random seeds | Done | `experiments.py:1502` | |
 | Dataset checksums | Done | `experiments.py:1486-1487` | |
 | Configuration snapshot | Done | `experiments.py:753-764`, `:1501` | |
@@ -767,7 +767,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Job quotas | Done | `services/jobs.py:42-47`; `test_every_lab_gives_guests_smaller_caps_than_accounts` | One active job per owner, guest caps, byte quota. |
 | Secure credential storage | Partial | `backend/quanta/core/auth.py:15-26` (0600 JWT secret) | No store for data-source credentials. The REST adapter takes a URL only (`services/adapters.py:99-101`). |
 | Dataset access controls | Done | `test_another_owner_gets_404` (`backend/tests/test_data_lab.py:818`, `test_data_ingestion.py:667`) | Per owner. |
-| Audit logs | Partial | `models.py:341` (`ModelStageEvent`), `:510` (`DatasetRestore`) | Model stage changes and dataset restores only. No general audit log of lab writes or reads. |
+| Audit logs | Partial | `models.py:341` (`ModelStageEvent`), `:407` (`ExperimentEdit`), `:559` (`DatasetRestore`) | Model stage changes, experiment edits after the first result and dataset restores. No general audit log of lab writes or reads. |
 | Dependency vulnerability scanning | Done | `.github/workflows/ci.yml` (Dependency audit: `pip-audit --strict`, `npm audit`) | Runs on every push. No Dependabot. |
 | Input validation | Done | Pydantic models, e.g. `marketsim/config.py:60-266`; `test_the_api_refuses_over_limit_configurations_with_their_codes` | |
 | Artifact access authorization | Done | `test_another_owner_cannot_see_a_simulation`; `test_models_are_private_to_their_owner` | No artifact route exists. Artifacts are reached only through their owner-checked producers. |
@@ -809,7 +809,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Sim: matching follows the configured allocation | Done | `test_fills_follow_the_configured_allocation_rule` (`backend/tests/test_orderbook.py:453`) | Price-time and pro-rata. |
 | Sim: cash and inventory reconcile with executions | Done | `test_cash_and_inventory_reconcile_with_the_tape_for_every_participant` (`backend/tests/test_market_sim.py:182`) | |
 | Research: outer test never influences inner selection | Done | `test_perturbing_outer_test_bars_never_changes_an_inner_selection` (`backend/tests/test_nested_validation.py:333`) | |
-| Research: metadata immutable after completion, except audited annotations | Partial | `backend/quanta/services/experiments.py:1015`, `:1332` (writes only while running); `backend/quanta/db/models.py:366-381` (registry guard) | Runs are write-once by convention, with no row guard. Experiment notebook edits have no audit trail. |
+| Research: metadata immutable after completion, except audited annotations | Done | `db/models.py:388-404` (finished-run guard), `:407` (`ExperimentEdit`); `services/experiments.py:565`; revision `0012`; `test_a_finished_run_refuses_every_change`; `test_edits_after_the_first_result_are_recorded_with_before_and_after`; `test_an_edit_row_is_immutable` | The ORM refuses any change to a completed, failed or interrupted run. After the first result, title, specification and notebook changes are numbered, immutable edit rows with the values before and after. Raw SQL bypasses the guard; only migrations write that way. |
 | Research: model artifacts reference training experiment and data version | Done | `backend/quanta/db/models.py:255-260` | |
 | Risk: weights and exposures reconcile | Done | `test_weights_and_exposures_reconcile_by_hand` | |
 | Risk: VaR and ES follow documented sign conventions | Done | `backend/quanta/domain/risk/tail.py:5`; `test_historical_var_and_es_on_ten_points_by_hand` | Losses are positive. |
@@ -875,7 +875,7 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 
 The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come from the rows still open then that need no user decision, ranked by the rule above.
 
-13. **P0: research integrity and lineage** (§14, §6.2F, §6.2D, §8.2A). Completed runs refuse changes with a row guard like the registry's, and notebook edits after completion are kept as audited annotations. The environment record gains the CPU model, memory and the installed package list, stored beside the hashed snapshot so `environment_id` and old runs' drift checks do not change. Bars get an optional per-row ingestion time (migration 0012, nullable, no backfill: null means the version's time).
+13. **P0: research integrity and lineage** (§14, §6.2F, §6.2D, §8.2A). Done (`41c7765`): the finished-run guard, audited experiment edits (revision 0012), and hardware and packages in provenance. Left: per-row bar ingestion time. Completed runs refuse changes with a row guard like the registry's, and notebook edits after completion are kept as audited annotations. The environment record gains the CPU model, memory and the installed package list, stored beside the hashed snapshot so `environment_id` and old runs' drift checks do not change. Bars get an optional per-row ingestion time (migration 0012, nullable, no backfill: null means the version's time).
 14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
 15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates; financial-statement observations through the CSV and Parquet adapters; an FX and commodity schema; a local DuckDB or SQLite file adapter. Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.

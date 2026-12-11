@@ -191,7 +191,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `b8fa1f3` | 2026-12-11 | Item 11     | Lab layouts: resizable splits, collapsible and reorderable Workbench overview panels, layouts kept per page | |
 | `c1bcbbc` | 2026-12-11 | Item 11     | Pinned lab pages and lab keyboard shortcuts | |
 | `fd58f41` | 2026-12-11 | Item 11     | Table filters kept in the URL; JSON downloads of simulations and stream runs | |
-| pending   | 2026-12-11 | Item 13     | Finished runs refuse changes; audited experiment edits after the first result; hardware and installed packages in run provenance and the Reproducibility Report | `0012` |
+| `41c7765` | 2026-12-11 | Item 13     | Finished runs refuse changes; audited experiment edits after the first result; hardware and installed packages in run provenance and the Reproducibility Report | `0012` |
 
 ## Verification
 
@@ -213,7 +213,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 
 ## Requirement status
 
-[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 476 done, 39 partial, 9 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
+[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 479 done, 36 partial, 9 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
 
 ## Known limitations
 
