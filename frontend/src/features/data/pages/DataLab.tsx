@@ -1,4 +1,5 @@
 import { dataLabSections } from "@/app/layout/navigation";
+import { LabSessionActions } from "@/features/labs/session/LabSession";
 import { PageHeader } from "@/design-system";
 import { dataApi } from "@/features/data/api/client";
 import { SyntheticNotice } from "@/features/data/components/DataBadge";
@@ -66,9 +67,14 @@ export default function DataLab() {
           eyebrow="Research platform"
           title="Financial Data Lab"
           subtitle="Versioned, point-in-time datasets: ingest your own files, compare versions, trace lineage and check quality."
-          actions={<LabExercisesLink lab="data-lab" />}
+          actions={
+            <div className="lab-head-actions">
+              <LabSessionActions />
+              <LabExercisesLink lab="data-lab" />
+            </div>
+          }
         />
-        <nav className="dl-tabs" aria-label="Data Lab pages">
+        <nav className="dl-tabs" aria-label="Data Lab pages" data-lab-tabs>
           {TABS.map((tab) => (
             <NavLink
               key={tab.path}

@@ -1,4 +1,5 @@
 import { workbenchSections } from "@/app/layout/navigation";
+import { LabSessionActions } from "@/features/labs/session/LabSession";
 import { PageHeader } from "@/design-system";
 import "@/features/data/data-lab.css";
 import { LabExercisesLink } from "@/features/labs/components/LabExercisesLink";
@@ -48,6 +49,7 @@ export default function Workbench() {
               <Plus size={16} aria-hidden="true" />
               New experiment
             </Link>
+            <LabSessionActions />
             <LabExercisesLink lab="research-workbench" />
           </div>
         }
@@ -58,7 +60,11 @@ export default function Workbench() {
         In-sample figures come from the data a configuration was chosen on;
         out-of-sample (OOS) figures come from data it never saw.
       </p>
-      <nav className="dl-tabs wb-tabs" aria-label="Research Workbench tabs">
+      <nav
+        className="dl-tabs wb-tabs"
+        aria-label="Research Workbench tabs"
+        data-lab-tabs
+      >
         {workbenchSections.map(([path, label]) => (
           <NavLink
             key={path}

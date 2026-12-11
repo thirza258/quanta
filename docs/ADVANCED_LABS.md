@@ -80,6 +80,18 @@ Portfolio risk, VaR and ES, Monte Carlo, hypothetical stress, factors, liquidity
 - **Practical exercises.** `content/labs/exercises.json` holds 29 exercises across the four labs in guided, research and challenge modes. The web lists them at `/labs/exercises` and shows one at `/labs/exercises/:exerciseId`. `GET /api/v1/labs/exercises`, `/api/v1/labs/exercises/{exercise_id}` and `/api/v1/labs/exercises/schema` serve them read-only.
 - **Operations.** Environment variables, the worker, backups, caps and known limits are in [LABS_OPERATIONS.md](LABS_OPERATIONS.md).
 - **Layouts.** Lab pages with panes side by side (the Pipeline designer, the Data Lab explorer, the simulation workspace) have a handle between them: drag it, or focus it and use the arrow keys (Shift for bigger steps, Home to reset). The Workbench overview's panels collapse and move up or down. Each page's layout is kept in this browser's `localStorage` under `quanta.labLayout.<page>`, and a Reset layout button appears once it differs from the default. Below 1024 px (1100 px for the simulation workspace) the panes stack and the handles are hidden. Code: `frontend/src/features/labs/layout/`.
+- **Pinned pages and shortcuts.** Pin page, in each lab's header, keeps the page in a strip of up to eight links shown above every lab page (`quanta.labPins` in this browser). The shortcuts below work on lab pages: the lab areas are `/data-lab`, `/risk`, `/workbench`, `/simulator/markets`, `/labs`, `/research` and `/models`. Code: `frontend/src/features/labs/session/`.
+
+  | Keys | Does |
+  | --- | --- |
+  | `[` and `]` | Previous and next tab of the lab (Data Lab, Risk Lab, Workbench) |
+  | `?` | The list of shortcuts, where single-key shortcuts can be turned off |
+  | Ctrl or ⌘ + K | Search Quanta (every page) |
+  | Ctrl or ⌘ + Enter | Run the pipeline, in the Pipeline designer |
+  | ← and → on a pane handle | Resize side-by-side panes (Shift for bigger steps) |
+  | Home on a pane handle | Return the panes to their default widths |
+
+  Single keys do nothing while focus is in a text field or a dialog is open.
 
 ## The research lifecycle
 
@@ -175,6 +187,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `1b53c0d` | 2026-12-11 | Item 11     | Stream pipelines: simulated, replayed and hand-written sources; schema, time, dedup, watermark and retry stages with backpressure and dead letters; dataset and simulator sinks; runs as lab jobs | |
 | `86c7c16` | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
 | `b8fa1f3` | 2026-12-11 | Item 11     | Lab layouts: resizable splits, collapsible and reorderable Workbench overview panels, layouts kept per page | |
+| pending   | 2026-12-11 | Item 11     | Pinned lab pages and lab keyboard shortcuts | |
 
 ## Verification
 

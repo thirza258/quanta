@@ -130,6 +130,11 @@ export default function Pipelines() {
 
   const columns = parsed.ok ? graphColumns(parsed.spec) : [];
   const valid = parsed.ok && check?.valid === true;
+  const canRun =
+    valid &&
+    !running &&
+    maxEvents >= 1 &&
+    maxEvents <= (limits?.max_events ?? 0);
   return (
     <>
       <p className="dl-muted">
@@ -180,6 +185,18 @@ export default function Pipelines() {
                 spellCheck={false}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    (event.ctrlKey || event.metaKey) &&
+                    canRun &&
+                    parsed.ok
+                  ) {
+                    event.preventDefault();
+                    void run(parsed.spec);
+                  }
+                }}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 aria-invalid={!parsed.ok || check?.valid === false}
                 aria-describedby="dl-spec-check"
               />
@@ -276,11 +293,8 @@ export default function Pipelines() {
         </label>
         <Button
           tone="primary"
-          disabled={
-            !valid ||
-            running ||
-            !(maxEvents >= 1 && maxEvents <= (limits?.max_events ?? 0))
-          }
+          disabled={!canRun}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
           onClick={() => parsed.ok && void run(parsed.spec)}
         >
           {running ? "Running…" : "Run pipeline"}

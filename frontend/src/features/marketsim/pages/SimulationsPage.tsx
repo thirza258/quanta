@@ -1,4 +1,5 @@
 import { LabJobProgress } from "@/features/labs/components/LabJobProgress";
+import { LabSessionActions } from "@/features/labs/session/LabSession";
 import type { LabJob } from "@/features/labs/api/jobs";
 import {
   DataTable,
@@ -150,7 +151,12 @@ export default function SimulationsPage() {
         eyebrow="Research platform · Trading Simulator"
         title="Market Simulator"
         subtitle="Simulated participants trading on a simulated order book: makers, execution algorithms, momentum, mean reversion and retail flow, with call auctions, halts and volatility interruptions. Runs are deterministic from their seed and stored as a tape you replay here."
-        actions={<LabExercisesLink lab="market-simulator" />}
+        actions={
+          <div className="lab-head-actions">
+            <LabSessionActions />
+            <LabExercisesLink lab="market-simulator" />
+          </div>
+        }
       />
       <SimulatedNotice label={defaults.data?.label} />
       <section className="dl-panel">

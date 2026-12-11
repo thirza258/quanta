@@ -1,0 +1,102 @@
+/* Pinned lab pages and the lab shortcuts' help (PRD §11.3). */
+/* The strip takes the page container's width and side padding (it also has the
+   .page class); the lab page below it loses most of its top padding. */
+.lab-pins.page {
+  padding-bottom: 0;
+}
+.lab-pins.page + .page {
+  padding-top: var(--space-4);
+}
+.lab-pins ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lab-pins li {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--text-xs);
+}
+.lab-pins li.current {
+  border-color: var(--primary);
+}
+.lab-pins a {
+  overflow: hidden;
+  padding: 6px 4px 6px 10px;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lab-pins a[aria-current="page"] {
+  font-weight: 600;
+}
+.lab-pins a:hover {
+  text-decoration: underline;
+}
+.lab-pins button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  background: none;
+  color: var(--secondary);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .lab-pins a {
+    padding-block: 12px;
+  }
+  .lab-pins button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.lab-shortcuts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.lab-shortcuts th,
+.lab-shortcuts td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.lab-shortcuts kbd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  white-space: nowrap;
+}
+.lab-shortcuts-toggle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.lab-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.lab-pin-button[aria-pressed="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.lab-pin-button[aria-pressed="true"] svg {
+  fill: currentColor;
+}

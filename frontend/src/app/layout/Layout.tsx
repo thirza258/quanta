@@ -5,6 +5,7 @@ import { Loading } from "@/shared/components/ui";
 import LessonSearch from "./LessonSearch";
 import { breadcrumbsFor, pageTitleFor } from "./navigation";
 import Sidebar from "./Sidebar";
+import { LabSession } from "@/features/labs/session/LabSession";
 
 import {
   ChevronRight,
@@ -246,6 +247,7 @@ export default function Layout() {
               </button>
             </div>
           ) : null}
+          <LabSession />
           <Suspense fallback={<Loading />}>
             <Outlet key={user?.id || "guest"} />
           </Suspense>

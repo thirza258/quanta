@@ -1,4 +1,5 @@
 import { riskSections } from "@/app/layout/navigation";
+import { LabSessionActions } from "@/features/labs/session/LabSession";
 import { Button, PageHeader } from "@/design-system";
 import "@/features/data/data-lab.css";
 import { useLoad } from "@/features/data/hooks/useLoad";
@@ -166,7 +167,12 @@ export default function RiskLab() {
           eyebrow="Research platform"
           title="Risk Management Lab"
           subtitle="Portfolio risk, VaR and ES by five methods, hypothetical stress, Monte Carlo, factor, liquidity and counterparty analysis: computed on the server, stored with methodology and provenance."
-          actions={<LabExercisesLink lab="risk-lab" />}
+          actions={
+            <div className="lab-head-actions">
+              <LabSessionActions />
+              <LabExercisesLink lab="risk-lab" />
+            </div>
+          }
         />
         <div className="dl-toolbar">
           <label className="dl-grow">
@@ -286,7 +292,7 @@ export default function RiskLab() {
             />
           </div>
         ) : null}
-        <nav className="dl-tabs" aria-label="Risk Lab panels">
+        <nav className="dl-tabs" aria-label="Risk Lab panels" data-lab-tabs>
           {riskSections.map(([path, label]) => (
             <NavLink
               key={path}

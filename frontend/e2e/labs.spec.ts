@@ -753,3 +753,86 @@ test("lab layouts resize, collapse, reorder and are kept across visits", async (
   ]);
   expect(errors).toEqual([]);
 });
+
+test("lab pages are pinned as a session strip, and lab shortcuts switch tabs", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // No strip until a page is pinned.
+  await page.goto("/risk");
+  const strip = page.getByRole("navigation", { name: "Pinned lab pages" });
+  await expect(strip).toHaveCount(0);
+  const pin = page.getByRole("button", { name: "Pin page" });
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(strip.getByRole("link")).toHaveText(["Risk Management Lab"]);
+
+  // Pins from two labs persist across reloads and link between them.
+  await page.goto("/data-lab/explorer");
+  await page.getByRole("button", { name: "Pin page" }).click();
+  await page.reload();
+  await expect(strip.getByRole("link")).toHaveCount(2);
+  await expect(strip.getByRole("link", { name: /Explorer/ })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await strip.getByRole("link", { name: "Risk Management Lab" }).click();
+  await expect(page).toHaveURL(/\/risk$/);
+  await expect(page.getByRole("button", { name: "Pin page" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // [ and ] move between the lab's tabs; not while typing.
+  await page.goto("/data-lab");
+  const tabs = page.getByRole("navigation", { name: "Data Lab pages" });
+  await expect(tabs.locator('a[aria-current="page"]')).toHaveCount(1);
+  await page.locator("body").press("]");
+  await expect(page).toHaveURL(/\/data-lab\/explorer/);
+  await expect(tabs.getByRole("link", { name: "Explorer" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.keyboard.press("[");
+  await expect(page).toHaveURL(/\/data-lab(\?|$)/);
+  await page.keyboard.press("[");
+  await expect(page).toHaveURL(/\/data-lab\/streams/);
+
+  await page.goto("/data-lab/pipelines");
+  const spec = page.getByLabel("Specification (JSON)");
+  await expect(spec).toBeVisible();
+  await spec.click();
+  await page.keyboard.press("]");
+  await expect(page).toHaveURL(/\/data-lab\/pipelines/);
+
+  // ? opens the help, which can turn single keys off.
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Lab keyboard shortcuts" });
+  await expect(help).toBeVisible();
+  await help.getByRole("checkbox", { name: /Single-key shortcuts/ }).uncheck();
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await page.keyboard.press("]");
+  await expect(page).toHaveURL(/\/data-lab\/pipelines/);
+  await page.reload();
+  await expect(spec).toBeVisible();
+  await page.keyboard.press("?");
+  await expect(help).toBeHidden();
+  await page.getByRole("button", { name: "Shortcuts" }).click();
+  await expect(help).toBeVisible();
+  await help.getByRole("checkbox", { name: /Single-key shortcuts/ }).check();
+  await page.keyboard.press("Escape");
+
+  // Unpinning removes a page, and the strip goes with the last one.
+  await page.goto("/workbench");
+  await expect(strip).toBeVisible();
+  for (const name of ["Unpin Risk Management Lab", /^Unpin .*Explorer/]) {
+    await strip.getByRole("button", { name }).click();
+  }
+  await expect(strip).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

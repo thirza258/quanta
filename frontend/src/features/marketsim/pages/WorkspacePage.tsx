@@ -1,4 +1,5 @@
 import { Button, PageHeader, StatusBadge } from "@/design-system";
+import { LabSessionActions } from "@/features/labs/session/LabSession";
 import { useLoad } from "@/features/data/hooks/useLoad";
 import { marketApi } from "@/features/marketsim/api/client";
 import {
@@ -158,24 +159,27 @@ function Header({ id, sim }: { id: string; sim?: Simulation }) {
         }
         actions={
           sim ? (
-            <Button
-              size="sm"
-              disabled={busy}
-              title="Run the stored configuration and seed again on the server and compare the result digests"
-              onClick={async () => {
-                setBusy(true);
-                setFailure("");
-                try {
-                  setVerify(await marketApi.replay(id));
-                } catch (e) {
-                  setFailure((e as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {busy ? "Re-running…" : "Verify by re-running"}
-            </Button>
+            <div className="lab-head-actions">
+              <LabSessionActions />
+              <Button
+                size="sm"
+                disabled={busy}
+                title="Run the stored configuration and seed again on the server and compare the result digests"
+                onClick={async () => {
+                  setBusy(true);
+                  setFailure("");
+                  try {
+                    setVerify(await marketApi.replay(id));
+                  } catch (e) {
+                    setFailure((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {busy ? "Re-running…" : "Verify by re-running"}
+              </Button>
+            </div>
           ) : null
         }
       />
