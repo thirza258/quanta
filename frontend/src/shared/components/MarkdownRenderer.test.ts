@@ -80,6 +80,24 @@ describe("MarkdownRenderer", () => {
     expect(html).toContain("$100,000 account");
   });
 
+  it("renders numbers with a braced thousands separator as math, not as prices", () => {
+    // $10{,}000$ has no operator or command, so it used to be escaped as a price; the
+    // stray closing "$" then paired with the next formula and broke the paragraph.
+    const text =
+      "Use $10{,}000$ replicates against $1{,}000$ shares, then $x = 2$. A $100,000 account stays a price.";
+    const normalized = normalizeMarkdownMath(text);
+    expect(normalized).toContain("$10{,}000$");
+    expect(normalized).toContain("$1{,}000$");
+    expect(normalized).toContain("\\$100,000 account");
+
+    const html = ReactDOMServer.renderToStaticMarkup(
+      React.createElement(MarkdownRenderer, { content: text }),
+    );
+    expect(html).not.toContain("katex-error");
+    expect(html).toContain('encoding="application/x-tex">10{,}000</annotation>');
+    expect(html).toContain('encoding="application/x-tex">x = 2</annotation>');
+  });
+
   it("renders escaped dollars and escaped percent signs inside inline math", () => {
     // Lesson text writes prices as $\$15.00$ and percentages as $2.4\%$. The first
     // used to close the math span at the inner "$"; the second had its opening "$"

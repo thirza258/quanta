@@ -967,7 +967,7 @@ $$\sigma_{\bar{X}} = \frac{\sigma}{\sqrt{n}} \quad (\text{if population } \sigma
 $$s_{\bar{X}} = \frac{s}{\sqrt{n}} \quad (\text{if population } \sigma \text{ is unknown and estimated by sample } s)$$
 
 Notice the inverse square-root relationship ($1/\sqrt{n}$):
-- To cut the standard error in half, an analyst must **quadruple** the sample size ($4n$).
+- To cut the standard error in half, an analyst must **quadruple** the sample size (${4n}$).
 - Increasing sample size diminishes estimation error, but at an increasingly sluggish rate.
 
 A **Confidence Interval** provides a range of plausible values for the true population mean at a specified $(1 - \alpha)$ degree of confidence:

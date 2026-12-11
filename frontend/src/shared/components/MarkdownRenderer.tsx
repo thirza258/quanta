@@ -105,8 +105,9 @@ export function normalizeMarkdownMath(text: string): string {
 
           // Check content between here and the closing $
           const between = lineRest.slice(0, firstNextDollarIdx);
-          // Escaped symbols such as \% in $2.4\%$ are LaTeX too, not prose.
-          const hasMathCommand = /\\(?:[a-zA-Z]+|[%,;:!{}])/.test(between);
+          // Escaped symbols such as \% in $2.4\%$ are LaTeX too, not prose, and so is the
+          // braced thousands separator in $10{,}000$, which never appears in a price.
+          const hasMathCommand = /\\(?:[a-zA-Z]+|[%,;:!{}])|\{,\}/.test(between);
           const hasMathSymbol = /[=<>^_+\-]/.test(between);
           const hasEnglishWords = /[a-zA-Z]{3,}/.test(
             between.replace(/\\[a-zA-Z]+/g, ""),

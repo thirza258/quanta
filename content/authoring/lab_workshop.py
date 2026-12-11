@@ -1294,7 +1294,7 @@ print("Total experimental trials executed in this lesson:", total_trials)
         text(
             r"""**Navigate to the Paper broker.** Click the **Paper trading** tab. The header displays "QUANTA MOCK BROKER". Review the live account telemetry: **CASH AVAILABLE** ($\$100{,}000.00$), **SHARES HELD** ($0$), **MARKED EQUITY** ($\$100{,}000.00$), and **RISK STATE** ("Normal").
 
-            **Submit a baseline order.** Configure the order ticket: Side **Buy**, **Order quantity** $10$, **Reference price ($)** $100$, **Available bar volume** $1000$, **Bid-ask spread (bps)** $5$, **Slippage (bps)** $3$, **Commission (bps)** $5$, and **Price age (seconds)** $0$. Click **Submit buy order**. In the **ORDER AUDIT LOG**, inspect the fill record: 10 shares filled at $\$100.06$ ($100.055$), commission $\$0.50$, cash debited $\$1{,}001.05$.
+            **Submit a baseline order.** Configure the order ticket: Side **Buy**, **Order quantity** $10$, **Reference price (\$)** $100$, **Available bar volume** $1000$, **Bid-ask spread (bps)** $5$, **Slippage (bps)** $3$, **Commission (bps)** $5$, and **Price age (seconds)** $0$. Click **Submit buy order**. In the **ORDER AUDIT LOG**, inspect the fill record: 10 shares filled at $\$100.06$ ($100.055$), commission $\$0.50$, cash debited $\$1{,}001.05$.
 
             **Test the participation volume cap.** Enter **Order quantity** $150$ with volume still at $1000$. Click **Submit buy order**. Inspect the audit log: exactly 100 shares fill (10% of volume) and the status badge reads "partially filled".
 
