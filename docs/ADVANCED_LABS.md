@@ -172,7 +172,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `48b49bb` | 2026-12-11 | Item 10     | Opt-in data-quality rules: outliers, drift, revisions, cross-asset, calendar, session, schema; saved rule configs | |
 | `f469123` | 2026-12-11 | Item 10     | Quality rule editor and drift panel on the Quality page | |
 | `1b53c0d` | 2026-12-11 | Item 11     | Stream pipelines: simulated, replayed and hand-written sources; schema, time, dedup, watermark and retry stages with backpressure and dead letters; dataset and simulator sinks; runs as lab jobs | |
-| pending   | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
+| `86c7c16` | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
 
 ## Verification
 
