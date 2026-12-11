@@ -850,27 +850,28 @@ No streaming pipeline exists. Batch ingestion has some of the same checks.
 
 ## Build queue
 
-These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-of-Done gates that §13.1 does not list, then the P2 and P3 tail. Within a tier, failed acceptance criteria (§5.5, §6.5, §7.5, §8.5) come first. The code defers item 8's corporate actions and item 9's queued lab work to a later milestone (`domain/data/corporate_actions.py:17`, `services/market_sim.py:3-7`). No user decision is pending on either.
+The table rows above record the audit as of `7b1ae38`; they are re-audited once the queue is finished. The queue below is kept current.
 
-1. **Reproducibility in the web** (P0; §6.5, §6.3, §6.2F). Point "Reproduce" at `POST /runs/{id}/reproduce` and add fork and cancel buttons. Add an owner-scoped artifact API with an Artifact Explorer page, and a Reproducibility Report page that shows lockfile, engine ABI, image, hardware and drift; set `QUANTA_IMAGE` and `QUANTA_GIT_COMMIT` in the image and `compose.yaml`.
-2. **Ingested data reaches the other labs** (P0; §8.5, §8.2D). Give ingested stores a default universe so snapshots and store runs work, and let the research UI start a store run. Accept corporate-action and statement files through the CSV and Parquet adapters, with a per-record ingestion time.
-3. **Study recovery and diagnostics** (P0; §6.5, §6.2B). Resume a requeued study from its stored trials, retry failed trials up to a cap, and test it. Compute DSR and PBO over a study's trials.
+These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-of-Done gates that §13.1 does not list, then the P2 and P3 tail. Within a tier, failed acceptance criteria (§5.5, §6.5, §7.5, §8.5) come first.
+
+1. **Done (`12e0ddd`). Reproducibility in the web** (P0; §6.5, §6.3, §6.2F). "Reproduce" calls `POST /runs/{id}/reproduce`; fork and cancel buttons; owner-scoped artifact API and Artifact Explorer; Reproducibility Report; `QUANTA_IMAGE` and `QUANTA_GIT_COMMIT` build args.
+2. **Done (`6e48eb9`). Ingested data reaches the other labs** (P0; §8.5, §8.2D). Default universe for ingested stores; corporate-action and statement files through the CSV and Parquet adapters.
+3. **Done (`2e31459`). Study recovery and diagnostics** (P0; §6.5, §6.2B). Resume from stored trials, capped retries, study-wide DSR and PBO.
 4. **Shared contracts and dataset restore** (P0; §9.2, §8.2H). Add a `Strategy` entity and shared `Order`, `Execution` and `Simulation` schemas over the engine, market-sim and paper-trading shapes, with stable execution and environment ids on runs. Add an audited restore that makes an earlier dataset version the latest.
-5. **Market simulator: fees, order types, L3 and order entry** (P1/P2; §5.5, §5.2A, §5.3, §17). Add a fee schedule to the market config and execution analytics. Let agents and a scripted user participant submit all order types and amend; store L3 snapshots or rebuild them from the event log to show orders and queue position; add candlesticks and volume.
-6. **Risk references and links** (P1/P2; §7.5, §7.2E, §7.2C). Add hand-computed expected values for Sharpe, Sortino, Calmar, CAGR and total return. Register risk reports as artifacts linked to runs, let the UI set `run_id`, feed LVaR from a stored simulation's book, and expose the Monte Carlo correlation setting.
-7. **HPO: multi-objective and search-space views** (P1; §6.2C, §6.3). Add Optuna's NSGA-II sampler behind the optimizer interface (no new dependency) with a Pareto view. Plot trials over parameter values, and put parallelism and wall time in the study form.
-8. **Corporate actions and sectors** (P1; §8.2B, §8.2C). Implement rights issues, mergers, acquisitions and spin-offs on the synthetic fixture. Add a point-in-time sector classification table.
-9. **Definition-of-Done gates** (§17, §16, §12). Add a web page for the 29 exercises, linked from each lab and the related courses. Add CI that runs pytest, Vitest and the engine tests with `pip-audit` and `npm audit`. Run simulations, risk reports and ingestion as jobs with deadlines and cancellation, with their own job slot so they do not block research runs.
-10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Approval thresholds on drawdown, DSR and PBO, and the `sma_50` signature name fix. Adverse-selection and order-flow-imbalance metrics. GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Drift, cross-asset, calendar and session quality rules with rule config in the UI. Comparison of any run or dataset version in the UI.
+5. **Done (`b099b10`). Market simulator: fees, order types, L3 and order entry** (P1/P2; §5.5, §5.2A, §5.3, §17). Fee schedule; all order types and amend for agents and a scripted user; L3 rebuilt from a stored book log; candles and volume; primary and midpoint pegs.
+6. **Done (`affb677`). Risk references and links** (P1/P2; §7.5, §7.2E, §7.2C). Hand-computed references; risk reports as run-linked artifacts; LVaR from a stored simulation's book; Monte Carlo correlation setting.
+7. **Done (`2e31459`, `b1d1126`). HPO: multi-objective, search-space views and GP** (P1; §6.2C, §6.3). NSGA-II with a Pareto view; trial plots; Gaussian-process optimisation with EI, UCB and PI on scikit-learn.
+8. **Done (`6e48eb9`). Corporate actions and sectors** (P1; §8.2B, §8.2C). Rights issues, mergers, acquisitions and spin-offs on the synthetic corporate-events fixture; point-in-time sectors.
+9. **Definition-of-Done gates** (§17, §16, §12). Done: the exercises web page (`b6d1f22`) and CI with `pip-audit` and `npm audit` (`0d7903d`). Left: run simulations, risk reports and ingestion as jobs with deadlines and cancellation, with their own job slot so they do not block research runs.
+10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Approval thresholds on drawdown, DSR and PBO, and the `sma_50` signature name fix. Adverse-selection and order-flow-imbalance metrics. GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Drift, cross-asset, calendar and session quality rules with rule config in the UI. Comparison of any run or dataset version in the UI. ML comparison metrics (accuracy, precision, recall, F1, AUC, calibration) and a prediction-error objective, now that scikit-learn is a dependency.
 11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). A simulated and replay event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, feeding the market simulator, plus the Streaming Monitor and Pipeline Designer pages. A simplified FVA. Resizable panels, persisted layouts, shortcuts and exports on lab pages.
+12. **Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab.
 
 ## Needs a user decision
 
-- **ML comparison metrics and a prediction-error objective** (§6.2C, §6.2D). These need fitted ML models, so scikit-learn or boosting libraries.
 - **Historical stress scenarios and real data** (§7.2B, §7.5, §8.2A). GFC, euro crisis, COVID-19 and 2022 need validated historical data and a licence. This revisits decision 1.
 - **Environment reconstruction and full-Python isolation** (§6.2F, §6.5, §12.1). Recreating an experiment without the latest dependencies needs a container runtime and image store for lab jobs.
-- **Pegged orders** (§5.2A). Decide whether the exchange model supports pegs, and which reference price a peg follows.
-- **Live simulation sessions** (§5.3). Start, pause and resume of a running simulation turn the batch simulator into an interactive one.
-- **What `/lab` is** (§11.2, §17). Relabel the strategy sandbox, or build a workbench hub that gathers HPO, validation and comparison.
 - **Data-source credentials** (§12.1). A secrets store is needed only once authenticated providers are allowed, which follows decision 1.
 - **Projects and roles, desktop write workflows, object storage**. These are deferred by decisions 2, 3 and 4. They change only if those decisions change.
+
+Decided on 2026-12-10: scikit-learn for GP optimisation and ML metrics (item 7, item 10); primary and midpoint pegs (item 5); batch runs with replay, no live sessions (§5.3, documented in `docs/MARKET_SIMULATOR.md`); a workbench hub for `/lab` (item 12).
