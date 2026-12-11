@@ -711,6 +711,12 @@ def test_a_market_model_1_simulation_still_loads(client):
     assert client.get(f"{path}/snapshots", params={"limit": 2}).json()["rows"]
     report = client.get(f"{path}/analytics").json()
     assert report["market"]["trades"] == 25
+    # No book log: order-flow imbalance is sampled from the snapshots, per-event horizons
+    # are unavailable, and the time horizons are measured.
+    micro = report["microstructure"]
+    assert micro["source"] == "snapshots" and "market model 1" in micro["note"]
+    assert {h["unit"] for h in micro["horizons"]} == {"ms"}
+    assert all(p["adverse_selection"]["available"] for p in report["participants"])
     view = client.get(f"{path}/l3", params={"index": 3}).json()
     assert view["available"] is False and "market model 1" in view["note"]
     assert client.post(f"{path}/replay").status_code == 409

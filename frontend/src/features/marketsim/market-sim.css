@@ -423,3 +423,19 @@
   max-height: 560px;
   overflow: auto;
 }
+
+/* Horizon choices in the order-flow and mark-out panels: 24px targets. */
+.ms-choice button {
+  min-height: 24px;
+  min-width: 24px;
+}
+.ms-subhead {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-dense);
+  font-weight: var(--weight-semibold);
+  color: var(--secondary);
+}
+.rl-matrix tr.ms-total td {
+  border-top: 1px solid var(--border-strong);
+  font-weight: var(--weight-semibold);
+}

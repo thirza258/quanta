@@ -102,6 +102,34 @@ test("the market simulator runs a simulation and replays its snapshots", async (
   await page.getByRole("button", { name: "Forward one snapshot" }).click();
   await expect(position).toHaveAttribute("aria-valuetext", /snapshot 2 of/);
   await expect(page.getByLabel("Order book").first()).toBeVisible();
+
+  // Order-flow imbalance, the imbalance table and mark-outs, labelled simulated.
+  const flow = page.getByRole("region", {
+    name: "Order-flow imbalance · Simulated",
+  });
+  await expect(
+    flow.getByLabel("Order-flow imbalance regression"),
+  ).toBeVisible();
+  const buckets = page.getByRole("region", {
+    name: "Imbalance and the next mid move · Simulated",
+  });
+  await buckets.getByRole("button", { name: "30 events" }).click();
+  await expect(
+    buckets.getByRole("table", { name: /next 30 events by imbalance/ }),
+  ).toBeVisible();
+  const marks = page.getByRole("region", {
+    name: "Adverse selection and mark-outs · Simulated",
+  });
+  await marks
+    .getByRole("group", { name: "Mark-out horizon" })
+    .getByRole("button", { name: "5 events" })
+    .click();
+  await expect(
+    marks
+      .getByRole("table", { name: /at 5 events/ })
+      .getByText("Symmetric maker")
+      .first(),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 

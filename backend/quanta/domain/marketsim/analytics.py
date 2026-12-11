@@ -15,6 +15,11 @@ s = +1; for a sell, s = -1.
 - fee cost = fees paid on the fills / (filled * arrival mid); total cost = slippage
   + fee cost. A result stored before fees (market model 1) has no fee columns: its
   fees are zero.
+
+Order-flow imbalance, mark-outs and the spread decomposition are in `microstructure`;
+`report` adds them when it is given the stored book log, and measures them from the
+snapshots otherwise. `ANALYTICS_VERSION` names the report's shape. It is not stored
+with results: every report is computed when it is asked for.
 """
 
 from __future__ import annotations
@@ -22,13 +27,15 @@ from __future__ import annotations
 import bisect
 import math
 
-from quanta.domain.marketsim import models
+from quanta.domain.marketsim import microstructure, models
 
 LABEL = (
     "Simulated market: synthetic agents trading on a simulated order book. Not market "
     "data, not a forecast and not actual performance."
 )
 REVERSION_MS = 60_000
+# 2: order-flow imbalance, mark-outs and adverse selection (microstructure).
+ANALYTICS_VERSION = 2
 SQRT_Y = 1.0
 PARTICIPATIONS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2]
 PARENT_KINDS = ("twap", "vwap", "pov", "implementation_shortfall")
@@ -185,24 +192,41 @@ def participants(result: dict, tape: list[dict]) -> list[dict]:
     return out
 
 
-def report(result: dict, config: dict) -> dict:
-    """The analytics report of a stored simulation result."""
+def market_summary(result: dict) -> dict:
+    """The market figures alone, for a simulation's headline."""
+    return market(result, _rows(result, "tape"), _rows(result, "snapshots"))
+
+
+def report(
+    result: dict, config: dict, log: bytes | None = None, log_note: str | None = None
+) -> dict:
+    """The analytics report of a stored simulation result. `log` is its book's event
+    log, unpacked; without it (market model 1, or a log that cannot be read, said in
+    `log_note`) the microstructure is sampled from the snapshots."""
     tape, snapshots = _rows(result, "tape"), _rows(result, "snapshots")
     summary = market(result, tape, snapshots)
     sigma, volume = summary["session_volatility"], summary["volume"]
     executions = execution(result, config, tape, snapshots)
+    micro = microstructure.analyse(result, config, log, log_note)
+    blocks = micro["participants"]
     for row in executions:
         if row.get("filled") and volume and sigma:
             row["square_root_reference_bps"] = models.square_root_cost_bps(
                 row["filled"], volume, sigma, SQRT_Y
             )
+        row["adverse_selection"] = blocks.get(row["agent"])
+    people = participants(result, tape)
+    for row in people:
+        row["adverse_selection"] = blocks.get(row["agent"])
     return {
         "simulated": True,
         "label": LABEL,
+        "analytics_version": ANALYTICS_VERSION,
         "market_model_version": result["market_model_version"],
         "market": summary,
-        "participants": participants(result, tape),
+        "participants": people,
         "execution": executions,
+        "microstructure": micro["market"],
         "square_root_reference": {
             "formula": "cost_bps = Y * sigma * sqrt(Q / V) * 1e4",
             "assumptions": {
@@ -228,5 +252,20 @@ def report(result: dict, config: dict) -> dict:
             "immediate_impact_bps": "q-weighted s * (mid after - mid before) of aggressive fills",
             "participation": "filled / market volume from arrival to the last fill",
             "fill_rate": "filled / parent quantity (execution); filled / submitted (participants)",
+            "ofi": "sum over a bar's book events of e_n = I{Pb_n >= Pb_n-1} qb_n - I{Pb_n <= "
+            "Pb_n-1} qb_n-1 - I{Pa_n <= Pa_n-1} qa_n + I{Pa_n >= Pa_n-1} qa_n-1 (Cont, "
+            "Kukanov and Stoikov 2014); positive is buying pressure",
+            "ofi_regression": "least squares of the bar's mid change, in ticks, on its OFI, "
+            "with an intercept; continuous bars only",
+            "normalized_ofi": "OFI / mean L1 depth (qb + qa) / 2 over the bar",
+            "markout": "s * q * (mid at the horizon - price), s = +1 bought, -1 sold; "
+            "positive is a gain",
+            "effective_spread_bps": "d * (price - mid before) / mid before, d = +1 when the "
+            "buyer was the aggressor",
+            "realized_spread_bps": "d * (price - mid at the horizon) / mid before",
+            "price_impact_bps": "d * (mid at the horizon - mid before) / mid before; "
+            "effective = realized + impact",
+            "adverse_selection_share": "price impact / effective spread, quantity-weighted",
+            "imbalance": "(qb - qa) / (qb + qa) at the best quotes",
         },
     }

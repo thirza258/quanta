@@ -341,6 +341,103 @@ export type Execution = {
   fees?: number;
   fee_bps?: number;
   total_cost_bps?: number;
+  /** Since analytics version 2: the agent's mark-outs and spread decomposition. */
+  adverse_selection?: AdverseSelection | null;
+};
+
+/** A mark-out horizon: book events after the fill's own event, or milliseconds. */
+export type Horizon = { unit: "events" | "ms"; horizon: number; label: string };
+
+/** The Huang–Stoll decomposition of some fills, quantity-weighted, in bp of the
+ * mid before each fill, signed by the trade's aggressor (d = +1 buyer-initiated). */
+export type SpreadSide = {
+  quantity: number;
+  effective_bps: number | null;
+  realized_bps: number | null;
+  impact_bps: number | null;
+  adverse_share: number | null;
+};
+
+export type MarkoutHorizon = Horizon & {
+  fills: number;
+  quantity: number;
+  dropped: number;
+  /** s q (mid at the horizon − price), price units; positive is a gain. */
+  markout: number | null;
+  markout_bps: number | null;
+  provided: SpreadSide;
+  took: SpreadSide;
+};
+
+export type AdverseSelection = {
+  available: boolean;
+  source: "book_log" | "snapshots";
+  fills: number;
+  quantity: number;
+  provided_quantity: number;
+  took_quantity: number;
+  no_mid_fills: number;
+  auction_fills: number;
+  auction_quantity: number;
+  horizons: MarkoutHorizon[];
+};
+
+export type Regression = {
+  n: number;
+  slope: number | null;
+  intercept: number | null;
+  r2: number | null;
+  slope_se: number | null;
+};
+
+export type ImbalanceRow = {
+  low: number;
+  high: number;
+  count: number;
+  mean_change_ticks: number | null;
+  up: number;
+  down: number;
+  unchanged: number;
+  hit_rate: number | null;
+};
+
+export type ImbalanceHorizon = {
+  horizon: number;
+  unit: "events" | "snapshots";
+  samples: number;
+  rows: ImbalanceRow[];
+};
+
+/** Order-flow imbalance, the imbalance table and the market-wide spread
+ * decomposition (docs/MARKET_SIMULATOR.md). */
+export type Microstructure = {
+  simulated: boolean;
+  available: boolean;
+  source: "book_log" | "snapshots";
+  unit: "events" | "snapshots";
+  note: string;
+  tick_size: number;
+  bar_ms: number;
+  horizons: Horizon[];
+  ofi: {
+    columns: string[];
+    rows: (number | null)[][];
+    excluded_bars: number;
+    regression: Regression;
+    normalized_regression: Regression;
+    stylized_slope: number;
+  };
+  imbalance: {
+    edges: number[];
+    unit: "events" | "snapshots";
+    horizons: ImbalanceHorizon[];
+  };
+  spreads: (Horizon & SpreadSide & { trades: number })[];
+  excluded: {
+    auction_fills: number;
+    no_mid_fills: number;
+    outside_continuous_fills: number;
+  };
 };
 
 export type Analytics = {
@@ -372,8 +469,12 @@ export type Analytics = {
     submitted: number;
     fill_rate: number | null;
     outcomes: Record<string, number>;
+    adverse_selection?: AdverseSelection | null;
   })[];
   execution: Execution[];
+  /** 2 adds the microstructure section; a report without it is shown as unavailable. */
+  analytics_version?: number;
+  microstructure?: Microstructure;
   square_root_reference: {
     formula: string;
     assumptions: Record<string, unknown>;

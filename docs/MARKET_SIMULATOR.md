@@ -6,6 +6,8 @@ Milestone M10 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSI
 
 The paper-trading simulator (`docs/SIMULATOR.md`), its engine functions and its stored runs are unchanged. M10 adds no table and no migration.
 
+Build-queue item 10 (PRD §5.2D "Adverse selection" and "Order-flow imbalance", §5.4 exercise 2) adds [order-flow imbalance, mark-outs and adverse selection](#order-flow-imbalance-and-adverse-selection) to the analytics. They are computed when a report is asked for and change no simulation, tape or digest.
+
 Build-queue item 5 of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) (market model 2) adds [fees](#fees), [every order type](#order-types) to the agents, amends, [the scripted user](#the-scripted-user), [pegged orders](ORDER_BOOK.md#pegged-orders) in the book, the [L3 view](#l3) and candles. It also adds no table and no migration.
 
 PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs plus replay of the stored tape, by user decision.
@@ -18,6 +20,7 @@ PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs
 | `backend/quanta/domain/marketsim/agents.py` | The participants and what they see |
 | `backend/quanta/domain/marketsim/simulation.py` | The discrete-event harness |
 | `backend/quanta/domain/marketsim/analytics.py` | Cost, impact and participation reports |
+| `backend/quanta/domain/marketsim/microstructure.py` | Order-flow imbalance, the imbalance table, mark-outs and the spread decomposition |
 | `backend/quanta/domain/marketsim/l3.py` | The L3 view, rebuilt from the stored book log |
 | `backend/quanta/services/market_sim.py` | Storage as M1 artifacts, ownership, replay |
 | `backend/quanta/api/routes/market_sim.py` | `/api/v1/simulator/markets/…` |
@@ -25,6 +28,7 @@ PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs
 | `backend/tests/test_market_auction.py` | Hand-computed auctions and a brute-force oracle |
 | `backend/tests/test_market_sim.py` | Reproducibility, causality, reconciliation, invariants, sessions, limits, API |
 | `backend/tests/test_market_sim_orders.py` | Fees, order types, the scripted user, L3, and market-model-1 compatibility |
+| `backend/tests/test_market_sim_microstructure.py` | OFI, the regression, mark-outs, the imbalance table, phases, invariance |
 
 ## Design
 
@@ -374,7 +378,9 @@ Random books are checked against the literal rules, and their residuals against 
 | Participation | Filled / market volume from arrival to the last fill |
 | Square-root reference | `Y σ √(Q/V)`, bps |
 
-**Participants.** Cash, fees, position, mark, P&L before and after fees, equity, peak absolute inventory, orders, fill rate, and outcomes by reason code.
+**Participants.** Cash, fees, position, mark, P&L before and after fees, equity, peak absolute inventory, orders, fill rate, outcomes by reason code, and `adverse_selection`: mark-outs and the spread decomposition of the participant's fills ([below](#order-flow-imbalance-and-adverse-selection)). Each execution row carries its agent's `adverse_selection` too.
+
+**Version.** The report carries `analytics_version` (2 since order-flow imbalance and adverse selection). It names the report's shape only. No analytics version is stored with a result, because every report is computed when it is asked for, so stored results need no migration: a market-model-1 or -2 result gets the new figures on its next report.
 
 **Market.** Trades, volume by venue, fees collected, VWAP, high and low, average quoted spread, session volatility, auctions and interruptions.
 
@@ -390,6 +396,91 @@ The curve is given at participations from 0.1% to 20%.
 
 - `capital + cash − fees + position × mark = capital + Σ trade P&L − Σ fees` holds exactly, in integers;
 - positions and cash each sum to zero over all participants.
+
+## Order-flow imbalance and adverse selection
+
+`GET …/analytics` adds a `microstructure` section and a per-participant `adverse_selection` block. They are analytics only: computed on request from the stored result, never written back. The tests check that a report leaves the result, its tape and its `result_sha256` unchanged, and the digests of five configurations (default, two seeds, auctions and a halt, pro-rata) were compared before and after the change.
+
+### The L1 path
+
+- **From the book log** (market model 2). The service unpacks the stored log and replays it into a fresh book one event at a time, reading the best bid and ask with their displayed sizes after each event: `states[n]` is the L1 after the log's first n events. Every FILL report of the replay is one tape row, in order, so each fill sits on its event. If the count of fills differs from the tape, or a snapshot's `book_events` is past the log, the log is not used.
+- **From the snapshots** (market model 1, or a log that is damaged or does not match). The L1 of each snapshot is the path, sampled once per `snapshot_interval_ms`. The section's `source` is then `snapshots`, its note says why, and event horizons are not reported.
+- **Cost.** The replay is about 7 µs per book event: about 0.1 s for the default configuration's 10 868 events, and so about 1 s at the 150 000-event cap. It is not cached.
+
+### Continuous trading only
+
+The log has no clock; the snapshots do. Snapshot k counts the book events before it, so the events between snapshots k−1 and k happened in (t_k−1, t_k]. That interval is a **bar**, measured only when:
+
+- snapshots k−1 and k are both `continuous`; and
+- no phase began in (t_k−1, t_k].
+
+So these are left out: every call (pre-open, on-demand, volatility, reopening, closing), whose moves into the call empty the book; auction prints and residual re-entries; halts, where only cancels reach the book; the close; and the events after the last snapshot of a stopped run. `ofi.excluded_bars` counts the bars left out. Consecutive measured bars form a **stretch**; no horizon or sample crosses from one stretch to the next.
+
+### Order-flow imbalance
+
+Cont, Kukanov and Stoikov (2014), §2.1. For consecutive L1 states (bid price Pb, bid size qb, ask price Pa, ask size qa):
+
+```
+e_n = I{Pb_n ≥ Pb_n−1} qb_n − I{Pb_n ≤ Pb_n−1} qb_n−1 − I{Pa_n ≤ Pa_n−1} qa_n + I{Pa_n ≥ Pa_n−1} qa_n−1
+OFI_k = Σ e_n over the bar's events
+```
+
+| Figure | Definition |
+| --- | --- |
+| Empty side | An empty bid is below every price and an empty ask above every price. So a side that appears adds its size (bid) or subtracts it (ask), and one that empties subtracts its old size (bid) or adds it (ask) |
+| Sign | Positive OFI is buying pressure: bids added or raised, asks taken, cancelled or lifted. Negative is selling pressure |
+| Mid change | `(mid at snapshot k − mid at snapshot k−1) / tick`, in ticks; null when either side is empty at either end |
+| Regression | `ΔP_k = α + β OFI_k + ε_k` by least squares with an intercept, over the bars with a mid change: slope β (the price-impact coefficient, ticks per share), intercept, R², the slope's standard error, n. β is null with fewer than three bars or no spread in OFI; R² is null with no spread in ΔP |
+| Depth | Mean `(qb + qa) / 2` over the bar's two-sided states after each event; a bar without events keeps its opening state |
+| Depth-normalised OFI | `OFI_k / depth_k`, and the same regression on it. In the paper's stylized book (depth D at every level) `ΔP = OFI / (2D)`, so a slope of ½ is the reference (`stylized_slope`), not a prediction |
+| Series | `ofi.rows`, one row per measured bar: `start_ms`, `end_ms`, `ofi`, `depth`, `normalized_ofi`, `mid_change_ticks`, `events` |
+
+**Deviations from the paper.** The paper measures ΔP and OFI on a 10 s grid and estimates β once per half-hour window, with average depth `AD_i` over the window, and models `β_i = c / AD_i^λ`. Here a bar is one snapshot interval (1 s by default), one β is fitted over the whole run, and depth is averaged per bar.
+
+### The imbalance table (PRD §5.4 exercise 2)
+
+At every two-sided L1 state i in a stretch whose state i + h is in the same stretch and has a mid:
+
+- imbalance `ρ = (qb − qa) / (qb + qa)`, from −1 (all on the ask) to +1 (all on the bid);
+- the change `(mid_(i+h) − mid_i) / tick`, in ticks.
+
+Buckets are `[−1, −0.6)`, `[−0.6, −0.2)`, `[−0.2, 0.2)`, `[0.2, 0.6)` and `[0.6, 1]`. Each row gives the count, mean change, up, down and unchanged counts, and the hit rate: the share of samples with ρ ≠ 0 whose mid moved in ρ's direction. No move is a miss, and ρ = 0 has no direction. h is 1, 5 and 30 book events, or snapshots without the log. Samples are taken at every state, so neighbouring samples overlap and are not independent: the counts overstate the information in them.
+
+### Mark-outs and the spread decomposition
+
+For each continuous fill (auction prints have no aggressor and no prevailing mid; they are counted in `auction_fills` and left out), with price p, quantity q, m0 the tape's `mid_before`, m_h the mid at horizon h, the participant's own direction s (+1 bought, −1 sold) and the trade's sign d (+1 when the buyer was the aggressor):
+
+| Figure | Definition | Sign |
+| --- | --- | --- |
+| Mark-out | `s q (m_h − p)`, price units; `markout_bps` is the quantity-weighted `s (m_h − p) / m0` | Positive is a gain to the participant |
+| Effective spread | `d (p − m0) / m0`, bps | Positive when the taker paid more than the mid |
+| Realized spread | `d (p − m_h) / m0`, bps | What the liquidity provider kept after h |
+| Price impact | `d (m_h − m0) / m0`, bps | Positive when the mid moved with the trade |
+| Adverse-selection share | `Σ q impact / Σ q effective`; null when the effective spread is 0 or less | |
+
+**Identity.** `effective = realized + impact` for every fill, and so for every quantity-weighted average over the same fills. These are half-spreads: much of the literature doubles them.
+
+**Who earns what.** The decomposition is signed by the trade, not by the participant, so both sides of one trade show the same numbers. Each participant's block splits them by role:
+
+- **provided** (its resting order was hit): the effective spread was earned, the impact was lost to the taker's information, and its mark-out per share equals its realized spread;
+- **took** (it was the aggressor): the effective spread was paid, the impact is how far the mid followed its trade, and its mark-out per share is minus the realized spread.
+
+A trade between two orders of one participant (the retail crowd) appears on both sides.
+
+**Horizons.**
+
+- Event horizons, 1, 5 and 30 book events after the fill's own event: `m_h` is the mid after event n + h. They need the log.
+- Time horizons, 1, 5 and 30 s: `m_h` is the mid of the first snapshot at or after the fill's time plus h. So they are exact to the snapshot interval: a 1 s horizon with 1 s snapshots is 1 to 2 s.
+- A horizon that leaves the fill's stretch (a call, a halt, the close, the end of the log), or lands on an empty side, drops the fill at that horizon, counted in `dropped`. A fill in a bar where the phase changed cannot be placed in a stretch, so it is dropped at every horizon.
+
+**Market.** `microstructure.spreads` gives the decomposition of every continuous trade once, per horizon: the liquidity providers' side of the market.
+
+**Limitations.** The L1 is the displayed book: hidden orders, iceberg reserves and midpoint pegs move no quote until they trade, and a fill at the midpoint has an effective spread of 0. The mid is the only fair value used. Imbalance is measured at the best quotes only. One instrument, no latency between feeds.
+
+**References.**
+
+- Cont, R., Kukanov, A. and Stoikov, S. (2014), "The Price Impact of Order Book Events", *Journal of Financial Econometrics* 12(1), 47–88; arXiv:1011.6402. Checked against the arXiv text: e_n and OFI (§2.1), the stylized `ΔP = OFI/(2D)` (eq. 1), `β_i = c/AD_i^λ` (eq. 3), the regression with an intercept on ΔP in ticks (eq. 4), the 10 s grid and half-hour windows (§3).
+- Huang, R. D. and Stoll, H. R. (1996), "Dealer versus auction markets: A paired comparison of execution costs on NASDAQ and the NYSE", *Journal of Financial Economics* 41(3), 313–357. The citation and the abstract (effective and realized spreads as execution-cost measures) are checked; the full text was not available, so their exact horizon and scaling are **not checked**. The decomposition above is the standard one, in half-spreads.
 
 ## Limits
 
@@ -459,7 +550,7 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 | GET | `/api/v1/simulator/markets/{id}` | Configuration, phases, auctions, arrivals, accounts, order outcomes |
 | GET | `/api/v1/simulator/markets/{id}/tape?offset&limit` | Trades, at most 5 000 a page |
 | GET | `/api/v1/simulator/markets/{id}/snapshots?offset&limit` | L2 snapshots, with the indicative price during a call |
-| GET | `/api/v1/simulator/markets/{id}/analytics` | The analytics report |
+| GET | `/api/v1/simulator/markets/{id}/analytics` | The analytics report, with `microstructure` and each participant's `adverse_selection`; a damaged log degrades those to the snapshots, never the report |
 | GET | `/api/v1/simulator/markets/{id}/l3?index&levels` | The [L3 view](#l3) at snapshot `index`, `levels` per side (1 to 20, default 5); 404 for an index past the last snapshot |
 | POST | `/api/v1/simulator/markets/{id}/replay` | Runs it again: `identical` and both digests |
 | DELETE | `/api/v1/simulator/markets/{id}` | Deletes the simulation (204), and its result file when no other simulation names it |
@@ -506,10 +597,16 @@ M13 added the lab pages of PRD §5.3 in `frontend/src/features/marketsim/`. They
   - the session and auction timeline.
 
   The whole-run panels are the P&L and inventory paths per agent (eight at most, in the tables beyond that), order outcomes with their codes, execution analytics with the square-root reference curve, auctions, phases and the analytics definitions. **Verify by re-running** calls the replay route and shows whether the digests match.
+- Three panels, each headed "· Simulated", show the [microstructure figures](#order-flow-imbalance-and-adverse-selection):
+  - **Order-flow imbalance**: the regression's slope (per 1 000 shares), R², bars and the depth-normalised slope against ½; OFI and the mid change per bar through the session; the mid change against OFI with the fitted line.
+  - **Imbalance and the next mid move**: the bucket table at 1, 5 or 30 events.
+  - **Adverse selection and mark-outs**: per participant that traded, at a chosen horizon, the mark-out in price units and per share, then the provided and taken decompositions, with the market's row.
+
+  Each panel's help text states its sign convention. A report without the section says it is unavailable, and a result without the log says event horizons are unavailable. The participant and execution tables also show the 5 s mark-out per share.
 
 The run form also edits the fee schedule, each agent's order types, and the scripted user: add, edit and remove submit, amend and cancel instructions.
 
-Times are a session clock (T+mm:ss from the session start), never a date. Replay stepping, L2 aggregation, participant state, limit checks and code messages are in `features/marketsim/model/`, tested in `marketsim.test.ts`; the L3 rows, OHLCV bars, user events and refusal texts are in `model/orders.ts`, tested in `orders.test.ts`; the client, which keeps the 422 refusal's `code` and `reason`, is tested in `api/client.test.ts`. The pages have no delete button yet; the DELETE route is API-only.
+Times are a session clock (T+mm:ss from the session start), never a date. Replay stepping, L2 aggregation, participant state, limit checks and code messages are in `features/marketsim/model/`, tested in `marketsim.test.ts`; the L3 rows, OHLCV bars, user events and refusal texts are in `model/orders.ts`, tested in `orders.test.ts`; the client, which keeps the 422 refusal's `code` and `reason`, is tested in `api/client.test.ts`; the microstructure panels' data shaping (horizons, OFI series, fitted line, bucket labels, mark-out rows) is in `model/microstructure.ts`, tested in `microstructure.test.ts`. The pages have no delete button yet; the DELETE route is API-only.
 
 ## Tests
 
@@ -536,3 +633,10 @@ Times are a session clock (T+mm:ss from the session start), never a date. Replay
 | The stored log counts toward the quota | `test_market_sim_orders.py` |
 | Pegged orders: caps, never displayed midpoints, deterministic re-pricing, against the reference | `test_orderbook.cpp`, `test_orderbook.py` |
 | A scripted user order rests and shows in the L3 panel | `frontend/e2e/labs.spec.ts` |
+| e_n on a hand-computed book sequence (bid up and down, ask up and down, size-only changes, a side emptying and appearing); OFI, depth and mid change per bar | `test_market_sim_microstructure.py` |
+| The regression recovers a known slope; degenerate inputs give null, never NaN | `test_market_sim_microstructure.py` |
+| A scripted fill and a known mid path give exact mark-outs and decomposition at event and time horizons; effective = realized + impact for every participant, the scripted user included | `test_market_sim_microstructure.py` |
+| The rebuilt L1 equals every continuous snapshot; fills map one to one onto the tape; bars and marks leave out calls, halts and the close | `test_market_sim_microstructure.py` |
+| The imbalance table's buckets on hand states, and its determinism on a run | `test_market_sim_microstructure.py` |
+| A report never changes the result, its tape or its digest; without a log, or for market model 1, the snapshots are used and event horizons are unavailable; a damaged log degrades only this section | `test_market_sim_microstructure.py`, `test_market_sim_orders.py` |
+| The three panels render and switch horizons | `frontend/e2e/labs.spec.ts` |

@@ -445,3 +445,154 @@ export function CandleChart({
     </Frame>
   );
 }
+
+/** OFI per measured bar, with the bar's mid change in ticks on the right axis. */
+export function OfiChart({
+  points,
+}: {
+  points: { time: number; ofi: number; change: number | null }[];
+}) {
+  return (
+    <Frame
+      label="Simulated order-flow imbalance per bar, with the mid change in ticks"
+      className="short"
+    >
+      <ComposedChart
+        data={points}
+        margin={{ top: 8, right: 8, bottom: 4, left: 4 }}
+      >
+        <CartesianGrid
+          stroke="var(--ms-grid)"
+          strokeDasharray="2 4"
+          vertical={false}
+        />
+        <XAxis
+          dataKey="time"
+          type="number"
+          domain={["dataMin", "dataMax"]}
+          tick={tick}
+          tickFormatter={(v: number) => simTime(v)}
+          tickLine={false}
+        />
+        <YAxis
+          yAxisId="ofi"
+          tick={tick}
+          width={56}
+          tickLine={false}
+          axisLine={false}
+        />
+        <YAxis
+          yAxisId="ticks"
+          orientation="right"
+          tick={tick}
+          width={40}
+          tickLine={false}
+          axisLine={false}
+        />
+        <Tooltip
+          {...tooltipStyle}
+          labelFormatter={(v) => `bar to T+${simTime(Number(v))}`}
+          formatter={(value, name) => [
+            value === null ? "—" : Number(value).toLocaleString("en-US"),
+            name,
+          ]}
+        />
+        <Legend
+          wrapperStyle={{ fontSize: 12 }}
+          formatter={(value) => (
+            <span style={{ color: "var(--secondary)" }}>{value}</span>
+          )}
+        />
+        <ReferenceLine yAxisId="ofi" y={0} stroke="var(--border-strong)" />
+        <Bar
+          yAxisId="ofi"
+          dataKey="ofi"
+          name="OFI (shares)"
+          fill="var(--ms-series-1)"
+          isAnimationActive={false}
+        />
+        <Line
+          yAxisId="ticks"
+          type="linear"
+          dataKey="change"
+          name="Mid change (ticks)"
+          stroke="var(--ms-series-2)"
+          strokeWidth={1.25}
+          dot={false}
+          connectNulls={false}
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </Frame>
+  );
+}
+
+/** Mid change against OFI, one dot per bar, with the least-squares line. */
+export function OfiScatter({
+  points,
+  line,
+  xLabel,
+}: {
+  points: { x: number; y: number }[];
+  line: { x: number; y: number }[];
+  xLabel: string;
+}) {
+  return (
+    <Frame
+      label={`Simulated mid change in ticks against ${xLabel}, with the fitted line`}
+      className="short"
+    >
+      <ComposedChart
+        data={line}
+        margin={{ top: 8, right: 16, bottom: 4, left: 4 }}
+      >
+        <CartesianGrid stroke="var(--ms-grid)" strokeDasharray="2 4" />
+        <XAxis
+          dataKey="x"
+          type="number"
+          domain={["dataMin", "dataMax"]}
+          tick={tick}
+          tickLine={false}
+          tickFormatter={(v: number) => Number(v.toPrecision(3)).toString()}
+        />
+        <YAxis
+          tick={tick}
+          width={44}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={(v: number) => Number(v.toPrecision(3)).toString()}
+        />
+        <Tooltip
+          {...tooltipStyle}
+          labelFormatter={(v) =>
+            `${xLabel} ${Number(Number(v).toPrecision(4))}`
+          }
+          formatter={(value, name) => [
+            `${Number(Number(value).toPrecision(4))} ticks`,
+            name,
+          ]}
+        />
+        <ReferenceLine y={0} stroke="var(--border-strong)" />
+        <ReferenceLine x={0} stroke="var(--border-strong)" />
+        <ZAxis range={[14, 14]} />
+        <Scatter
+          data={points}
+          dataKey="y"
+          name="Bar"
+          fill="var(--ms-series-1)"
+          fillOpacity={0.45}
+          isAnimationActive={false}
+        />
+        <Line
+          type="linear"
+          dataKey="y"
+          name="Least squares"
+          stroke="var(--ms-series-2)"
+          strokeWidth={2}
+          dot={false}
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </Frame>
+  );
+}

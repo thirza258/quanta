@@ -203,13 +203,13 @@ def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
     except SimulationLimit as error:
         raise _limit_error(error) from None
     document = payload.model_dump(mode="json")
-    report = analytics.report(result, document)
+    summary = analytics.market_summary(result)
     data = canonical(result | {"config": document, "book_log": l3.pack(simulation.book_log)})
     # Writing the file and committing its row hold the guard a collection holds.
     with blob_store.BLOBS.guard():
         # Refused before anything is written; a result the owner keeps costs nothing more.
         datasets.ensure_room(db, owner, len(data), sha=hashlib.sha256(data).hexdigest())
-        return _store(db, owner, payload, document, result, report, data)
+        return _store(db, owner, payload, document, result, summary, data)
 
 
 def _store(
@@ -218,12 +218,11 @@ def _store(
     payload: SimulationConfig,
     document: dict,
     result: dict,
-    report: dict,
+    summary: dict,
     data: bytes,
 ) -> dict:
     sha256 = _keep(data)
     simulation_id = str(uuid.uuid4())
-    summary = report["market"]
     row = Artifact(
         id=simulation_id,
         owner=owner,
@@ -340,8 +339,19 @@ def order_book(db: Session, owner: str, simulation_id: str, index: int, levels: 
 
 
 def report(db: Session, owner: str, simulation_id: str) -> dict:
+    """The analytics report, its order-flow and adverse-selection figures measured per
+    book event from the stored log. A log that cannot be read degrades those figures to
+    the snapshots, with a note, rather than failing the whole report."""
     row = _row(db, owner, simulation_id)
-    return analytics.report(_result(row), row.provenance["config"]) | {"id": row.id}
+    result = _result(row)
+    log, note = None, None
+    if "book_log" in result:
+        try:
+            log = l3.unpack(result["book_log"], result["book_log_sha256"])
+        except ValueError, zlib.error:
+            note = "the stored book log is damaged"
+    document = row.provenance["config"]
+    return analytics.report(result, document, log=log, log_note=note) | {"id": row.id}
 
 
 def replay(db: Session, owner: str, simulation_id: str) -> dict:

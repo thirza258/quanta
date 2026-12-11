@@ -12,6 +12,11 @@ import {
   PriceChart,
   type Shade,
 } from "@/features/marketsim/components/charts";
+import {
+  AdverseSelectionPanel,
+  ImbalancePanel,
+  OrderFlowPanel,
+} from "@/features/marketsim/components/microstructure";
 import { depthLadder } from "@/features/marketsim/model/book";
 import {
   Candles,
@@ -30,6 +35,10 @@ import {
   simTime,
   whole,
 } from "@/features/marketsim/model/format";
+import {
+  DEFAULT_HORIZON,
+  markoutAt,
+} from "@/features/marketsim/model/microstructure";
 import { userEvents } from "@/features/marketsim/model/orders";
 import {
   clampIndex,
@@ -668,6 +677,9 @@ function Workspace({
                 <th>Filled</th>
                 <th>Fill rate</th>
                 <th>Open</th>
+                <th title="Mark-out per share at 5 s, in bp: positive is a gain">
+                  Mark-out · 5 s
+                </th>
                 <th>Outcomes</th>
               </tr>
             </thead>
@@ -697,6 +709,12 @@ function Workspace({
                   <td>{whole(orders.get(p.agent)?.filled)}</td>
                   <td>{share(p.fill_rate)}</td>
                   <td>{whole(orders.get(p.agent)?.open)}</td>
+                  <td>
+                    {bps(
+                      markoutAt(p.adverse_selection, DEFAULT_HORIZON)
+                        ?.markout_bps,
+                    )}
+                  </td>
                   <td className="ms-outcomes">
                     {Object.entries(p.outcomes).length
                       ? Object.entries(p.outcomes)
@@ -736,6 +754,9 @@ function Workspace({
                   <th>Temporary</th>
                   <th>Permanent</th>
                   <th>√ reference</th>
+                  <th title="Mark-out per share at 5 s, in bp: positive is a gain">
+                    Mark-out · 5 s
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -761,6 +782,12 @@ function Workspace({
                     <td>{bps(e.temporary_impact_bps)}</td>
                     <td>{bps(e.permanent_impact_bps)}</td>
                     <td>{bps(e.square_root_reference_bps)}</td>
+                    <td>
+                      {bps(
+                        markoutAt(e.adverse_selection, DEFAULT_HORIZON)
+                          ?.markout_bps,
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -773,9 +800,17 @@ function Workspace({
           Positive slippage is a cost to the agent, against the mid at its first
           order. Fees are in bp of the filled quantity at that mid; total cost
           is slippage plus fees. Impacts are signed in the agent&apos;s
-          direction.
+          direction. The mark-out values the agent&apos;s fills at the mid 5 s
+          later, positive when it gained; the panels below give every horizon.
         </p>
       </section>
+      <OrderFlowPanel micro={analytics.microstructure} />
+      <ImbalancePanel micro={analytics.microstructure} />
+      <AdverseSelectionPanel
+        micro={analytics.microstructure}
+        participants={analytics.participants}
+        scale={scale}
+      />
       <div className="ms-grid-2">
         <section className="dl-panel">
           <h2>Impact against the square-root reference</h2>
