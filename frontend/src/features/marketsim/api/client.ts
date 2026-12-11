@@ -7,6 +7,7 @@ import { refusalText } from "@/features/marketsim/model/codes";
 import type {
   Analytics,
   Defaults,
+  L3View,
   Page,
   Refusal,
   Replayed,
@@ -128,6 +129,9 @@ export const marketApi = {
     all<Snapshot>(`/${id(simulationId)}/snapshots`, MAX_PAGE),
   analytics: (simulationId: string) =>
     request<Analytics>(`/${id(simulationId)}/analytics`),
+  /** The resting orders of the top levels at a snapshot, rebuilt from the stored log. */
+  l3: (simulationId: string, index: number, levels: number) =>
+    request<L3View>(`/${id(simulationId)}/l3?index=${index}&levels=${levels}`),
   /** Run the stored configuration and seed again and compare the digests. */
   replay: (simulationId: string) =>
     request<Replayed>(

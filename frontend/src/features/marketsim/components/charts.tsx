@@ -2,8 +2,10 @@
 // milliseconds from the session start, shown as a session clock, never a date.
 import { tooltipStyle } from "@/features/risk/components/charts";
 import { simTime } from "@/features/marketsim/model/format";
+import type { Bar as OhlcvBar } from "@/features/marketsim/model/orders";
 import type { ReactNode } from "react";
 import {
+  Bar,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -291,6 +293,154 @@ export function ImpactChart({
           fill="var(--ms-series-2)"
           isAnimationActive={false}
         />
+      </ComposedChart>
+    </Frame>
+  );
+}
+
+type CandleRow = OhlcvBar & { range: [number, number]; later: boolean };
+
+/** One candle drawn in the box recharts gives a [low, high] range bar: the wick is
+ * the box's height, the body is open to close within it. */
+function Candle(props: {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  payload?: CandleRow;
+}) {
+  const { x = 0, y = 0, width = 0, height = 0, payload } = props;
+  if (!payload) return null;
+  const { open, close, high, low, later } = payload;
+  const top = Math.min(y, y + height);
+  const tall = Math.abs(height);
+  const at = (value: number) =>
+    high > low ? top + ((high - value) / (high - low)) * tall : top;
+  const up = close >= open;
+  const color = later
+    ? "var(--border-strong)"
+    : up
+      ? "var(--positive)"
+      : "var(--negative)";
+  const middle = x + width / 2;
+  const bodyTop = at(Math.max(open, close));
+  const bodyBottom = at(Math.min(open, close));
+  return (
+    <g>
+      <line
+        x1={middle}
+        x2={middle}
+        y1={top}
+        y2={top + tall}
+        stroke={color}
+        strokeWidth={1}
+      />
+      <rect
+        x={x + width * 0.15}
+        width={Math.max(1, width * 0.7)}
+        y={bodyTop}
+        height={Math.max(1, bodyBottom - bodyTop)}
+        fill={color}
+      />
+    </g>
+  );
+}
+
+/** OHLC candles from the tape with volume beneath, bars after the cursor greyed. */
+export function CandleChart({
+  bars,
+  scale,
+  cursor,
+  intervalMs,
+  digits,
+}: {
+  bars: OhlcvBar[];
+  scale: number;
+  cursor: number;
+  intervalMs: number;
+  digits: number;
+}) {
+  const rows: CandleRow[] = bars.map((bar) => ({
+    ...bar,
+    open: bar.open / scale,
+    high: bar.high / scale,
+    low: bar.low / scale,
+    close: bar.close / scale,
+    range: [bar.low / scale, bar.high / scale],
+    later: bar.time > cursor,
+  }));
+  const volume = Math.max(1, ...bars.map((bar) => bar.volume));
+  const price = (v: number) => v.toFixed(digits);
+  const current = Math.floor(cursor / intervalMs) * intervalMs;
+  return (
+    <Frame label="Simulated price candles and volume from the trade tape">
+      <ComposedChart
+        data={rows}
+        margin={{ top: 8, right: 16, bottom: 4, left: 4 }}
+        barCategoryGap={1}
+      >
+        <CartesianGrid
+          stroke="var(--ms-grid)"
+          strokeDasharray="2 4"
+          vertical={false}
+        />
+        <XAxis
+          dataKey="time"
+          tick={tick}
+          tickFormatter={(v: number) => simTime(v)}
+          tickLine={false}
+          minTickGap={40}
+        />
+        <YAxis
+          yAxisId="price"
+          tick={tick}
+          width={64}
+          tickFormatter={price}
+          tickLine={false}
+          axisLine={false}
+          domain={["auto", "auto"]}
+        />
+        {/* Volume on its own scale, four times the largest bar, so it stays low. */}
+        <YAxis yAxisId="volume" hide domain={[0, volume * 4]} />
+        <Tooltip
+          {...tooltipStyle}
+          labelFormatter={(v) =>
+            `${simTime(Number(v))} +${simTime(intervalMs)}`
+          }
+          formatter={(value, name, item) => {
+            const row = (item as { payload?: CandleRow }).payload;
+            if (name === "Volume") return [String(value), name];
+            return row
+              ? [
+                  `O ${price(row.open)} H ${price(row.high)} L ${price(row.low)} C ${price(row.close)}`,
+                  "Price",
+                ]
+              : [String(value), String(name)];
+          }}
+        />
+        <Bar
+          yAxisId="volume"
+          dataKey="volume"
+          name="Volume"
+          fill="var(--ms-series-1)"
+          fillOpacity={0.25}
+          isAnimationActive={false}
+        />
+        <Bar
+          yAxisId="price"
+          dataKey="range"
+          name="Price"
+          shape={<Candle />}
+          isAnimationActive={false}
+        />
+        {rows.some((row) => row.time === current) ? (
+          <ReferenceLine
+            yAxisId="price"
+            x={current}
+            stroke="var(--text)"
+            strokeWidth={1.5}
+          />
+        ) : null}
       </ComposedChart>
     </Frame>
   );

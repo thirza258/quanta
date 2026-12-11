@@ -15,6 +15,8 @@ export type Snapshot = {
   mid: number | null;
   indicative_price: number | null;
   indicative_volume: number | null;
+  /** The book's event count at this snapshot (market model 2): its L3 is rebuilt from it. */
+  book_events?: number;
 };
 
 export type Trade = {
@@ -31,6 +33,9 @@ export type Trade = {
   sell_order: number;
   mid_before: number | null;
   mid_after: number | null;
+  /** Fees in price units (market model 2); a rebate is negative. */
+  buyer_fee?: number;
+  seller_fee?: number;
 };
 
 export type Page<Row> = {
@@ -66,9 +71,12 @@ export type Account = {
   bought: number;
   sold: number;
   mark: number;
+  /** Net of fees since market model 2. */
   pnl: number;
   equity: number;
   pnl_currency: number;
+  fees?: number;
+  pnl_before_fees?: number;
 };
 
 export type OrderSummary = {
@@ -77,6 +85,7 @@ export type OrderSummary = {
   submitted: number;
   filled: number;
   open: number;
+  amends?: number;
   outcomes: Record<string, number>;
 };
 
@@ -119,6 +128,50 @@ export type AgentConfig = {
   [field: string]: unknown;
 };
 
+export type Fees = { maker_bps: number; taker_bps: number; per_order: number };
+
+export type OrderTypeName =
+  | "market"
+  | "limit"
+  | "ioc"
+  | "fok"
+  | "post_only"
+  | "stop"
+  | "stop_limit"
+  | "iceberg"
+  | "hidden"
+  | "peg_primary"
+  | "peg_midpoint";
+
+export type UserSubmit = {
+  action: "submit";
+  ref: string;
+  at_ms: number;
+  side: "buy" | "sell";
+  type: OrderTypeName;
+  quantity: number;
+  /** The limit; a pegged order's cap (0 for none); 0 for market and stop orders. */
+  price: number;
+  stop_price: number;
+  display: number;
+  peg_offset_ticks: number;
+};
+export type UserAmend = {
+  action: "amend";
+  ref: string;
+  at_ms: number;
+  price: number;
+  quantity: number;
+};
+export type UserCancel = { action: "cancel"; ref: string; at_ms: number };
+export type UserAction = UserSubmit | UserAmend | UserCancel;
+
+export type UserConfig = {
+  name: string;
+  capital: number;
+  orders: UserAction[];
+};
+
 export type SimConfig = {
   seed: number;
   market: {
@@ -126,6 +179,7 @@ export type SimConfig = {
     lot_size: number;
     reference_price: number;
     price_scale: number;
+    fees?: Fees;
     [field: string]: unknown;
   };
   session: {
@@ -137,7 +191,90 @@ export type SimConfig = {
   };
   output: { snapshot_interval_ms: number; snapshot_depth: number };
   agents: AgentConfig[];
+  /** The scripted user (market model 2). */
+  user?: UserConfig | null;
   max_events: number;
+};
+
+/** One of the scripted user's orders, at the end of the run. */
+export type UserOrder = {
+  ref: string;
+  submitted_ms: number;
+  side: "buy" | "sell";
+  type: string;
+  quantity: number;
+  price: number;
+  stop_price: number;
+  display: number;
+  peg_offset_ticks: number;
+  status: string;
+  reason: number;
+  filled: number;
+  average_price: number | null;
+  fees: number;
+  open: number;
+  amends: number;
+  order_id: number | null;
+  order_ids: number[];
+};
+
+/** An entry in the user's order-event tape: accepted, rejected, fill, amended… */
+export type UserEvent = {
+  time_ms: number;
+  ref: string;
+  event: string;
+  price: number;
+  quantity: number;
+  open: number;
+  reason: number;
+};
+
+export type UserResult = {
+  name: string;
+  agent: number;
+  participant: number;
+  orders: UserOrder[];
+  events: { columns: string[]; rows: unknown[][] };
+};
+
+/** One resting order in the L3 view; others' hidden quantity is null. */
+export type L3Order = {
+  side: "buy" | "sell";
+  level: number;
+  price: number;
+  position: number;
+  order_id: number;
+  agent: number;
+  name: string;
+  type: string;
+  visible: number;
+  quantity: number | null;
+  hidden: boolean;
+  mine: boolean;
+  ref: string | null;
+  beyond: boolean;
+};
+
+export type L3View = {
+  simulated: boolean;
+  label: string;
+  available: boolean;
+  note?: string;
+  index?: number;
+  time_ms?: number;
+  phase?: string;
+  book_events?: number;
+  levels?: number;
+  orders: L3Order[];
+  waiting: {
+    order_id: number;
+    ref: string | null;
+    side: "buy" | "sell";
+    type: string;
+    price: number;
+    stop_price: number;
+    quantity: number;
+  }[];
 };
 
 export type Simulation = SimulationSummary & {
@@ -149,6 +286,9 @@ export type Simulation = SimulationSummary & {
   arrivals: Record<string, { mid: number | null; time_ms: number }>;
   accounts: Account[];
   orders: OrderSummary[];
+  user?: UserResult | null;
+  /** Whether the stored result keeps the book's log, for the L3 view. */
+  l3_available?: boolean;
 };
 
 export type Limits = {
@@ -160,6 +300,9 @@ export type Limits = {
   simulations_per_owner: number;
   /** Since M13 a guest keeps fewer. */
   simulations_per_guest?: number;
+  fees?: Record<keyof Fees, [number, number]>;
+  user_orders?: number;
+  l3_levels?: number;
 };
 
 export type Defaults = {
@@ -168,6 +311,7 @@ export type Defaults = {
   market_model_version: number;
   config: SimConfig;
   agent_kinds: string[];
+  order_types?: OrderTypeName[];
   limits: Limits;
   codes: Record<string, number>;
   run: string;
@@ -194,6 +338,9 @@ export type Execution = {
   last_fill_ms: number | null;
   fills: number;
   square_root_reference_bps: number | null;
+  fees?: number;
+  fee_bps?: number;
+  total_cost_bps?: number;
 };
 
 export type Analytics = {
@@ -203,6 +350,7 @@ export type Analytics = {
   market: {
     trades: number;
     volume: number;
+    fees?: number;
     volume_by_venue: Record<string, number>;
     vwap: number | null;
     high: number | null;

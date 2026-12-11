@@ -37,9 +37,9 @@ make replay CORPUS=/tmp/engine.corpus   # byte-identical responses, under ASan +
 | `src/analytics.cpp` | SMA, EMA, Wilder RSI and MACD series; the account and the equal-weighted index marked on every bar. |
 | `src/numeric.cpp`, `libm.cpp` | numpy's summation orders, CPython's `round(x, 2)`, and run-time C library calls. |
 | `src/parallel.hpp` | Deterministic `parallel_for` over independent tasks. |
-| `src/orderbook.cpp` | The limit order book: price-time or pro-rata matching, market, limit, IOC, FOK, post-only, stop, stop-limit, iceberg and hidden orders, per-participant cash and inventory, a cap of 10 000 fills per event, and a replayable binary event log. A book is a handle its caller owns; one handle must not be used on two threads at once. |
+| `src/orderbook.cpp` | The limit order book: price-time or pro-rata matching, market, limit, IOC, FOK, post-only, stop, stop-limit, iceberg, hidden, primary-peg and midpoint-peg orders, per-participant cash and inventory, a cap of 10 000 fills per event, and a replayable binary event log. A book is a handle its caller owns; one handle must not be used on two threads at once. |
 | `tests/test_main.cpp` | Hand-calculated fixtures, invalid-input refusals, serial/parallel equality for 1-32 workers. |
-| `tests/test_orderbook.cpp` | The order book: every order type and lifecycle path, each rejection reason, the L1/L2/L3 views, hand-worked pro-rata allocations, the fill cap, the event log and the C interface's buffer rules. |
+| `tests/test_orderbook.cpp` | The order book: every order type and lifecycle path, each rejection reason, the L1/L2/L3 views, hand-worked pro-rata allocations, the fill cap, pegged orders and their re-pricing, the event log and the C interface's buffer rules. |
 | `tests/replay.cpp` | Replays a recorded corpus of engine calls. |
 | `bench/bench.cpp` | Paired benchmark. |
 
@@ -75,7 +75,7 @@ A failure there means the image's numpy and glibc disagree in the last place, an
 ## Verification
 
 - `make test`: 170 engine checks, then 358 order-book checks. The engine checks cover PRD SIM-AC-03 (buy 10 at $100, sell at $110, $1 fees: $98,999 then $100,098, $98 realized), short round trips, a sale crossing zero, one session's borrow fee ($9.92 on 1,000 shares at $50), a trailing stop ratcheting to $104.50, FIFO volume sharing with one commission, decimal rounding and signed zeros, numpy/CPython stream values, the DST transitions of the session clock, malformed and out-of-range input.
-- `backend/tests/test_orderbook.py`: the order book against an independent Python implementation (`backend/tests/reference/orderbook.py`) on seeded streams of 2,500 events, comparing every report and view after every event; the PRD §14 invariants on the engine's own reports; and replay from the saved log.
+- `backend/tests/test_orderbook.py`: the order book against an independent Python implementation (`backend/tests/reference/orderbook.py`) on seeded streams of 3,000 events (pegged orders included), comparing every report and view after every event; the PRD §14 invariants on the engine's own reports; and replay from the saved log.
 - `backend/tests/test_engine_parity.py`: generated blocks, the session clock, the six paths, bucketing, indicator series and the mark-to-market equal the original implementations kept in `backend/tests/reference/`; 40,000 random decimal operations equal Python's; 28 randomized trading scenarios (generated and hand-built markets, cash and margin, every order type, brackets, amendments, cancellations, DAY expiry, gaps, borrow, buy-ins, event stops) produce byte-identical run state after every action through both engines, plus each rejection branch. Breaking one rounding rule in the engine fails 26 of these tests.
 - The library and tests build warning-free with `-Wall -Wextra -Werror -pedantic` under Apple Clang 21 and GCC 16; the parity suite passes against both builds.
 - Sanitizers: `make sanitize` passes, and a corpus of 6,980 engine calls recorded from the parity, simulator and mission tests replays under ASan and UBSan with identical responses.

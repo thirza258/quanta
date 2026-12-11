@@ -1,0 +1,1502 @@
+{
+ "provenance": {
+  "book_log_sha256": "21ec946faf30ab81c2e302436db6cb5d67e3ef27ce9d1ec6ac8b8077238d401d",
+  "book_rules_version": 2,
+  "config": {
+   "agents": [
+    {
+     "arrival": "fixed",
+     "capital": 1000000.0,
+     "data_delay_ms": 0,
+     "execution": "passive",
+     "half_spread_ticks": 2,
+     "information": "l1",
+     "interval_ms": 1000,
+     "kind": "symmetric_maker",
+     "max_inventory": 2000,
+     "max_open_orders": 20,
+     "name": "maker",
+     "reaction_delay_ms": 0,
+     "seed": null,
+     "size": 100
+    },
+    {
+     "arrival": "poisson",
+     "buy_share": 0.5,
+     "capital": 1000000.0,
+     "data_delay_ms": 0,
+     "execution": "aggressive",
+     "information": "l1",
+     "interval_ms": 700,
+     "kind": "retail",
+     "market_share": 0.3,
+     "max_inventory": 1000000,
+     "max_lots": 80,
+     "max_offset_ticks": 10,
+     "max_open_orders": 50,
+     "name": "retail",
+     "order_ttl_ms": 60000,
+     "reaction_delay_ms": 0,
+     "seed": null
+    }
+   ],
+   "market": {
+    "circuit_breaker_bps": null,
+    "halt_s": 120,
+    "lot_size": 1,
+    "matching": "price_time",
+    "price_scale": 100,
+    "reference_price": 10000,
+    "reopen_auction_s": 30,
+    "static_band_bps": 1000,
+    "tick_size": 1,
+    "volatility_auction_s": 30,
+    "volatility_band_bps": 300
+   },
+   "max_events": 100000,
+   "output": {
+    "snapshot_depth": 3,
+    "snapshot_interval_ms": 2000
+   },
+   "seed": 5,
+   "session": {
+    "auctions": [],
+    "closing_auction_s": 5,
+    "continuous_s": 40,
+    "halts": [],
+    "pre_open_s": 5
+   }
+  },
+  "config_sha256": "3c9feb110749037fe0ba8e9cd25eba305c32f9615bcadac97b39e3cb33c0d1f5",
+  "engine_abi": 2,
+  "headline": {
+   "agents": 2,
+   "auctions": 2,
+   "events": 151,
+   "trades": 25,
+   "volume": 423,
+   "vwap": 10003.066193853429
+  },
+  "market_model_version": 1,
+  "result_sha256": "0cb915ec4014678f0b991c1aaa85cc365ddfbeac12f25b1ca2f62741281408b3",
+  "seed": 5,
+  "stopped": null
+ },
+ "stored": {
+  "accounts": [
+   {
+    "agent": 0,
+    "bought": 44,
+    "capital": 100000000,
+    "cash": 110231,
+    "equity": 100000154,
+    "kind": "symmetric_maker",
+    "mark": 10007,
+    "name": "maker",
+    "participant": 1,
+    "pnl": 154,
+    "pnl_currency": 1.54,
+    "position": -11,
+    "sold": 55
+   },
+   {
+    "agent": 1,
+    "bought": 379,
+    "capital": 100000000,
+    "cash": -110231,
+    "equity": 99999846,
+    "kind": "retail",
+    "mark": 10007,
+    "name": "retail",
+    "participant": 2,
+    "pnl": -154,
+    "pnl_currency": -1.54,
+    "position": 11,
+    "sold": 368
+   }
+  ],
+  "arrivals": {},
+  "auctions": [
+   {
+    "imbalance": -53,
+    "kind": "opening",
+    "orders": 13,
+    "price": 10001,
+    "reference": 10000,
+    "rule": "imbalance",
+    "time_ms": 5000,
+    "volume": 16
+   },
+   {
+    "imbalance": 0,
+    "kind": "closing",
+    "orders": 41,
+    "price": null,
+    "reference": 10007,
+    "rule": null,
+    "time_ms": 50000,
+    "volume": 0
+   }
+  ],
+  "book_events": 129,
+  "book_log_sha256": "21ec946faf30ab81c2e302436db6cb5d67e3ef27ce9d1ec6ac8b8077238d401d",
+  "book_rules_version": 2,
+  "config": {
+   "agents": [
+    {
+     "arrival": "fixed",
+     "capital": 1000000.0,
+     "data_delay_ms": 0,
+     "execution": "passive",
+     "half_spread_ticks": 2,
+     "information": "l1",
+     "interval_ms": 1000,
+     "kind": "symmetric_maker",
+     "max_inventory": 2000,
+     "max_open_orders": 20,
+     "name": "maker",
+     "reaction_delay_ms": 0,
+     "seed": null,
+     "size": 100
+    },
+    {
+     "arrival": "poisson",
+     "buy_share": 0.5,
+     "capital": 1000000.0,
+     "data_delay_ms": 0,
+     "execution": "aggressive",
+     "information": "l1",
+     "interval_ms": 700,
+     "kind": "retail",
+     "market_share": 0.3,
+     "max_inventory": 1000000,
+     "max_lots": 80,
+     "max_offset_ticks": 10,
+     "max_open_orders": 50,
+     "name": "retail",
+     "order_ttl_ms": 60000,
+     "reaction_delay_ms": 0,
+     "seed": null
+    }
+   ],
+   "market": {
+    "circuit_breaker_bps": null,
+    "halt_s": 120,
+    "lot_size": 1,
+    "matching": "price_time",
+    "price_scale": 100,
+    "reference_price": 10000,
+    "reopen_auction_s": 30,
+    "static_band_bps": 1000,
+    "tick_size": 1,
+    "volatility_auction_s": 30,
+    "volatility_band_bps": 300
+   },
+   "max_events": 100000,
+   "output": {
+    "snapshot_depth": 3,
+    "snapshot_interval_ms": 2000
+   },
+   "seed": 5,
+   "session": {
+    "auctions": [],
+    "closing_auction_s": 5,
+    "continuous_s": 40,
+    "halts": [],
+    "pre_open_s": 5
+   }
+  },
+  "engine_abi": 2,
+  "events": 151,
+  "market_model_version": 1,
+  "orders": [
+   {
+    "agent": 0,
+    "filled": 99,
+    "open": 0,
+    "orders": 19,
+    "outcomes": {
+     "cancelled:101": 2,
+     "cancelled:32": 17
+    },
+    "submitted": 1900
+   },
+   {
+    "agent": 1,
+    "filled": 747,
+    "open": 0,
+    "orders": 65,
+    "outcomes": {
+     "cancelled:101": 39
+    },
+    "submitted": 2127
+   }
+  ],
+  "phases": [
+   {
+    "cause": "session",
+    "phase": "pre_open",
+    "time_ms": 0
+   },
+   {
+    "cause": "opening",
+    "phase": "continuous",
+    "time_ms": 5000
+   },
+   {
+    "cause": "session",
+    "phase": "closing_auction",
+    "time_ms": 45000
+   },
+   {
+    "cause": "session",
+    "phase": "closed",
+    "time_ms": 50000
+   }
+  ],
+  "result_sha256": "0cb915ec4014678f0b991c1aaa85cc365ddfbeac12f25b1ca2f62741281408b3",
+  "seed": 5,
+  "snapshots": {
+   "columns": [
+    "time_ms",
+    "phase",
+    "bids",
+    "asks",
+    "last",
+    "mid",
+    "indicative_price",
+    "indicative_volume"
+   ],
+   "rows": [
+    [
+     0,
+     "pre_open",
+     [],
+     [],
+     0,
+     null,
+     null,
+     null
+    ],
+    [
+     2000,
+     "pre_open",
+     [
+      [
+       9998,
+       180
+      ],
+      [
+       9997,
+       2
+      ],
+      [
+       9990,
+       64
+      ]
+     ],
+     [
+      [
+       10002,
+       100
+      ],
+      [
+       10003,
+       20
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     0,
+     null,
+     null,
+     null
+    ],
+    [
+     4000,
+     "pre_open",
+     [
+      [
+       10002,
+       16
+      ],
+      [
+       9998,
+       185
+      ],
+      [
+       9997,
+       2
+      ]
+     ],
+     [
+      [
+       10001,
+       69
+      ],
+      [
+       10002,
+       100
+      ],
+      [
+       10003,
+       20
+      ]
+     ],
+     0,
+     null,
+     10001,
+     16
+    ],
+    [
+     6000,
+     "continuous",
+     [
+      [
+       10000,
+       15
+      ],
+      [
+       9998,
+       185
+      ],
+      [
+       9997,
+       2
+      ]
+     ],
+     [
+      [
+       10001,
+       53
+      ],
+      [
+       10003,
+       120
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10001,
+     10000.5,
+     null,
+     null
+    ],
+    [
+     8000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9998,
+       185
+      ],
+      [
+       9997,
+       2
+      ]
+     ],
+     [
+      [
+       10001,
+       3
+      ],
+      [
+       10003,
+       120
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10001,
+     10000.5,
+     null,
+     null
+    ],
+    [
+     10000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9998,
+       185
+      ],
+      [
+       9997,
+       2
+      ]
+     ],
+     [
+      [
+       10001,
+       28
+      ],
+      [
+       10003,
+       120
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10001,
+     10000.5,
+     null,
+     null
+    ],
+    [
+     12000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9998,
+       185
+      ],
+      [
+       9997,
+       2
+      ]
+     ],
+     [
+      [
+       10001,
+       18
+      ],
+      [
+       10003,
+       120
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10001,
+     10000.5,
+     null,
+     null
+    ],
+    [
+     14000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9998,
+       185
+      ],
+      [
+       9997,
+       2
+      ]
+     ],
+     [
+      [
+       10001,
+       18
+      ],
+      [
+       10003,
+       120
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10001,
+     10000.5,
+     null,
+     null
+    ],
+    [
+     16000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9999,
+       100
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10003,
+       19
+      ],
+      [
+       10004,
+       100
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10003,
+     10001.5,
+     null,
+     null
+    ],
+    [
+     18000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9999,
+       100
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10003,
+       19
+      ],
+      [
+       10004,
+       100
+      ],
+      [
+       10005,
+       16
+      ]
+     ],
+     10003,
+     10001.5,
+     null,
+     null
+    ],
+    [
+     20000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9999,
+       100
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10003,
+       19
+      ],
+      [
+       10004,
+       100
+      ],
+      [
+       10005,
+       39
+      ]
+     ],
+     10003,
+     10001.5,
+     null,
+     null
+    ],
+    [
+     22000,
+     "continuous",
+     [
+      [
+       10000,
+       6
+      ],
+      [
+       9999,
+       100
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10003,
+       19
+      ],
+      [
+       10004,
+       100
+      ],
+      [
+       10005,
+       39
+      ]
+     ],
+     10003,
+     10001.5,
+     null,
+     null
+    ],
+    [
+     24000,
+     "continuous",
+     [
+      [
+       10000,
+       106
+      ],
+      [
+       9998,
+       85
+      ],
+      [
+       9997,
+       69
+      ]
+     ],
+     [
+      [
+       10004,
+       56
+      ],
+      [
+       10005,
+       39
+      ],
+      [
+       10007,
+       97
+      ]
+     ],
+     10004,
+     10002.0,
+     null,
+     null
+    ],
+    [
+     26000,
+     "continuous",
+     [
+      [
+       10000,
+       106
+      ],
+      [
+       9999,
+       57
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10004,
+       56
+      ],
+      [
+       10005,
+       39
+      ],
+      [
+       10007,
+       131
+      ]
+     ],
+     10004,
+     10002.0,
+     null,
+     null
+    ],
+    [
+     28000,
+     "continuous",
+     [
+      [
+       10000,
+       106
+      ],
+      [
+       9999,
+       57
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10004,
+       56
+      ],
+      [
+       10005,
+       39
+      ],
+      [
+       10007,
+       131
+      ]
+     ],
+     10004,
+     10002.0,
+     null,
+     null
+    ],
+    [
+     30000,
+     "continuous",
+     [
+      [
+       10000,
+       56
+      ],
+      [
+       9999,
+       57
+      ],
+      [
+       9998,
+       85
+      ]
+     ],
+     [
+      [
+       10004,
+       56
+      ],
+      [
+       10005,
+       39
+      ],
+      [
+       10006,
+       11
+      ]
+     ],
+     10000,
+     10002.0,
+     null,
+     null
+    ],
+    [
+     32000,
+     "continuous",
+     [
+      [
+       10002,
+       46
+      ],
+      [
+       10001,
+       100
+      ],
+      [
+       9999,
+       68
+      ]
+     ],
+     [
+      [
+       10005,
+       53
+      ],
+      [
+       10006,
+       111
+      ],
+      [
+       10007,
+       131
+      ]
+     ],
+     10000,
+     10003.5,
+     null,
+     null
+    ],
+    [
+     34000,
+     "continuous",
+     [
+      [
+       10002,
+       46
+      ],
+      [
+       10001,
+       100
+      ],
+      [
+       10000,
+       73
+      ]
+     ],
+     [
+      [
+       10005,
+       16
+      ],
+      [
+       10006,
+       111
+      ],
+      [
+       10007,
+       131
+      ]
+     ],
+     10005,
+     10003.5,
+     null,
+     null
+    ],
+    [
+     36000,
+     "continuous",
+     [
+      [
+       10002,
+       23
+      ],
+      [
+       10001,
+       100
+      ],
+      [
+       10000,
+       73
+      ]
+     ],
+     [
+      [
+       10005,
+       16
+      ],
+      [
+       10006,
+       111
+      ],
+      [
+       10007,
+       131
+      ]
+     ],
+     10002,
+     10003.5,
+     null,
+     null
+    ],
+    [
+     38000,
+     "continuous",
+     [
+      [
+       10002,
+       23
+      ],
+      [
+       10000,
+       173
+      ],
+      [
+       9999,
+       103
+      ]
+     ],
+     [
+      [
+       10003,
+       15
+      ],
+      [
+       10005,
+       116
+      ],
+      [
+       10006,
+       11
+      ]
+     ],
+     10002,
+     10002.5,
+     null,
+     null
+    ],
+    [
+     40000,
+     "continuous",
+     [
+      [
+       10002,
+       145
+      ],
+      [
+       10000,
+       73
+      ],
+      [
+       9999,
+       103
+      ]
+     ],
+     [
+      [
+       10006,
+       111
+      ],
+      [
+       10007,
+       131
+      ],
+      [
+       10008,
+       127
+      ]
+     ],
+     10005,
+     10004.0,
+     null,
+     null
+    ],
+    [
+     42000,
+     "continuous",
+     [
+      [
+       10003,
+       48
+      ],
+      [
+       10002,
+       145
+      ],
+      [
+       10000,
+       73
+      ]
+     ],
+     [
+      [
+       10006,
+       11
+      ],
+      [
+       10007,
+       231
+      ],
+      [
+       10008,
+       127
+      ]
+     ],
+     10005,
+     10004.5,
+     null,
+     null
+    ],
+    [
+     44000,
+     "continuous",
+     [
+      [
+       10005,
+       35
+      ],
+      [
+       10003,
+       129
+      ],
+      [
+       10002,
+       45
+      ]
+     ],
+     [
+      [
+       10006,
+       11
+      ],
+      [
+       10007,
+       131
+      ],
+      [
+       10008,
+       227
+      ]
+     ],
+     10005,
+     10005.5,
+     null,
+     null
+    ],
+    [
+     46000,
+     "closing_auction",
+     [
+      [
+       10005,
+       135
+      ],
+      [
+       10003,
+       29
+      ],
+      [
+       10002,
+       86
+      ]
+     ],
+     [
+      [
+       10007,
+       120
+      ],
+      [
+       10008,
+       127
+      ],
+      [
+       10009,
+       122
+      ]
+     ],
+     10007,
+     null,
+     null,
+     null
+    ],
+    [
+     48000,
+     "closing_auction",
+     [
+      [
+       10005,
+       135
+      ],
+      [
+       10003,
+       29
+      ],
+      [
+       10002,
+       86
+      ]
+     ],
+     [
+      [
+       10007,
+       120
+      ],
+      [
+       10008,
+       127
+      ],
+      [
+       10009,
+       122
+      ]
+     ],
+     10007,
+     null,
+     null,
+     null
+    ],
+    [
+     50000,
+     "closed",
+     [],
+     [],
+     10007,
+     null,
+     null,
+     null
+    ]
+   ]
+  },
+  "stopped": null,
+  "tape": {
+   "columns": [
+    "time_ms",
+    "price",
+    "quantity",
+    "buyer",
+    "seller",
+    "aggressor",
+    "venue",
+    "buy_order",
+    "sell_order",
+    "mid_before",
+    "mid_after"
+   ],
+   "rows": [
+    [
+     5000,
+     10001,
+     16,
+     1,
+     1,
+     0,
+     "opening",
+     9,
+     10,
+     null,
+     null
+    ],
+    [
+     6148,
+     10000,
+     9,
+     1,
+     1,
+     2,
+     "continuous",
+     13,
+     15,
+     10000.5,
+     10000.5
+    ],
+    [
+     7470,
+     10001,
+     42,
+     1,
+     1,
+     1,
+     "continuous",
+     17,
+     10,
+     10000.5,
+     10000.5
+    ],
+    [
+     7470,
+     10001,
+     8,
+     1,
+     1,
+     1,
+     "continuous",
+     17,
+     11,
+     10000.5,
+     10000.5
+    ],
+    [
+     11115,
+     10001,
+     3,
+     1,
+     1,
+     1,
+     "continuous",
+     20,
+     11,
+     10000.5,
+     10000.5
+    ],
+    [
+     11115,
+     10001,
+     7,
+     1,
+     1,
+     1,
+     "continuous",
+     20,
+     18,
+     10000.5,
+     10000.5
+    ],
+    [
+     14271,
+     10001,
+     18,
+     1,
+     1,
+     1,
+     "continuous",
+     25,
+     18,
+     10000.5,
+     10001.5
+    ],
+    [
+     14271,
+     10003,
+     1,
+     1,
+     1,
+     1,
+     "continuous",
+     25,
+     7,
+     10000.5,
+     10001.5
+    ],
+    [
+     22457,
+     10003,
+     19,
+     1,
+     1,
+     1,
+     "continuous",
+     33,
+     7,
+     10001.5,
+     10002.0
+    ],
+    [
+     22457,
+     10004,
+     44,
+     1,
+     0,
+     1,
+     "continuous",
+     33,
+     27,
+     10001.5,
+     10002.0
+    ],
+    [
+     29793,
+     10000,
+     6,
+     1,
+     1,
+     2,
+     "continuous",
+     13,
+     41,
+     10002.0,
+     10002.0
+    ],
+    [
+     29793,
+     10000,
+     44,
+     0,
+     1,
+     2,
+     "continuous",
+     34,
+     41,
+     10002.0,
+     10002.0
+    ],
+    [
+     33713,
+     10005,
+     16,
+     1,
+     1,
+     1,
+     "continuous",
+     49,
+     2,
+     10003.5,
+     10003.5
+    ],
+    [
+     33713,
+     10005,
+     21,
+     1,
+     1,
+     1,
+     "continuous",
+     49,
+     30,
+     10003.5,
+     10003.5
+    ],
+    [
+     35708,
+     10002,
+     23,
+     1,
+     1,
+     2,
+     "continuous",
+     42,
+     53,
+     10003.5,
+     10003.5
+    ],
+    [
+     38662,
+     10003,
+     15,
+     1,
+     1,
+     1,
+     "continuous",
+     60,
+     54,
+     10002.5,
+     10003.5
+    ],
+    [
+     38908,
+     10005,
+     2,
+     1,
+     1,
+     1,
+     "continuous",
+     61,
+     30,
+     10003.5,
+     10003.5
+    ],
+    [
+     38908,
+     10005,
+     14,
+     1,
+     1,
+     1,
+     "continuous",
+     61,
+     46,
+     10003.5,
+     10003.5
+    ],
+    [
+     38908,
+     10005,
+     11,
+     1,
+     0,
+     1,
+     "continuous",
+     61,
+     57,
+     10003.5,
+     10003.5
+    ],
+    [
+     42252,
+     10003,
+     19,
+     1,
+     1,
+     2,
+     "continuous",
+     68,
+     70,
+     10004.5,
+     10004.5
+    ],
+    [
+     43717,
+     10005,
+     22,
+     1,
+     1,
+     2,
+     "continuous",
+     71,
+     72,
+     10005.5,
+     10005.5
+    ],
+    [
+     44454,
+     10006,
+     11,
+     1,
+     1,
+     1,
+     "continuous",
+     76,
+     39,
+     10005.5,
+     10005.5
+    ],
+    [
+     44454,
+     10006,
+     4,
+     1,
+     1,
+     1,
+     "continuous",
+     76,
+     75,
+     10005.5,
+     10005.5
+    ],
+    [
+     44685,
+     10006,
+     37,
+     1,
+     1,
+     1,
+     "continuous",
+     77,
+     75,
+     10005.5,
+     10006.0
+    ],
+    [
+     44685,
+     10007,
+     11,
+     1,
+     1,
+     1,
+     "continuous",
+     77,
+     16,
+     10005.5,
+     10006.0
+    ]
+   ]
+  }
+ },
+ "stored_sha256": "e11a91779d03fe5ebf2163833a77f2a1473d7906669b2e00f1340274ee97ead3"
+}

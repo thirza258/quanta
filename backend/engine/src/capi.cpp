@@ -72,7 +72,7 @@ const quanta::orderbook::Book& checked(const qs_book* book) {
   return book->book;
 }
 
-static_assert(sizeof(qs_book_config) == 24 && sizeof(qs_book_event) == 72 &&
+static_assert(sizeof(qs_book_config) == 24 && sizeof(qs_book_event) == 80 &&
                   sizeof(qs_book_report) == 112 && sizeof(qs_book_top) == 56 &&
                   sizeof(qs_book_level) == 40 && sizeof(qs_book_order) == 96 &&
                   sizeof(qs_book_account) == 40 && sizeof(qs_book_stats) == 64,

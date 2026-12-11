@@ -140,8 +140,8 @@ def test_a_stored_configuration_replays_bit_for_bit(baseline):
     assert replayed["result_sha256"] == result["result_sha256"]
     assert again.book_log == sim.book_log
     # The record names the model, the book rules and the engine it ran under.
-    assert (result["market_model_version"], result["book_rules_version"]) == (1, 2)
-    assert result["engine_abi"] == 2
+    assert (result["market_model_version"], result["book_rules_version"]) == (2, 3)
+    assert result["engine_abi"] == 3
 
 
 # ---------------------------------------------------------------------------
@@ -529,7 +529,7 @@ def test_the_api_runs_stores_pages_and_replays_a_simulation(client):
     assert created.headers["cache-control"] == "no-store"
     made = created.json()
     assert made["simulated"] is True and "Simulated" in made["label"]
-    assert (made["market_model_version"], made["book_rules_version"]) == (1, 2)
+    assert (made["market_model_version"], made["book_rules_version"]) == (2, 3)
     assert made["headline"]["trades"] > 0 and made["stopped"] is None
 
     listed = client.get(MARKETS).json()

@@ -356,3 +356,70 @@
   align-items: center;
   min-height: 24px;
 }
+
+/* A panel heading with a control beside it (bar interval, L3 levels). */
+.ms-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+.ms-heading h2 {
+  margin: 0;
+}
+.ms-heading + * {
+  margin-top: var(--space-2);
+}
+
+/* L3: one row per resting order, grouped under its price level. */
+.ms-l3 {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-dense);
+}
+.ms-l3 th {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.ms-l3 td {
+  text-align: right;
+  padding: 1px 6px;
+}
+.ms-l3 tr.level td {
+  text-align: left;
+  font-weight: var(--weight-semibold);
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.ms-l3 tr.level.ask td {
+  color: var(--ms-ask);
+}
+.ms-l3 tr.level.bid td {
+  color: var(--ms-bid);
+}
+.ms-l3 tr.mine td {
+  background: var(--info-soft);
+  font-weight: var(--weight-semibold);
+}
+.ms-l3 tr.spread td {
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  border-top: 1px dashed var(--border);
+}
+.ms-tape tr.rejected td {
+  color: var(--negative);
+}
+.ms-l3-scroll {
+  max-height: 560px;
+  overflow: auto;
+}

@@ -25,7 +25,7 @@ import numpy as np
 
 from quanta.domain.errors import DomainError
 
-ABI_VERSION = 2
+ABI_VERSION = 3
 _NAME = "libquanta_sim.dylib" if sys.platform == "darwin" else "libquanta_sim.so"
 LIBRARY = Path(__file__).resolve().parents[2] / "engine" / "build" / _NAME
 EASTERN = ZoneInfo("America/New_York")

@@ -13,6 +13,11 @@ import {
   type Shade,
 } from "@/features/marketsim/components/charts";
 import { depthLadder } from "@/features/marketsim/model/book";
+import {
+  Candles,
+  L3Panel,
+  UserOrdersPanel,
+} from "@/features/marketsim/components/orders";
 import { describeCode, outcomeText } from "@/features/marketsim/model/codes";
 import { sessionEnd } from "@/features/marketsim/model/config";
 import {
@@ -25,6 +30,7 @@ import {
   simTime,
   whole,
 } from "@/features/marketsim/model/format";
+import { userEvents } from "@/features/marketsim/model/orders";
 import {
   clampIndex,
   indexAtTime,
@@ -67,7 +73,8 @@ function timelineClass(phase: string): string {
   return "call";
 }
 
-/** A stored simulation, replayed by moving through its L2 snapshots. */
+/** A stored simulation, replayed by moving through its L2 snapshots, with the
+ * L3 queue rebuilt at the cursor (market model 2). */
 export default function WorkspacePage() {
   const { simulationId = "" } = useParams();
   const simulation = useLoad(
@@ -308,6 +315,8 @@ function Workspace({
   const orders = new Map(sim.orders.map((o) => [o.agent, o]));
   const m = analytics.market;
   const jump = (t: number) => setIndex(indexAtTime(snapshots, t));
+  const mine = useMemo(() => userEvents(sim.user), [sim.user]);
+  const charged = sim.accounts.some((a) => a.fees);
   const atEnd = at >= n - 1;
 
   return (
@@ -518,6 +527,49 @@ function Workspace({
         </section>
       </div>
 
+      <div className="ms-grid">
+        <section className="dl-panel" aria-label="Candles">
+          <Candles
+            tape={tape}
+            scale={scale}
+            cursor={time}
+            endMs={endMs}
+            digits={digits}
+          />
+        </section>
+        <section className="dl-panel" aria-label="L3 order book">
+          <h2>Order book · L3 queues</h2>
+          <L3Panel
+            simulationId={sim.id}
+            index={at}
+            playing={playing}
+            available={Boolean(sim.l3_available)}
+            scale={scale}
+          />
+        </section>
+      </div>
+
+      {sim.user ? (
+        <section className="dl-panel" aria-label="Your orders">
+          <h2>
+            Your orders · {sim.user.name} at T+{simTime(time)}
+          </h2>
+          <UserOrdersPanel
+            user={sim.user}
+            events={mine}
+            time={time}
+            scale={scale}
+            codes={codes}
+            onJump={jump}
+          />
+          <p className="dl-muted">
+            Click a reference to jump to the snapshot where the order was sent.
+            A rejection or a refused amend gives the book&apos;s or the
+            simulator&apos;s code and why.
+          </p>
+        </section>
+      ) : null}
+
       <div className="ms-grid-2">
         <section className="dl-panel">
           <h2>Trade tape · to the cursor, newest first</h2>
@@ -532,6 +584,7 @@ function Workspace({
                   <th>Agent</th>
                   <th>Inventory</th>
                   <th>P&amp;L</th>
+                  {charged ? <th>Fees</th> : null}
                   <th>Bought</th>
                   <th>Sold</th>
                 </tr>
@@ -555,6 +608,7 @@ function Workspace({
                     <td className={p.pnl < 0 ? "rl-loss" : undefined}>
                       {priceText(p.pnl, scale)}
                     </td>
+                    {charged ? <td>{priceText(p.fees, scale)}</td> : null}
                     <td>{whole(p.bought)}</td>
                     <td>{whole(p.sold)}</td>
                   </tr>
@@ -564,8 +618,9 @@ function Workspace({
           </div>
           <p className="dl-muted">
             Rebuilt from the tape to the cursor and marked at the last trade
-            (the reference price before any). P&amp;L is cash plus inventory at
-            the mark, in currency; at the end it equals the stored accounts.
+            (the reference price before any). P&amp;L is cash less fees plus
+            inventory at the mark, in currency; at the end it equals the stored
+            accounts.
           </p>
         </section>
       </div>
@@ -607,6 +662,7 @@ function Workspace({
                 <th>Final inventory</th>
                 <th>Max |inventory|</th>
                 <th>P&amp;L</th>
+                {charged ? <th>Fees</th> : null}
                 <th>Orders</th>
                 <th>Submitted</th>
                 <th>Filled</th>
@@ -635,6 +691,7 @@ function Workspace({
                   <td className={p.pnl < 0 ? "rl-loss" : undefined}>
                     {priceText(p.pnl, scale)}
                   </td>
+                  {charged ? <td>{priceText(p.fees ?? 0, scale)}</td> : null}
                   <td>{whole(p.orders)}</td>
                   <td>{whole(p.submitted)}</td>
                   <td>{whole(orders.get(p.agent)?.filled)}</td>
@@ -672,6 +729,8 @@ function Workspace({
                   <th>Avg price</th>
                   <th>Slippage</th>
                   <th>Spread cost</th>
+                  {charged ? <th>Fees</th> : null}
+                  {charged ? <th>Total cost</th> : null}
                   <th>Participation</th>
                   <th>Immediate</th>
                   <th>Temporary</th>
@@ -695,6 +754,8 @@ function Workspace({
                     <td>{priceText(e.average_price, scale)}</td>
                     <td>{bps(e.slippage_bps)}</td>
                     <td>{bps(e.spread_cost_bps)}</td>
+                    {charged ? <td>{bps(e.fee_bps ?? null)}</td> : null}
+                    {charged ? <td>{bps(e.total_cost_bps ?? null)}</td> : null}
                     <td>{share(e.participation)}</td>
                     <td>{bps(e.immediate_impact_bps)}</td>
                     <td>{bps(e.temporary_impact_bps)}</td>
@@ -710,7 +771,9 @@ function Workspace({
         )}
         <p className="dl-muted">
           Positive slippage is a cost to the agent, against the mid at its first
-          order. Impacts are signed in the agent&apos;s direction.
+          order. Fees are in bp of the filled quantity at that mid; total cost
+          is slippage plus fees. Impacts are signed in the agent&apos;s
+          direction.
         </p>
       </section>
       <div className="ms-grid-2">
@@ -999,11 +1062,6 @@ function Ladder({
         Bid depth {whole(ladder.bidDepth)} · ask depth {whole(ladder.askDepth)}{" "}
         · imbalance {ladder.imbalance === null ? "—" : share(ladder.imbalance)}{" "}
         · last {snapshot?.last ? priceText(snapshot.last, scale) : "—"}
-      </p>
-      <p className="dl-muted" style={{ marginBottom: 0 }}>
-        L3 (individual orders and queue position) is not shown: a stored
-        simulation keeps L2 snapshots only, price levels with their visible
-        quantity, so order-level queues cannot be rebuilt from it.
       </p>
     </>
   );

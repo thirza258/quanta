@@ -1,7 +1,7 @@
 """A pure-Python limit order book, the oracle the C++ book is held to.
 
 It implements docs/ORDER_BOOK.md without looking at backend/engine/src/orderbook.cpp
-and without its data structures. There are no price levels or queues here: one
+and without its data structures, pegged orders included. There are no price levels or queues here: one
 dict holds every resting order, and whenever priority matters the orders are
 filtered and sorted afresh. That is slow and deliberately plain, so a
 disagreement with the engine points at a rule rather than at shared
@@ -13,6 +13,7 @@ If the two disagree, docs/ORDER_BOOK.md decides which is wrong.
 
 from quanta.engine.orderbook import (
     MAX_FILLS,
+    MAX_PEG_OFFSET,
     MAX_PRICE,
     MAX_QUANTITY,
     PRIORITY_LOST,
@@ -36,6 +37,7 @@ from quanta.engine.orderbook import Report as _Report
 INT64 = (-(2**63), 2**63 - 1)
 STOPS = (OrderType.STOP, OrderType.STOP_LIMIT)
 ANY_PRICE = (OrderType.MARKET, OrderType.STOP)
+PEGS = (OrderType.PEG_PRIMARY, OrderType.PEG_MIDPOINT)
 
 
 class _Order:
@@ -52,6 +54,8 @@ class _Order:
         "filled",
         "stamp",
         "waiting",
+        "cap",
+        "offset",
     )
 
     def __init__(self, oid, event):
@@ -59,7 +63,7 @@ class _Order:
         self.participant = event.participant
         self.side = event.side
         self.type = event.type
-        self.price = event.price
+        self.price = 0 if event.type in PEGS else event.price
         self.stop_price = event.stop_price
         self.display = event.display
         self.open = event.quantity
@@ -67,10 +71,12 @@ class _Order:
         self.filled = 0
         self.stamp = 0
         self.waiting = False
+        self.cap = event.price if event.type in PEGS else 0
+        self.offset = event.peg_offset
 
     @property
     def hidden(self):
-        return self.type == OrderType.HIDDEN
+        return self.type in (OrderType.HIDDEN, OrderType.PEG_MIDPOINT)
 
 
 def _int64(value):
@@ -95,6 +101,9 @@ class ReferenceBook:
         self.marked = set()  # stops triggered, not yet released
         self.out = []
         self.fills = 0  # fills made by the current event, for the fill cap
+        self.pegs = set()  # live pegged orders
+        self.parked = set()  # pegged orders without a price
+        self.reference = (0, 0)  # the reference the pegs were last priced against
 
     # ------------------------------------------------------------------ events
 
@@ -114,6 +123,7 @@ class ReferenceBook:
             self._cancel(event)
         else:
             self._report(ReportKind.REJECTED, reason=Reason.INVALID_EVENT)
+        self._reprice()
         return list(self.out)
 
     def _report(
@@ -151,7 +161,7 @@ class ReferenceBook:
     def _submit_reason(self, e):
         if e.side not in (Side.BUY, Side.SELL):
             return Reason.INVALID_SIDE
-        if not OrderType.MARKET <= e.type <= OrderType.HIDDEN:
+        if not OrderType.MARKET <= e.type <= OrderType.PEG_MIDPOINT:
             return Reason.INVALID_TYPE
         if e.participant < 0:
             return Reason.INVALID_PARTICIPANT
@@ -162,6 +172,8 @@ class ReferenceBook:
         if e.type in ANY_PRICE:
             if e.price != 0:
                 return Reason.INVALID_PRICE
+        elif e.type in PEGS and e.price == 0:
+            pass  # a peg without a cap
         else:
             if not 1 <= e.price <= MAX_PRICE:
                 return Reason.INVALID_PRICE
@@ -179,6 +191,11 @@ class ReferenceBook:
                 return Reason.INVALID_DISPLAY
         elif e.display != 0:
             return Reason.INVALID_DISPLAY
+        if e.type == OrderType.PEG_PRIMARY:
+            if not -MAX_PEG_OFFSET <= e.peg_offset <= MAX_PEG_OFFSET:
+                return Reason.INVALID_PEG_OFFSET
+        elif e.peg_offset != 0:
+            return Reason.INVALID_PEG_OFFSET
         if e.type == OrderType.POST_ONLY and self._crosses(e.side, e.price):
             return Reason.POST_ONLY_WOULD_CROSS
         return Reason.NONE
@@ -226,6 +243,24 @@ class ReferenceBook:
                 0,
             )
             del self.live[oid]
+        elif order.type in PEGS:
+            self.pegs.add(oid)
+            order.price = self._peg_price(order, *self._reference())
+            self._report(
+                ReportKind.REPRICED,
+                0,
+                0,
+                oid,
+                order.participant,
+                order.side,
+                order.price,
+                order.open,
+                order.open,
+            )
+            if order.price:
+                self._aggress(order)
+            else:
+                self.parked.add(oid)
         else:
             self._aggress(order)
         self._release()
@@ -239,7 +274,7 @@ class ReferenceBook:
         order = self.live.get(e.order_id)
         if order is None:
             return Reason.ORDER_CLOSED
-        if order.waiting:
+        if order.waiting or order.type in PEGS:
             return Reason.NOT_AMENDABLE
         if not 1 <= e.quantity <= MAX_QUANTITY:
             return Reason.INVALID_QUANTITY
@@ -544,6 +579,81 @@ class ReferenceBook:
     def _forget(self, order):
         self.live.pop(order.id, None)
         self.resting.pop(order.id, None)
+        self.pegs.discard(order.id)
+        self.parked.discard(order.id)
+
+    # -------------------------------------------------------------------- pegs
+
+    def _reference(self):
+        """The best displayed bid and ask among orders that are not pegged (0 for none)."""
+        best = {Side.BUY: 0, Side.SELL: 0}
+        for o in self.resting.values():
+            if o.type in PEGS or o.visible == 0:
+                continue
+            now = best[o.side]
+            if not now or (o.price > now if o.side == Side.BUY else o.price < now):
+                best[o.side] = o.price
+        return best[Side.BUY], best[Side.SELL]
+
+    def _peg_price(self, order, bid, ask):
+        buy = order.side == Side.BUY
+        if order.type == OrderType.PEG_PRIMARY:
+            if buy:
+                if not bid:
+                    return 0
+                price = bid + order.offset * self.tick
+                if ask:
+                    price = min(price, ask - self.tick)
+            else:
+                if not ask:
+                    return 0
+                price = ask - order.offset * self.tick
+                if bid:
+                    price = max(price, bid + self.tick)
+        else:
+            if not bid or not ask or bid >= ask:
+                return 0
+            ticks = (ask - bid) // self.tick
+            half = ticks // 2 * self.tick
+            price = bid + half if buy else ask - half
+        if order.cap:
+            price = min(price, order.cap) if buy else max(price, order.cap)
+        return price if 1 <= price <= MAX_PRICE else 0
+
+    def _reprice(self):
+        """While the reference has moved, re-price every peg whose price changes, in
+        id order, against the reference as it stood when the pass began."""
+        while True:
+            bid, ask = self._reference()
+            if (bid, ask) == self.reference:
+                return
+            self.reference = (bid, ask)
+            for oid in sorted(self.pegs):
+                order = self.live.get(oid)
+                if order is None:
+                    continue
+                target = self._peg_price(order, bid, ask)
+                if target == order.price:
+                    continue
+                self.resting.pop(oid, None)
+                self.parked.discard(oid)
+                order.price, order.visible, order.stamp = target, 0, 0
+                self._report(
+                    ReportKind.REPRICED,
+                    0,
+                    PRIORITY_LOST,
+                    oid,
+                    order.participant,
+                    order.side,
+                    target,
+                    order.open,
+                    order.open,
+                )
+                if target:
+                    self._aggress(order)
+                else:
+                    self.parked.add(oid)
+            self._release()
 
     @staticmethod
     def _through(stop, low, high):
@@ -627,7 +737,7 @@ class ReferenceBook:
         return Top(bid, bid_qty, ask, ask_qty, spread, *self.last)
 
     def stops(self):
-        waiting = sorted(oid for oid, o in self.live.items() if o.waiting)
+        waiting = sorted(oid for oid, o in self.live.items() if o.waiting or oid in self.parked)
         out = []
         for oid in waiting:
             o = self.live[oid]

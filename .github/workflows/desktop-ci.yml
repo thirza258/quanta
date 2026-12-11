@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "desktop/**"
+      # The desktop compiles the engine's sources (desktop/CMakeLists.txt), so an
+      # engine change has to build on every desktop platform too.
+      - "backend/engine/**"
       - ".github/workflows/desktop-ci.yml"
       # The desktop's palette is generated from the web's tokens, so a change
       # there has to run the drift test even when no desktop file is touched.
@@ -12,6 +15,9 @@ on:
   pull_request:
     paths:
       - "desktop/**"
+      # The desktop compiles the engine's sources (desktop/CMakeLists.txt), so an
+      # engine change has to build on every desktop platform too.
+      - "backend/engine/**"
       - ".github/workflows/desktop-ci.yml"
       - "frontend/src/styles/tokens.css"
   workflow_dispatch:

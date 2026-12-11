@@ -1,6 +1,6 @@
 # Limit order book and matching engine
 
-Milestone M9 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSIS.md#phase-4-institutional-market-simulator)) adds a limit order book and matching engine to the C++ engine. It is separate from the paper-trading engine: that engine, its ABI functions and every stored run are unchanged. M10 drives the book with seeded agents, sessions and call auctions, and records a market-model version per simulation ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md)); M10 also added the fill cap below (rules version 2). M13 adds the interface.
+Milestone M9 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSIS.md#phase-4-institutional-market-simulator)) adds a limit order book and matching engine to the C++ engine. It is separate from the paper-trading engine: that engine, its ABI functions and every stored run are unchanged. M10 drives the book with seeded agents, sessions and call auctions, and records a market-model version per simulation ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md)); M10 also added the fill cap below (rules version 2). M13 adds the interface. Build-queue item 5 of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) adds [pegged orders](#pegged-orders) (rules version 3, log format 2, ABI 3).
 
 | Part | Where |
 | --- | --- |
@@ -33,7 +33,7 @@ A book changes only through events, applied one at a time:
 
 | Kind | Code | Fields read |
 | --- | --- | --- |
-| Submit | 1 | `side`, `type`, `participant`, `price`, `stop_price`, `quantity`, `display` |
+| Submit | 1 | `side`, `type`, `participant`, `price`, `stop_price`, `quantity`, `display`, `peg_offset` |
 | Amend | 2 | `order_id`, `price`, `quantity` |
 | Cancel | 3 | `order_id` |
 
@@ -46,19 +46,20 @@ A book changes only through events, applied one at a time:
 
 - **Price first.** The best price is the highest bid and the lowest ask.
 - **Two tiers at each price level:**
-  - the **displayed tier**: limit, post-only and iceberg orders, and stop-limit orders that have triggered and are resting;
-  - the **hidden tier**: hidden orders.
+  - the **displayed tier**: limit, post-only and iceberg orders, primary pegs, and stop-limit orders that have triggered and are resting;
+  - the **hidden tier**: hidden orders and midpoint pegs.
 
   The displayed tier always trades before the hidden tier at the same price.
 - **Priority stamps.** Within a tier, orders are ordered by a priority stamp. The stamp comes from a book-wide counter and is taken in three cases:
   - when an order starts to rest;
   - when an amend makes it lose priority;
-  - when an iceberg replenishes.
+  - when an iceberg replenishes;
+  - when a pegged order is re-priced.
 - **Queue position** is an order's 0-based place in its level: the displayed tier in stamp order, then the hidden tier in stamp order.
 
 ## Matching
 
-An incoming order is the **aggressor**. The aggressor can be a new order, an amended order whose price changed, or a stop that has just triggered.
+An incoming order is the **aggressor**. The aggressor can be a new order, an amended order whose price changed, a stop that has just triggered, or a pegged order that has just been re-priced.
 
 - It meets the opposite side's best level while three conditions hold:
   - it still has open quantity;
@@ -134,14 +135,15 @@ The cap never fails the book.
 | Stop-limit | 7 | Waits like a stop. When it triggers, it acts as a limit order at its `price`, and any remainder rests. |
 | Iceberg | 8 | A limit order that shows `display` at a time. `display` must be from 1 lot to the order's quantity, in whole lots. An aggressive iceberg matches its whole quantity. When it rests, it shows `min(display, open)`, and it replenishes as described under [Matching](#matching). |
 | Hidden | 9 | A limit order that shows nothing. It rests in the hidden tier, behind displayed orders at the same price. |
-
-**Pegged orders are not implemented.** PRD §5.2 makes them optional.
+| Primary peg | 10 | Priced from the same side's reference plus `peg_offset` ticks, displayed, and re-priced when the reference moves. `price` is an optional cap. See [Pegged orders](#pegged-orders). |
+| Midpoint peg | 11 | Priced at the midpoint of the reference, not displayed, and re-priced when the reference moves. `price` is an optional cap. See [Pegged orders](#pegged-orders). |
 
 **Fields a type does not use must be 0:**
 
-- `price`, for market and stop orders;
+- `price`, for market and stop orders; for a pegged order it is the cap, where 0 means none;
 - `stop_price`, for anything that is not a stop;
-- `display`, for anything that is not an iceberg.
+- `display`, for anything that is not an iceberg;
+- `peg_offset`, for anything that is not a primary peg.
 
 **Stop triggers.** A stop reacts only to trades.
 
@@ -156,11 +158,44 @@ The cap never fails the book.
   Its trades can mark further stops. The release loop continues until no stop is marked.
 - **Not in the book.** A waiting stop does not appear in L1, L2 or L3. `stops()` lists waiting stops.
 
+### Pegged orders
+
+PRD §5.2 lists pegged orders as optional; they were added by user decision on 2026-12-10. The cited rules describe how exchanges peg; the rows marked *engine choice* are this engine's own simplifications, not exchange conventions.
+
+**Reference prices.** A peg follows the **reference bid** and **reference ask**: the best price of each side that holds a displayed (visible quantity above 0) order that is not itself pegged. 0 means the side has none. *Engine choice:* exchanges peg to the national best bid and offer across venues ([Nasdaq Rule 4703(d)](https://www.govinfo.gov/content/pkg/FR-2016-11-22/html/2016-28037.htm); [Cboe BZX Rule 11.9(c)](https://cdn.cboe.com/resources/regulation/rule_book/BZX_Exchange_Rulebook.pdf)). This book is a single venue, so its reference is its own displayed quote, and pegs are left out of it so that no peg follows itself or another peg. L1 (`top()`) can therefore differ from the reference when a primary peg is the best displayed order.
+
+**Prices,** with `tick` the book's tick size:
+
+| Type | Buy | Sell |
+| --- | --- | --- |
+| Primary peg | `bid + peg_offset × tick`, at most `ask − tick` when there is an ask | `ask − peg_offset × tick`, at least `bid + tick` when there is a bid |
+| Midpoint peg | `bid + half` | `ask − half` |
+
+- `half = floor((ask − bid) / tick / 2) × tick`.
+- **Offset.** `peg_offset` is in ticks, from −1 000 000 to 1 000 000 (`QS_BOOK_MAX_PEG_OFFSET`). A positive offset is aggressive (towards the other side), a negative one passive. Nasdaq Rule 4703(d) allows both and no offset on a midpoint peg. *Difference:* Cboe BZX Rule 11.9(c) requires a displayed primary peg's offset to leave it at or behind the same-side inside quote; this engine allows aggressive offsets on a displayed primary peg.
+- **Never locks or crosses.** *Engine choice:* a primary peg stops one tick short of the other side's reference, whatever its offset.
+- **Odd spreads.** The rules cited price a midpoint peg at the midpoint itself, which can fall between ticks. *Engine choice:* every price here stays on the tick grid, so when the spread is an odd number of ticks a buy rounds down and a sell rounds up, away from the other side. Two midpoint pegs on opposite sides then do not meet.
+- **Cap.** A buy is priced at most its cap and a sell at least its cap, when a cap is set (Nasdaq Rule 4703(d): a pegged order may have a limit price). A peg never trades through its cap.
+- **No price.** A primary peg needs a reference on its own side. A midpoint peg needs both, with `bid < ask`, so it never executes in a locked or crossed market (BZX Rule 11.9(c) makes a midpoint peg ineligible to execute when the market is crossed). Without them the peg waits off the book at price 0 (**parked**).
+
+**Lifecycle.**
+
+- **Entry.** `ACCEPTED` reports the cap in its price field. Then `REPRICED` (flags 0) gives the first price, or 0 for a parked peg. A priced peg then acts as an aggressor like a limit order at that price, and its remainder rests: a primary peg in the displayed tier, showing its whole open quantity; a midpoint peg in the hidden tier, showing nothing (both rules cited: a midpoint peg is not displayed).
+- **Re-pricing.** After every event, and while the reference differs from the one the pegs were last priced at, the engine takes the open pegs in order-id order. Each peg whose price would change:
+  1. leaves its queue, or stops being parked;
+  2. gets a `REPRICED` report with flag `PRIORITY_LOST` and the new price (0 if it parks);
+  3. if priced, acts as an aggressor and rests its remainder with a new priority stamp, behind the orders already at that price.
+
+  The pass then releases any stops its trades marked. Trades in a pass can move the reference, so the loop repeats until the reference is unchanged. BZX Rule 11.9(c) gives a pegged order a new timestamp each time it is adjusted; the loss of priority here follows that.
+- **Not amendable.** An amend of a pegged order is rejected with `NOT_AMENDABLE`: cancel it and submit a new one.
+- **Cancel** removes a resting or parked peg.
+- **Views.** A resting primary peg appears in L1, L2 and L3 like a limit order. A resting midpoint peg appears like a hidden order. A parked peg appears only in `stops()`, at price 0.
+
 ## Amend and cancel
 
 An amend names an order, a new limit `price` and a new **open** quantity: the quantity still to trade, not a new total. To remove everything, use cancel.
 
-- **Which orders.** Only orders resting in the book can be amended. A waiting stop cannot (`NOT_AMENDABLE`): cancel it and submit a new one.
+- **Which orders.** Only orders resting in the book can be amended. A waiting stop or a pegged order cannot (`NOT_AMENDABLE`): cancel it and submit a new one.
 - **Keeps priority:** the price is unchanged and the open quantity is unchanged or lower.
   - The open quantity is set to the new value.
   - The visible quantity becomes `min(visible, new open)`; for a hidden order it stays 0.
@@ -180,13 +215,13 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
 | --- | --- |
 | `sequence` | Report sequence number, from 1, with no gaps |
 | `event` | Sequence number of the event that produced it |
-| `kind` | `ACCEPTED` 1, `REJECTED` 2, `FILL` 3, `CANCELLED` 4, `AMENDED` 5, `TRIGGERED` 6, `REPLENISHED` 7 |
+| `kind` | `ACCEPTED` 1, `REJECTED` 2, `FILL` 3, `CANCELLED` 4, `AMENDED` 5, `TRIGGERED` 6, `REPLENISHED` 7, `REPRICED` 8 |
 | `reason` | Reason code for `REJECTED` and `CANCELLED`, otherwise 0 |
 | `side` | The order's side (1 buy, 2 sell). For a fill, the aggressor's side |
-| `flags` | 1 (`PRIORITY_LOST`) on `AMENDED` and `REPLENISHED` when the order went to the back of its queue |
+| `flags` | 1 (`PRIORITY_LOST`) on `AMENDED` and `REPLENISHED` when the order went to the back of its queue, and on every `REPRICED` after a peg's entry |
 | `order_id`, `participant` | The order and its owner. For a fill, the aggressor |
-| `price` | For a fill, the execution price. Otherwise the order's limit price (0 for market and stop orders) |
-| `quantity` | `FILL`: quantity executed. `ACCEPTED` and `REJECTED`: quantity requested. `CANCELLED`: open quantity removed. `AMENDED`: open quantity before the amend. `TRIGGERED`: open quantity. `REPLENISHED`: size of the new slice |
+| `price` | For a fill, the execution price. For `REPRICED`, the peg's new price (0 when parked). Otherwise the order's limit price (0 for market and stop orders; a pegged order's cap on `ACCEPTED` and `REJECTED`) |
+| `quantity` | `FILL`: quantity executed. `ACCEPTED` and `REJECTED`: quantity requested. `CANCELLED`: open quantity removed. `AMENDED`: open quantity before the amend. `TRIGGERED` and `REPRICED`: open quantity. `REPLENISHED`: size of the new slice |
 | `remaining` | The order's open quantity after this report |
 | `resting_order`, `resting_participant`, `resting_remaining` | For a fill only: the passive order, its owner, and its open quantity after the fill |
 
@@ -196,10 +231,12 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
   - `REJECTED`, which ends the event;
   - or `ACCEPTED`, then one of three outcomes:
     - a stop that waits: nothing more for this order;
+    - a pegged order: `REPRICED`, then, if it has a price, its fills and replenishments as for a limit order;
     - a FOK that cannot fill: `CANCELLED`;
     - a FOK over the fill bound: `CANCELLED` with `FILL_LIMIT`;
     - otherwise: the fills, with any `REPLENISHED` reports where they happen, then a `CANCELLED` for a market or IOC remainder, or for any remainder the fill cap stopped.
   - Then each released stop: `TRIGGERED`, its fills, and its own `CANCELLED` if it has a remainder.
+- **After any event:** the re-pricing passes, each peg's `REPRICED` followed by its fills, then the stops each pass released.
 - **Amend:**
   - `REJECTED`;
   - or `AMENDED`, then any fills and released stops, as for a submit.
@@ -211,19 +248,20 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
 | --- | --- | --- |
 | 1 | `INVALID_EVENT` | Unknown event kind |
 | 2 | `INVALID_SIDE` | Side is not 1 or 2 |
-| 3 | `INVALID_TYPE` | Type is not 1-9 |
+| 3 | `INVALID_TYPE` | Type is not 1-11 |
 | 4 | `INVALID_PARTICIPANT` | Participant is negative |
 | 5 | `INVALID_QUANTITY` | Quantity not in 1..10^9 |
 | 6 | `LOT_SIZE` | Quantity is not a multiple of the lot size |
-| 7 | `INVALID_PRICE` | Price not in 1..10^9, or not 0 for a market or stop order |
-| 8 | `TICK_SIZE` | Price is not a multiple of the tick size |
+| 7 | `INVALID_PRICE` | Price not in 1..10^9, or not 0 for a market or stop order (0, no cap, is allowed for a pegged order) |
+| 8 | `TICK_SIZE` | Price (or a peg's cap) is not a multiple of the tick size |
 | 9 | `INVALID_STOP_PRICE` | Stop price not in 1..10^9 for a stop, or not 0 for other types |
 | 10 | `STOP_TICK_SIZE` | Stop price is not a multiple of the tick size |
 | 11 | `INVALID_DISPLAY` | Iceberg display not a whole number of lots from 1 lot to the quantity, or display set on another type |
 | 12 | `POST_ONLY_WOULD_CROSS` | A post-only submit or amend would trade |
 | 13 | `UNKNOWN_ORDER` | Amend or cancel names an id that was never an order |
 | 14 | `ORDER_CLOSED` | Amend or cancel names an order that is filled, cancelled or rejected |
-| 15 | `NOT_AMENDABLE` | Amend names a waiting stop |
+| 15 | `NOT_AMENDABLE` | Amend names a waiting stop or a pegged order |
+| 16 | `INVALID_PEG_OFFSET` | Peg offset outside ±1 000 000 ticks on a primary peg, or not 0 on another type |
 | 32 | `CANCEL_REQUESTED` | Cancelled by a cancel event |
 | 33 | `UNFILLED_IOC` | IOC remainder |
 | 34 | `UNFILLED_MARKET` | Remainder of a market order or triggered stop when the opposite side ran out |
@@ -232,13 +270,13 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
 
 **Validation order.** Validation stops at the first failure, checked in this order:
 
-- **Submit:** side, type, participant, quantity range, lot, price, tick, stop price, stop tick, display, post-only crossing.
+- **Submit:** side, type, participant, quantity range, lot, price, tick, stop price, stop tick, display, peg offset, post-only crossing.
 - **Amend:** unknown, closed, amendable, quantity range, lot, price, tick, post-only crossing.
 
 ## Views
 
 - **L1** (`Book.top()`, C `qs_book_l1`):
-  - the best displayed bid and ask, with their visible quantities;
+  - the best displayed bid and ask, with their visible quantities (a primary peg counts; the [peg reference](#pegged-orders) does not include it);
   - the spread;
   - the last trade's price and quantity.
 
@@ -255,7 +293,7 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
   - its filled quantity, priority stamp and queue position.
 
   `orders(public=True)` is what a market-data feed would show: only orders with a visible quantity, and only that quantity.
-- **Waiting stops** (`Book.stops()`, C `qs_book_stops`): position -1, priority 0.
+- **Waiting stops and parked pegs** (`Book.stops()`, C `qs_book_stops`): position -1, priority 0, visible 0. A parked peg has price 0.
 - **Accounts** (`Book.accounts()`, C `qs_book_accounts`): for every participant with at least one fill, in participant order:
   - position: bought minus sold;
   - cash: sales proceeds minus purchase costs, in price units × quantity;
@@ -274,7 +312,7 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
   - IOC and market remainders;
   - FOK kills;
   - amend reductions.
-- **Open** includes waiting stops.
+- **Open** includes waiting stops and parked pegs.
 - A rejected submit contributes its quantity to **rejected** and nothing else.
 
 Summed over the book, submitted = filled + open + cancelled + rejected. The property tests check this after every event.
@@ -288,15 +326,15 @@ Format, little-endian, 48-byte header:
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 8 | Magic `QSBOOKLG` |
-| 8 | 4 | Log format, `1` |
-| 12 | 4 | Matching rules version, `2` |
+| 8 | 4 | Log format, `2` |
+| 12 | 4 | Matching rules version, `3` |
 | 16 | 8 | `tick_size` (int64) |
 | 24 | 8 | `lot_size` (int64) |
 | 32 | 8 | `matching` (int64) |
 | 40 | 8 | Event count `n` (uint64) |
-| 48 | 72 × n | Events |
+| 48 | 80 × n | Events |
 
-Each event is nine int64 values: `kind`, `side`, `type`, `order_id`, `participant`, `price`, `stop_price`, `quantity`, `display`. Events are stored as they were applied, except that a submit's `order_id` is the id it was given. Rejected events are kept, so a replay reproduces their reports too.
+Each event is ten int64 values: `kind`, `side`, `type`, `order_id`, `participant`, `price`, `stop_price`, `quantity`, `display`, `peg_offset`. Log format 1 (M9 and M10) had nine, without `peg_offset`; it is refused, as its rules version is. Events are stored as they were applied, except that a submit's `order_id` is the id it was given. Rejected events are kept, so a replay reproduces their reports too.
 
 **Load checks.** `load()` (C `qs_book_load`) refuses six kinds of log:
 
@@ -307,7 +345,7 @@ Each event is nine int64 values: `kind`, `side`, `type`, `order_id`, `participan
 - a length that does not match the count;
 - a submit whose stored id is not its sequence number.
 
-**Rules version.** The rules version (`QS_BOOK_RULES_VERSION`) changes whenever a change to these rules would make an existing log produce different reports. A log written under one rules version is never replayed under another. That is the per-simulation market-model version the gap analysis asks for (risk 8), applied to the book itself. Rules version 2 (M10) added [the fill cap](#the-fill-cap); M9's rules-1 logs are refused. The market simulator records its own, separate market-model version ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#design)).
+**Rules version.** The rules version (`QS_BOOK_RULES_VERSION`) changes whenever a change to these rules would make an existing log produce different reports. A log written under one rules version is never replayed under another. That is the per-simulation market-model version the gap analysis asks for (risk 8), applied to the book itself. Rules version 2 (M10) added [the fill cap](#the-fill-cap); M9's rules-1 logs are refused. Rules version 3 (build-queue item 5) added [pegged orders](#pegged-orders) and re-pricing after every event; rules-2 logs are refused. The C ABI went from 2 to 3 with the event's new field. The market simulator records its own, separate market-model version ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#design)).
 
 The Python reference writes byte-identical logs. The tests check that, and they replay logs through both implementations.
 
@@ -321,9 +359,11 @@ The Python reference writes byte-identical logs. The tests check that, and they 
   - corrupt logs;
   - the overflow failure;
   - the fill cap: a price-time sweep, released stops, a crossing amend, pro-rata rounds that would pass it, and the FOK bound;
+  - pegged orders: validation, entry, parking, offsets and the clamp, odd-spread midpoint rounding, caps, re-pricing with loss of priority, a re-priced peg trading against hidden interest, refused amends, and replay;
   - the C interface's buffer rules.
 - **Differential tests.**
-  - Seeded random streams of thousands of events cover every order type, amend, cancel and invalid input, under both algorithms and several tick and lot sizes.
+  - Seeded random streams of thousands of events cover every order type (pegs included, with and without a cap), amend, cancel and invalid input, under both algorithms and several tick and lot sizes.
+  - Peg-heavy streams check that a peg never trades through its cap, that a midpoint peg never shows a visible quantity, and that re-pricing is deterministic (two runs, identical reports).
   - The C++ engine and the Python reference must produce identical reports, L1, L2, L3, waiting stops and accounts after every event, and identical log bytes.
   - A scripted stream reaches the fill cap by every path, under both algorithms and two lot sizes, with the same comparisons and the invariants below.
   - Every book event of a market simulation (`test_market_sim.py`) is replayed through both implementations.

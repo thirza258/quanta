@@ -6,6 +6,10 @@ Milestone M10 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSI
 
 The paper-trading simulator (`docs/SIMULATOR.md`), its engine functions and its stored runs are unchanged. M10 adds no table and no migration.
 
+Build-queue item 5 of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) (market model 2) adds [fees](#fees), [every order type](#order-types) to the agents, amends, [the scripted user](#the-scripted-user), [pegged orders](ORDER_BOOK.md#pegged-orders) in the book, the [L3 view](#l3) and candles. It also adds no table and no migration.
+
+PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs plus replay of the stored tape, by user decision.
+
 | Path | Role |
 | --- | --- |
 | `backend/quanta/domain/marketsim/config.py` | The configuration, its hard limits, the refusal codes, `MARKET_MODEL_VERSION` |
@@ -14,11 +18,13 @@ The paper-trading simulator (`docs/SIMULATOR.md`), its engine functions and its 
 | `backend/quanta/domain/marketsim/agents.py` | The participants and what they see |
 | `backend/quanta/domain/marketsim/simulation.py` | The discrete-event harness |
 | `backend/quanta/domain/marketsim/analytics.py` | Cost, impact and participation reports |
+| `backend/quanta/domain/marketsim/l3.py` | The L3 view, rebuilt from the stored book log |
 | `backend/quanta/services/market_sim.py` | Storage as M1 artifacts, ownership, replay |
 | `backend/quanta/api/routes/market_sim.py` | `/api/v1/simulator/markets/…` |
 | `backend/tests/test_market_models.py` | The closed forms on hand values |
 | `backend/tests/test_market_auction.py` | Hand-computed auctions and a brute-force oracle |
 | `backend/tests/test_market_sim.py` | Reproducibility, causality, reconciliation, invariants, sessions, limits, API |
+| `backend/tests/test_market_sim_orders.py` | Fees, order types, the scripted user, L3, and market-model-1 compatibility |
 
 ## Design
 
@@ -37,9 +43,11 @@ The paper-trading simulator (`docs/SIMULATOR.md`), its engine functions and its 
 
 | Version | Where | Changes when |
 | --- | --- | --- |
-| `market_model_version` (1) | `config.MARKET_MODEL_VERSION` | Agent behaviour, session or auction rules, or the random streams change |
-| `book_rules_version` (2) | `QS_BOOK_RULES_VERSION` | The book's matching rules change ([ORDER_BOOK.md](ORDER_BOOK.md#the-event-log-and-replay)) |
-| `engine_abi` (2) | `QS_ABI_VERSION` | The C interface changes |
+| `market_model_version` (2) | `config.MARKET_MODEL_VERSION` | Agent behaviour, session or auction rules, the random streams, the book's rules or the result's columns change |
+| `book_rules_version` (3) | `QS_BOOK_RULES_VERSION` | The book's matching rules change ([ORDER_BOOK.md](ORDER_BOOK.md#the-event-log-and-replay)) |
+| `engine_abi` (3) | `QS_ABI_VERSION` | The C interface changes |
+
+**Market model 1.** Version 2 (build-queue item 5) added fees, every order type, amends, the scripted user, pegged orders (book rules 3) and the stored book log. The agents' random streams are named by `STREAM_VERSION` (1), not by the model version, so a version-1 configuration draws the same numbers under version 2, and with no fees and the default order types it gives the same tape. Results stored under version 1 still load, page and report: their trades have no fee columns (read as 0), their accounts no fees, and their L3 view says it is not available. A replay of a version-1 result is refused (409), like any replay under another model version; run the configuration again instead.
 
 ## Time and causality
 
@@ -84,7 +92,7 @@ Every agent has the PRD §5.2 C settings:
 | Inventory limit | `max_inventory` | Largest absolute position, in shares, counting open orders on that side |
 | Order frequency | `interval_ms`, `arrival` | Time between decisions: fixed, or exponential with that mean (`poisson`) |
 | Risk tolerance | per model | Avellaneda–Stoikov `gamma`, Almgren–Chriss `risk_aversion`, signal traders' `max_inventory` |
-| Execution policy | `execution` | `aggressive` (market orders) or `passive` (limit at the near touch) |
+| Execution policy | `execution` | `aggressive` (taking orders) or `passive` (resting at the near touch); the [order types](#order-types) are set per agent |
 | Strategy parameters | per model | See each model below |
 | Information | `information`, `data_delay_ms` | See [Time and causality](#time-and-causality) |
 | Reaction delay | `reaction_delay_ms` | Decision to arrival at the exchange |
@@ -186,6 +194,65 @@ Both act only in continuous trading and stay within `max_inventory`.
 
 Limit orders older than `order_ttl_ms` are cancelled. Every arrival makes the same draws, whatever it then sends, so one decision never shifts the next one's stream.
 
+### Order types
+
+Each agent kind can use these order types ([ORDER_BOOK.md](ORDER_BOOK.md#order-types)). The defaults reproduce market model 1: limit quotes, market orders and limit orders.
+
+| Agent | Fields | Types |
+| --- | --- | --- |
+| Market makers | `order_type`, `display`, `peg_offset_ticks`, `amend` | `limit`, `post_only`, `iceberg`, `hidden`, `peg_primary` |
+| Execution agents | `passive_type`, `aggressive_type`, `limit_ticks`, `display`, `amend` | passive: `limit`, `post_only`, `iceberg`, `hidden`, `peg_primary`, `peg_midpoint`; aggressive: `market`, `ioc`, `fok` |
+| Signal traders | `aggressive_type`, `limit_ticks`, `stop_ticks`, `display` | `market`, `ioc`, `fok`, `stop`, `stop_limit` |
+| Retail flow | `passive_type`, `aggressive_type`, `limit_ticks`, `display` | as execution agents; the market share uses `aggressive_type` |
+
+- **IOC and FOK** are priced `limit_ticks` beyond the far touch the agent observed.
+- **Icebergs** show `display` (one lot if unset), at most the order.
+- **Stops.** A signal trader's stop triggers `stop_ticks` beyond the far touch, so it confirms the move with a trade. A stop-limit's limit is `limit_ticks` beyond its stop. A signal trader using stops cancels its waiting stop at each decision.
+- **Pegs.** The reference bid and ask a peg follows are the best displayed prices of orders that are not pegged, on each side of this book. That is the simulator's own single-venue choice, not the national best bid and offer that exchange rules peg to; [ORDER_BOOK.md](ORDER_BOOK.md#pegged-orders) gives the pricing rules and the Nasdaq Rule 4703(d) and Cboe BZX Rule 11.9(c) citations. A maker's primary peg rests at the same-side reference plus `peg_offset_ticks`, which must be 0 or less: an aggressive offset could make a maker's two pegs meet. A maker keeps a pegged quote while it wants that side, since the book re-prices it. An execution agent keeps a single working peg while its size is still right. Retail caps a pegged order at the limit price it would otherwise have sent. Outside continuous trading an agent sends a limit order instead of a peg.
+- **Amend** (`amend: true`). A maker moves a quote whose price changed by amending it, and an execution agent its single working order, instead of cancelling and sending a new one. The book keeps priority or not by its own rules ([ORDER_BOOK.md](ORDER_BOOK.md#amend-and-cancel)). Pegged orders cannot be amended, so `amend` with a peg is refused by validation.
+
+**Amends in the session.** An amend reaches the exchange like any order. It is refused, and the refusal recorded as `amend_rejected:<code>`, when:
+
+- the order is already closed (`ORDER_CLOSED`, 14);
+- the market is closed (`SESSION_CLOSED`, 101) or halted (`HALTED`, 102);
+- the order waits in a call, or the market is in one (`AMEND_IN_CALL`, 108);
+- the new price is outside the static band (`PRICE_BAND`, 104);
+- it would trade outside the dynamic band: the market enters a volatility auction, as for an arriving order, and the amend is refused (`VOLATILITY_INTERRUPTION`, 105).
+
+The book's own refusals (tick, lot, post-only crossing, not amendable) are recorded the same way.
+
+### Fees
+
+`market.fees` sets a fee schedule. Fees are charged per fill, in price units, and recorded on the tape (`buyer_fee`, `seller_fee`).
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `maker_bps` | Charged to the resting order, in bp of the fill's notional; negative is a rebate | −10 to 100, in hundredths of a bp |
+| `taker_bps` | Charged to the aggressor | 0 to 100, in hundredths of a bp |
+| `per_order` | Charged once, on an order's first fill, in price units | 0 to 1 000 000 |
+
+- **Auctions.** An auction print has no aggressor, so both sides pay `taker_bps`.
+- **Rounding.** A fee is `ceil(price × quantity × rate / 10 000)` in exact integers: rounded up, in the exchange's favour, so a rebate rounds toward zero.
+- **No net rebate.** `maker_bps + taker_bps` must be 0 or more, so the exchange never pays out on a continuous fill.
+- **Accounts.** `cash` stays the book's cash from trades alone; `fees` is what the participant paid; `pnl = cash − fees + position × mark`, and `pnl_before_fees` leaves the fees out. Agents see their cash net of fees when they check buying power.
+- **Reconciliation** (PRD §14). For every participant, the fees on the tape sum to its `fees`, and its cash and position equal the sum of its fills; the tests check both. With fees at 0, a run is identical to one without the schedule.
+
+### The scripted user
+
+`user` adds the learner's own participant: a script of up to 200 timed instructions (`orders`). Each reaches the exchange at `at_ms`, milliseconds from the session start, with no data or reaction delay.
+
+| Action | Fields |
+| --- | --- |
+| `submit` | `ref`, `at_ms`, `side`, `type` (any of the eleven), `quantity`, `price` (a peg's cap, 0 for none; 0 for market and stop orders), `stop_price`, `display`, `peg_offset_ticks` |
+| `amend` | `ref`, `at_ms`, `price`, `quantity` (the new open quantity) |
+| `cancel` | `ref`, `at_ms` |
+
+- **References.** A `ref` names one submit; an amend or cancel must follow its submit in the script, at the same time or later. Every instruction must be at or before the session's end.
+- **Checks.** Validation checks the script's shape only. Tick, lot, display, the price band and the session rules are checked when the instruction arrives, as for an agent, and a refusal is recorded with its code. So a learner sees why an order was refused.
+- **In a call** an order joins the call if its type can (limit, market, post-only, iceberg, hidden), after the book's own checks; IOC, FOK, stop and pegged orders are refused (`NOT_IN_CALL`, 103).
+- **Leaving continuous trading** (a call, a halt or the close) cancels every waiting stop and every pegged order, an agent's or the user's, with `CONTINUOUS_ONLY` (107), or `SESSION_CLOSED` at the close: neither has a price a call can use. Other resting orders move to the call as before.
+- **Results.** The user is a participant like the agents, with kind `user`, its own account and outcomes. `user.orders` is the blotter: each order's status, reason, fills, average price, fees and book order ids. `user.events` is the order-event tape: `accepted`, `rejected`, `fill`, `amended`, `amend_rejected`, `cancel_rejected`, `cancelled`, `repriced`, `triggered` and `moved_to_call`, each with its time, price, quantity, open quantity and reason code.
+
 ## Sessions
 
 The session (`session`) runs these phases in order:
@@ -193,7 +260,7 @@ The session (`session`) runs these phases in order:
 | Phase | From | Orders | Matching |
 | --- | --- | --- | --- |
 | `pre_open` | 0 | Limit and market orders join the call | None; the indicative price is published at each snapshot |
-| `continuous` | `pre_open_s` (opening uncross) | All agent order types | The M9 book |
+| `continuous` | `pre_open_s` (opening uncross) | All order types | The M9 book |
 | `auction` | an on-demand auction, a volatility interruption or a reopening | As `pre_open` | Uncross at the end of the call |
 | `halted` | a scheduled halt or the circuit breaker | New orders refused (`HALTED`, 102); cancels accepted | None; resting orders stay in the book |
 | `closing_auction` | `pre_open_s + continuous_s` | As `pre_open` | Uncross at the end |
@@ -203,7 +270,8 @@ The session (`session`) runs these phases in order:
 
 - With `pre_open_s = 0`, trading starts continuous.
 - With `closing_auction_s = 0`, the market closes at the end of continuous trading.
-- Entering any call from continuous trading or a halt moves every resting order out of the book into the call. Each order keeps its arrival number as its time priority.
+- Entering any call from continuous trading or a halt moves every resting order out of the book into the call. Each order keeps its arrival number as its time priority. Waiting stops and pegged orders are cancelled first (`CONTINUOUS_ONLY`, 107).
+- In a call, post-only, iceberg and hidden orders wait as limits at their price. A call snapshot shows an iceberg's displayed slice and leaves hidden orders out. Their remainders re-enter the book with their own type; a triggered stop-limit re-enters as a limit.
 - On-demand auctions (`session.auctions`: `at_s`, `call_s`) and scheduled halts (`session.halts`: `at_s`, `duration_s`) apply only during continuous trading. At any other time they are skipped.
 - A halt ends in a reopening auction lasting `market.reopen_auction_s`.
 - The closing call takes over any auction or halt still running at its start.
@@ -219,8 +287,8 @@ The session (`session`) runs these phases in order:
 **Volatility interruption.** Before a marketable order trades in continuous trading, the harness walks the book's full depth to find the worst price the order would print at. If that price is outside the band:
 
 1. the market enters an `auction` for `volatility_auction_s`;
-2. a limit or market order joins the call;
-3. an IOC is refused (`VOLATILITY_INTERRUPTION`, 105).
+2. an order a call accepts (limit, market, post-only, iceberg, hidden) joins the call;
+3. any other order, such as an IOC or a FOK, is refused (`VOLATILITY_INTERRUPTION`, 105).
 
 **Circuit breaker.** A continuous trade beyond the band halts the market for `halt_s`, followed by a reopening auction. It triggers at most once per simulation.
 
@@ -296,6 +364,9 @@ Random books are checked against the literal rules, and their residuals against 
 | Arrival mid | The book's mid when the agent first decided, before any delay |
 | Slippage | `s (average fill price − arrival mid) / arrival mid`, bps |
 | Spread cost | `Σ q s (price − mid before the fill's event) / (filled × arrival mid)`, bps; auction prints count 0 |
+| Fees | Fees paid on the fills, in price units |
+| Fee cost | `fees / (filled × arrival mid)`, bps |
+| Total cost | Slippage + fee cost, bps |
 | Permanent impact | `s (mid 60 s after the last fill, capped at the end of continuous trading − arrival mid) / arrival mid`, from the snapshots |
 | Temporary impact | Slippage − permanent impact: the part that reverted |
 | Immediate impact | q-weighted `s (mid after − mid before)` of the agent's aggressive fills |
@@ -303,9 +374,9 @@ Random books are checked against the literal rules, and their residuals against 
 | Participation | Filled / market volume from arrival to the last fill |
 | Square-root reference | `Y σ √(Q/V)`, bps |
 
-**Participants.** Cash, position, mark, P&L and equity, peak absolute inventory, orders, fill rate, and outcomes by reason code.
+**Participants.** Cash, fees, position, mark, P&L before and after fees, equity, peak absolute inventory, orders, fill rate, and outcomes by reason code.
 
-**Market.** Trades, volume by venue, VWAP, high and low, average quoted spread, session volatility, auctions and interruptions.
+**Market.** Trades, volume by venue, fees collected, VWAP, high and low, average quoted spread, session volatility, auctions and interruptions.
 
 **Square-root model.** This is a reference curve, not a fitted model. Its assumptions are stated in every report:
 
@@ -315,14 +386,14 @@ Random books are checked against the literal rules, and their residuals against 
 
 The curve is given at participations from 0.1% to 20%.
 
-**Mark.** The mark is the last trade, which is the closing auction price when there is one, or `reference_price` if nothing traded. P&L is `cash + position × mark` in price units. Equity is capital plus P&L. The tests recompute every participant's cash, position and trade P&L from the tape:
+**Mark.** The mark is the last trade, which is the closing auction price when there is one, or `reference_price` if nothing traded. P&L is `cash − fees + position × mark` in price units. Equity is capital plus P&L. The tests recompute every participant's cash, fees, position and trade P&L from the tape:
 
-- `capital + cash + position × mark = capital + Σ trade P&L` holds exactly, in integers;
+- `capital + cash − fees + position × mark = capital + Σ trade P&L − Σ fees` holds exactly, in integers;
 - positions and cash each sum to zero over all participants.
 
 ## Limits
 
-Refusals before a run return 422 with `{"code", "reason", "message"}`. A configuration a model could not run is refused by validation, also with 422, before anything runs: an Almgren–Chriss schedule with η̃ ≤ 0 or a κ that is not finite, a shortfall window that starts after the session, or a VWAP profile whose weights sum to 0. Order-level refusals appear in each participant's `outcomes`, as `rejected:<code>`, `cancelled:<code>` or `refused:<code>`. Codes below 100 are the book's ([ORDER_BOOK.md](ORDER_BOOK.md#reason-codes)).
+Refusals before a run return 422 with `{"code", "reason", "message"}`. A configuration a model could not run is refused by validation, also with 422, before anything runs: an Almgren–Chriss schedule with η̃ ≤ 0 or a κ that is not finite, a shortfall window that starts after the session, or a VWAP profile whose weights sum to 0. Order-level refusals appear in each participant's `outcomes`, as `rejected:<code>`, `cancelled:<code>`, `refused:<code>` or `amend_rejected:<code>`. Codes below 100 are the book's ([ORDER_BOOK.md](ORDER_BOOK.md#reason-codes)).
 
 | Limit | Value | Code |
 | --- | --- | --- |
@@ -332,6 +403,8 @@ Refusals before a run return 422 with `{"code", "reason", "message"}`. A configu
 | Events per simulation (`max_events`) | at most 150 000; default 100 000 | `EVENT_LIMIT` 110 |
 | Events the agents would need (estimate) | at most `max_events` | `EVENT_LIMIT` 110, before running |
 | Open orders per agent | `max_open_orders`, at most 200 | `OPEN_ORDER_LIMIT` 114 |
+| Scripted user instructions | 200 | 422 (validation) |
+| L3 levels per side in one view | 20 (default 5) | 422 |
 | Fills per book event | 10 000 (engine) | `FILL_LIMIT` 36 |
 | Stored simulations per owner | 50; 10 for a guest | HTTP 409 |
 | Stored result bytes | The owner's data byte quota ([DATA_LAB.md](DATA_LAB.md#deletion-quota-and-blob-collection-m5)) | HTTP 409 |
@@ -341,9 +414,10 @@ Refusals before a run return 422 with `{"code", "reason", "message"}`. A configu
 - submits;
 - cancels, including moving orders into a call and closing;
 - auction prints;
-- residual re-entries.
+- residual re-entries;
+- amends.
 
-Refusals are not events.
+Refusals are not events. The pre-run estimate counts two events for each scripted user instruction: the instruction, and its cancel when a call or the close comes.
 
 **The event budget.** If a run spends its budget anyway, it stops there:
 
@@ -371,7 +445,7 @@ The proposed rule for a later milestone:
 - a new cancellation reason;
 - a FOK pre-check that stops counting at the first tier holding the aggressor's own order.
 
-**Not modelled:** fees; more than one instrument; hidden, iceberg, stop or pegged orders from agents; estimated σ and k; latency that differs per data feed.
+**Not modelled:** more than one instrument; estimated σ and k; latency that differs per data feed; fee tiers by volume; self-trade prevention (above).
 
 ## HTTP API
 
@@ -386,6 +460,7 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 | GET | `/api/v1/simulator/markets/{id}/tape?offset&limit` | Trades, at most 5 000 a page |
 | GET | `/api/v1/simulator/markets/{id}/snapshots?offset&limit` | L2 snapshots, with the indicative price during a call |
 | GET | `/api/v1/simulator/markets/{id}/analytics` | The analytics report |
+| GET | `/api/v1/simulator/markets/{id}/l3?index&levels` | The [L3 view](#l3) at snapshot `index`, `levels` per side (1 to 20, default 5); 404 for an index past the last snapshot |
 | POST | `/api/v1/simulator/markets/{id}/replay` | Runs it again: `identical` and both digests |
 | DELETE | `/api/v1/simulator/markets/{id}` | Deletes the simulation (204), and its result file when no other simulation names it |
 
@@ -399,6 +474,20 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 
 The research artifact queries filter on their own producer kinds, so they never list simulations.
 
+### L3
+
+**Rebuilt, not stored.** A market-model-2 result keeps the book's event log, compressed (`book_log`: zlib, base64), and each snapshot keeps `book_events`, the number of book events before it. The L3 view at a snapshot is the book rebuilt from that prefix of the log (`Book.load`).
+
+- **Why.** On the default configuration the log is about 780 KB raw and about 60 KB compressed, and a rebuild takes about a millisecond. Order-level snapshots of the top five levels at every snapshot would be about 1.3 MB, three times the rest of the result. So rebuilding keeps the stored file and the quota small, and gives every level, not only the top N.
+- **Digest.** The packed log sits outside `result_sha256`, because compressed bytes can differ between zlib versions. The log's own SHA-256 (`book_log_sha256`) is inside it and is checked when the log is unpacked; a log that does not match is a 500.
+- **Quota.** The log is part of the stored file, so it counts toward the owner's byte quota like the rest of the result.
+
+**What it shows.** Every resting order in the top `levels` price levels of each side, in queue order, with its order id, owner, type, price, visible quantity and queue position (the displayed tier by time, then the hidden tier; [ORDER_BOOK.md](ORDER_BOOK.md#priority)). The scripted user's orders are shown wherever they are, marked `mine` and `beyond` past the levels asked for, with their `ref`; the user's waiting stops and parked pegs are listed under `waiting`.
+
+**Privacy.** A market-by-order feed does not show hidden size, so neither does the view. Another participant's hidden order or midpoint peg has `quantity: null` (shown as "hidden"), and an iceberg shows its displayed slice only. The user's own orders show their full open quantity.
+
+**In a call** the orders wait in the call, not in the book, so the view returns no orders and a note; the L2 snapshot shows the call. A market-model-1 result has no log: the view returns `available: false` with a note.
+
 **Deletion and quota (M13).** One configuration and seed give one result file, which simulations of one owner or several can share. Deleting a simulation deletes its row, then its file only when no simulation names that SHA-256. Storing and collecting hold the data lab's blob guard, so a file is never collected between another simulation's write and its commit. Stored results count toward the owner's data byte quota, each distinct file once; a result the owner already keeps costs nothing more. The count cap is checked before a run, the byte quota after it and before anything is written. `GET /api/v1/data/usage` reports `bytes.simulations` and `counts.simulations`. See [LABS_OPERATIONS.md](LABS_OPERATIONS.md#caps-and-quotas).
 
 ## Web interface
@@ -409,13 +498,18 @@ M13 added the lab pages of PRD §5.3 in `frontend/src/features/marketsim/`. They
 - **`/simulator/markets/{id}`** opens a stored run. A run is a stored tape, so the replay moves through the stored L2 snapshots: first, back 10, back 1, play and pause at 1×, 5×, 20× or 60× snapshots per tick, forward 1 and 10, last, and a slider. Clicking a phase or an auction jumps there. As of the cursor the page shows:
   - the price chart, mid with trades up to the cursor and later trades greyed, with call phases and halts shaded;
   - the L2 ladder with cumulative depth, spread, imbalance and the indicative price during a call;
+  - candles and volume built from the tape, with a bar interval to choose (1 s to 15 min, offering between 4 and 720 bars), bars after the cursor greyed;
+  - the [L3 queues](#l3) of the top 3, 5 or 10 levels, fetched for the cursor's snapshot (while playing, once the cursor rests for 250 ms) and kept per snapshot, with others' hidden quantity shown as "hidden" and the user's orders highlighted;
+  - with a scripted user, **Your orders**: the blotter with each order's state at the cursor and at the end, and the user's order-event tape to the cursor, each refusal with its code and meaning; clicking a reference jumps to the snapshot where it was sent;
   - the trade tape, newest first;
-  - each participant's inventory and P&L, rebuilt from the tape and marked at the last trade, as the server marks the final accounts;
+  - each participant's inventory, P&L and fees, rebuilt from the tape and marked at the last trade, as the server marks the final accounts;
   - the session and auction timeline.
 
   The whole-run panels are the P&L and inventory paths per agent (eight at most, in the tables beyond that), order outcomes with their codes, execution analytics with the square-root reference curve, auctions, phases and the analytics definitions. **Verify by re-running** calls the replay route and shows whether the digests match.
 
-Times are a session clock (T+mm:ss from the session start), never a date. **L3 is not shown:** a stored result keeps L2 snapshots and a per-agent order summary, not the book log, so individual orders and queue positions cannot be rebuilt in the browser. Replay stepping, L2 aggregation, participant state, limit checks and code messages are in `features/marketsim/model/`, tested in `marketsim.test.ts`; the client, which keeps the 422 refusal's `code` and `reason`, is tested in `api/client.test.ts`. The pages have no delete button yet; the DELETE route is API-only.
+The run form also edits the fee schedule, each agent's order types, and the scripted user: add, edit and remove submit, amend and cancel instructions.
+
+Times are a session clock (T+mm:ss from the session start), never a date. Replay stepping, L2 aggregation, participant state, limit checks and code messages are in `features/marketsim/model/`, tested in `marketsim.test.ts`; the L3 rows, OHLCV bars, user events and refusal texts are in `model/orders.ts`, tested in `orders.test.ts`; the client, which keeps the 422 refusal's `code` and `reason`, is tested in `api/client.test.ts`. The pages have no delete button yet; the DELETE route is API-only.
 
 ## Tests
 
@@ -433,3 +527,12 @@ Times are a session clock (T+mm:ss from the session start), never a date. **L3 i
 | Hard limits refuse with their codes; the event budget stops a run deterministically | `test_market_sim.py` |
 | API: create, list, pages, analytics, replay, ownership, limits, storage | `test_market_sim.py` |
 | The fill cap, in C++ and against the reference | `test_orderbook.cpp`, `test_orderbook.py` |
+| Fees: tape fees sum to each account's fees; cash, position and P&L reconcile with the fills; zero fees change nothing; limits refused | `test_market_sim_orders.py` |
+| Every order type and amend from the agents and the user, under both matching rules: the M9 invariants after every event, and the C++ book against the Python reference | `test_market_sim_orders.py` |
+| One seed and configuration give one digest, with fees, pegs and the user | `test_market_sim_orders.py` |
+| Stops and pegs leave the book when continuous trading stops; the user's submits, amends and cancels; every user refusal's code | `test_market_sim_orders.py` |
+| L3: the rebuilt book equals the live one at each snapshot; queue positions follow price-time priority; others' hidden quantity is withheld; calls | `test_market_sim_orders.py` |
+| Market model 1: a stored version-1 result loads, pages and reports through the API, and its configuration reruns to the same tape | `test_market_sim_orders.py`, `fixtures/market_sim_v1.json` |
+| The stored log counts toward the quota | `test_market_sim_orders.py` |
+| Pegged orders: caps, never displayed midpoints, deterministic re-pricing, against the reference | `test_orderbook.cpp`, `test_orderbook.py` |
+| A scripted user order rests and shows in the L3 panel | `frontend/e2e/labs.spec.ts` |

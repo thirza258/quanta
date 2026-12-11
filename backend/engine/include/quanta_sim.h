@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define QS_ABI_VERSION 2
+#define QS_ABI_VERSION 3
 
 int qs_abi_version(void);
 const char* qs_last_error(void);
@@ -116,14 +116,17 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
  * error. */
 
 /* Bumped whenever a rule change would make an existing log produce different
- * reports; a log is only replayed under the rules version it was written with. */
-#define QS_BOOK_RULES_VERSION 2
-#define QS_BOOK_LOG_FORMAT 1
+ * reports; a log is only replayed under the rules version it was written with.
+ * Rules 3 added pegged orders; log format 2 added the event's peg_offset. */
+#define QS_BOOK_RULES_VERSION 3
+#define QS_BOOK_LOG_FORMAT 2
 
 #define QS_BOOK_MAX_PRICE 1000000000
 #define QS_BOOK_MAX_QUANTITY 1000000000
 /* Fills one event may make (rules version 2); see FILL_LIMIT. */
 #define QS_BOOK_MAX_FILLS 10000
+/* The largest primary-peg offset, in ticks either way (rules version 3). */
+#define QS_BOOK_MAX_PEG_OFFSET 1000000
 
 #define QS_MATCH_PRICE_TIME 0
 #define QS_MATCH_PRO_RATA 1
@@ -140,6 +143,8 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 #define QS_ORDER_STOP_LIMIT 7
 #define QS_ORDER_ICEBERG 8
 #define QS_ORDER_HIDDEN 9
+#define QS_ORDER_PEG_PRIMARY 10
+#define QS_ORDER_PEG_MIDPOINT 11
 
 #define QS_EVENT_SUBMIT 1
 #define QS_EVENT_AMEND 2
@@ -152,10 +157,11 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 #define QS_REPORT_AMENDED 5
 #define QS_REPORT_TRIGGERED 6
 #define QS_REPORT_REPLENISHED 7
+#define QS_REPORT_REPRICED 8
 
 #define QS_FLAG_PRIORITY_LOST 1
 
-/* Rejections (1-15) and cancellations (32-36). */
+/* Rejections (1-16) and cancellations (32-36). */
 #define QS_REASON_NONE 0
 #define QS_REASON_INVALID_EVENT 1
 #define QS_REASON_INVALID_SIDE 2
@@ -172,6 +178,7 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 #define QS_REASON_UNKNOWN_ORDER 13
 #define QS_REASON_ORDER_CLOSED 14
 #define QS_REASON_NOT_AMENDABLE 15
+#define QS_REASON_INVALID_PEG_OFFSET 16
 #define QS_REASON_CANCEL_REQUESTED 32
 #define QS_REASON_UNFILLED_IOC 33
 #define QS_REASON_UNFILLED_MARKET 34
@@ -186,8 +193,10 @@ typedef struct {
   int64_t matching;
 } qs_book_config;
 
-/* Submit reads side..display; amend reads order_id, price, quantity (the new
- * open quantity); cancel reads order_id. A submit's order id is assigned. */
+/* Submit reads side..peg_offset; amend reads order_id, price, quantity (the new
+ * open quantity); cancel reads order_id. A submit's order id is assigned. For a
+ * pegged order, price is its limit cap (0 for none) and peg_offset the primary
+ * peg's offset in ticks (positive is more aggressive). */
 typedef struct {
   int64_t kind;
   int64_t side;
@@ -198,6 +207,7 @@ typedef struct {
   int64_t stop_price;
   int64_t quantity;
   int64_t display;
+  int64_t peg_offset;
 } qs_book_event;
 
 typedef struct {
@@ -237,7 +247,9 @@ typedef struct {
   int64_t orders;
 } qs_book_level;
 
-/* L3, and waiting stops (position -1, priority 0). quantity is the open quantity. */
+/* L3, and waiting orders: stops not yet triggered and pegged orders with no
+ * price (position -1, priority 0, visible 0). quantity is the open quantity; a
+ * pegged order's price is its current pegged price (0 while it has none). */
 typedef struct {
   int64_t order_id;
   int64_t participant;
@@ -282,6 +294,7 @@ int qs_book_summary(const qs_book* book, qs_book_stats* out);
 int qs_book_l1(const qs_book* book, qs_book_top* out);
 int qs_book_l2(const qs_book* book, qs_book_level* out, int64_t capacity, int64_t* count);
 int qs_book_l3(const qs_book* book, qs_book_order* out, int64_t capacity, int64_t* count);
+/* Waiting orders, in id order: untriggered stops and pegged orders without a price. */
 int qs_book_stops(const qs_book* book, qs_book_order* out, int64_t capacity, int64_t* count);
 int qs_book_accounts(const qs_book* book, qs_book_account* out, int64_t capacity, int64_t* count);
 /* The event log in the documented binary format; qs_book_load replays one. */

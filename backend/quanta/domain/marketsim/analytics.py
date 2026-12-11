@@ -12,6 +12,9 @@ s = +1; for a sell, s = -1.
 - immediate impact = sum q s (mid after - mid before) / (q * arrival mid), aggressive fills
 - fill rate = filled / parent quantity; participation = filled / market volume
   between the agent's arrival and its last fill
+- fee cost = fees paid on the fills / (filled * arrival mid); total cost = slippage
+  + fee cost. A result stored before fees (market model 1) has no fee columns: its
+  fees are zero.
 """
 
 from __future__ import annotations
@@ -88,6 +91,7 @@ def execution(result: dict, config: dict, tape: list[dict], snapshots: list[dict
             out.append(row | {"note": "No fills: nothing to measure."})
             continue
         base = arrival["mid"]
+        fees = sum(t.get("buyer_fee" if sign > 0 else "seller_fee", 0) for t in mine)
         average = sum(t["price"] * t["quantity"] for t in mine) / filled
         last = max(t["time_ms"] for t in mine)
         window = sum(t["quantity"] for t in tape if arrival["time_ms"] <= t["time_ms"] <= last)
@@ -104,9 +108,13 @@ def execution(result: dict, config: dict, tape: list[dict], snapshots: list[dict
         post = _mid_at(snapshots, times, min(last + REVERSION_MS, continuous_end)) or average
         slippage = _bps(sign * (average - base), base)
         permanent = _bps(sign * (post - base), base)
+        fee_bps = _bps(fees / filled, base)
         row |= {
             "average_price": average,
             "slippage_bps": slippage,
+            "fees": fees,
+            "fee_bps": fee_bps,
+            "total_cost_bps": slippage + fee_bps,
             "spread_cost_bps": _bps(spread / filled, base),
             "participation": filled / window if window else None,
             "permanent_impact_bps": permanent,
@@ -135,6 +143,7 @@ def market(result: dict, tape: list[dict], snapshots: list[dict]) -> dict:
     return {
         "trades": len(tape),
         "volume": volume,
+        "fees": sum(t.get("buyer_fee", 0) + t.get("seller_fee", 0) for t in tape),
         "volume_by_venue": dict(sorted(by_venue.items())),
         "vwap": sum(t["price"] * t["quantity"] for t in tape) / volume if volume else None,
         "high": max(prices) if prices else None,
@@ -161,7 +170,8 @@ def participants(result: dict, tape: list[dict]) -> list[dict]:
                 position -= t["quantity"]
             peak = max(peak, abs(position))
         out.append(
-            account
+            {"fees": 0, "pnl_before_fees": account["pnl"]}  # market model 1: no fees
+            | account
             | {
                 "max_abs_inventory": peak,
                 "orders": orders["orders"],
@@ -213,6 +223,8 @@ def report(result: dict, config: dict) -> dict:
             "permanent_impact_bps": f"s * (mid {REVERSION_MS // 1000} s after the last fill "
             "- arrival mid) / arrival mid",
             "temporary_impact_bps": "slippage - permanent impact",
+            "fee_bps": "fees paid on the fills / (filled * arrival mid)",
+            "total_cost_bps": "slippage + fee cost",
             "immediate_impact_bps": "q-weighted s * (mid after - mid before) of aggressive fills",
             "participation": "filled / market volume from arrival to the last fill",
             "fill_rate": "filled / parent quantity (execution); filled / submitted (participants)",

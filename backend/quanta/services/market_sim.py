@@ -18,6 +18,10 @@
   between another simulation's write and its commit.
 - **Quota (M13).** Stored results count toward the owner's data byte quota
   (`datasets.quota`), each distinct file once. Guests keep fewer simulations.
+- **L3 (market model 2).** The stored file also keeps the book's event log,
+  compressed, outside the result digest (`l3.pack`); the L3 view at a snapshot is
+  rebuilt from it on demand. It counts toward the quota with the rest of the file.
+  A market-model-1 result has no log: its L3 view says so.
 
 Every read checks `owner`: another owner's simulation is a 404.
 """
@@ -30,6 +34,7 @@ import logging
 import os
 import tempfile
 import uuid
+import zlib
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -39,7 +44,7 @@ from sqlmodel import Session, select
 
 from quanta.core.config import STORAGE
 from quanta.db.models import Artifact
-from quanta.domain.marketsim import analytics, config
+from quanta.domain.marketsim import analytics, config, l3
 from quanta.domain.marketsim.config import SimulationConfig, SimulationLimit
 from quanta.domain.marketsim.simulation import canonical, simulate
 from quanta.services import blob_store, datasets
@@ -166,6 +171,7 @@ def defaults() -> dict:
                 "retail",
             ]
         ),
+        "order_types": list(config.ORDER_TYPES),
         "limits": {
             "agents": config.MAX_AGENTS,
             "events": config.MAX_EVENTS,
@@ -174,6 +180,9 @@ def defaults() -> dict:
             "fills_per_event": 10_000,
             "simulations_per_owner": LIMITS["simulations"],
             "simulations_per_guest": GUEST_LIMITS["simulations"],
+            "fees": {name: list(bounds) for name, bounds in config.FEE_LIMITS.items()},
+            "user_orders": config.MAX_USER_ORDERS,
+            "l3_levels": l3.MAX_LEVELS,
         },
         "codes": {code.name: int(code) for code in config.Code},
         "run": "synchronous",
@@ -190,12 +199,12 @@ def create(db: Session, owner: str, payload: SimulationConfig) -> dict:
     if count >= limit:
         raise HTTPException(409, f"An owner can keep {limit} simulations. Delete one to make room.")
     try:
-        result, _ = simulate(payload)
+        result, simulation = simulate(payload)
     except SimulationLimit as error:
         raise _limit_error(error) from None
     document = payload.model_dump(mode="json")
     report = analytics.report(result, document)
-    data = canonical(result | {"config": document})
+    data = canonical(result | {"config": document, "book_log": l3.pack(simulation.book_log)})
     # Writing the file and committing its row hold the guard a collection holds.
     with blob_store.BLOBS.guard():
         # Refused before anything is written; a result the owner keeps costs nothing more.
@@ -285,6 +294,8 @@ def get(db: Session, owner: str, simulation_id: str) -> dict:
         "arrivals": result["arrivals"],
         "accounts": result["accounts"],
         "orders": result["orders"],
+        "user": result.get("user"),
+        "l3_available": "book_log" in result,
     }
 
 
@@ -307,6 +318,25 @@ def tape(db: Session, owner: str, simulation_id: str, offset: int, limit: int) -
 
 def snapshots(db: Session, owner: str, simulation_id: str, offset: int, limit: int) -> dict:
     return _page(_result(_row(db, owner, simulation_id)), "snapshots", offset, limit)
+
+
+def order_book(db: Session, owner: str, simulation_id: str, index: int, levels: int) -> dict:
+    """The L3 view at snapshot `index`, rebuilt from the stored log."""
+    row = _row(db, owner, simulation_id)
+    result = _result(row)
+    label = {"simulated": True, "label": analytics.LABEL}
+    if "book_log" not in result:
+        return label | l3.unavailable(
+            f"This simulation ran under market model {result['market_model_version']}, "
+            "which did not keep the book's log: run it again for the L3 view."
+        )
+    if index >= len(result["snapshots"]["rows"]):
+        raise HTTPException(404, "No such snapshot.")
+    try:
+        log = l3.unpack(result["book_log"], result["book_log_sha256"])
+    except ValueError, zlib.error:
+        raise HTTPException(500, "This simulation's stored book log is damaged.") from None
+    return label | l3.view(result, row.provenance["config"], log, index, levels)
 
 
 def report(db: Session, owner: str, simulation_id: str) -> dict:

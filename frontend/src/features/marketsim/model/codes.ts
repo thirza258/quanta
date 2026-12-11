@@ -19,6 +19,7 @@ export const BOOK_CODES: Record<number, string> = {
   13: "UNKNOWN_ORDER",
   14: "ORDER_CLOSED",
   15: "NOT_AMENDABLE",
+  16: "INVALID_PEG_OFFSET",
   32: "CANCEL_REQUESTED",
   33: "UNFILLED_IOC",
   34: "UNFILLED_MARKET",
@@ -42,7 +43,9 @@ export const MEANINGS: Record<string, string> = {
   POST_ONLY_WOULD_CROSS: "A post-only order would have traded.",
   UNKNOWN_ORDER: "The order named was never an order.",
   ORDER_CLOSED: "The order was already filled, cancelled or rejected.",
-  NOT_AMENDABLE: "A waiting stop cannot be amended.",
+  NOT_AMENDABLE: "A waiting stop or a pegged order cannot be amended.",
+  INVALID_PEG_OFFSET:
+    "A peg offset on an order that is not a primary peg, or out of range.",
   CANCEL_REQUESTED: "Cancelled by its owner.",
   UNFILLED_IOC: "Immediate-or-cancel remainder.",
   UNFILLED_MARKET: "Market-order remainder: the other side ran out.",
@@ -50,11 +53,15 @@ export const MEANINGS: Record<string, string> = {
   FILL_LIMIT: "The event reached the engine's fill cap.",
   SESSION_CLOSED: "The market was closed, or the order was open at the close.",
   HALTED: "A new order during a trading halt.",
-  NOT_IN_CALL: "Only limit and market orders join a call auction.",
+  NOT_IN_CALL:
+    "Only market and resting limit orders join a call auction: no IOC, FOK, stop or peg.",
   PRICE_BAND: "A limit price outside the static price band.",
   VOLATILITY_INTERRUPTION:
-    "An IOC that would have traded outside the dynamic band.",
+    "An order a call cannot take (IOC, FOK, stop, peg), or an amend, that would have traded outside the dynamic band.",
   AUCTION_UNFILLED: "A market order's remainder after an uncross.",
+  CONTINUOUS_ONLY:
+    "A stop or pegged order, cancelled when continuous trading stopped.",
+  AMEND_IN_CALL: "An amend during a call auction.",
   EVENT_LIMIT: "The simulation's event budget is spent.",
   AGENT_LIMIT: "More agents than the limit.",
   SESSION_LIMIT: "A session longer than the limit.",
@@ -89,16 +96,35 @@ export function describeCode(
   return { code, name: "UNKNOWN", source: "unknown", meaning: "" };
 }
 
+const VERBS: Record<string, string> = {
+  cancelled: "Cancelled",
+  rejected: "Rejected",
+  refused: "Refused",
+  amend_rejected: "Amend refused",
+};
+
 /** A participant's outcome key, "cancelled:101", as "Cancelled · SESSION_CLOSED (101)". */
 export function outcomeText(
   key: string,
   simulatorCodes: Record<string, number>,
 ): string {
-  const match = key.match(/^(cancelled|rejected|refused):(\d+)$/);
+  const match = key.match(
+    /^(cancelled|rejected|refused|amend_rejected):(\d+)$/,
+  );
   if (!match) return key;
   const info = describeCode(Number(match[2]), simulatorCodes);
-  const verb = match[1].charAt(0).toUpperCase() + match[1].slice(1);
-  return `${verb} · ${info.name} (${info.code})`;
+  return `${VERBS[match[1]]} · ${info.name} (${info.code})`;
+}
+
+/** A rejection or cancellation reason, as "TICK_SIZE (8): Price is not a multiple…". */
+export function reasonText(
+  code: number,
+  simulatorCodes: Record<string, number>,
+): string {
+  const info = describeCode(code, simulatorCodes);
+  return info.meaning
+    ? `${info.name} (${info.code}): ${info.meaning}`
+    : `${info.name} (${info.code})`;
 }
 
 /** A simulation refused before it ran, with its code. */

@@ -5,28 +5,62 @@ import {
   checkLimits,
   expectedEvents,
   sessionEnd,
+  userActionTemplate,
+  userTemplate,
 } from "@/features/marketsim/model/config";
 import { KIND_LABELS } from "@/features/marketsim/model/format";
+import { orderTypeLabel } from "@/features/marketsim/model/orders";
 import type {
   AgentConfig,
   Defaults,
+  Fees,
   SimConfig,
+  UserAction,
+  UserConfig,
 } from "@/features/marketsim/model/types";
 
+const RESTING = [
+  "limit",
+  "post_only",
+  "iceberg",
+  "hidden",
+  "peg_primary",
+  "peg_midpoint",
+];
 const ENUMS: Record<string, string[]> = {
   arrival: ["fixed", "poisson"],
   information: ["trades", "l1", "l2"],
   execution: ["aggressive", "passive"],
   side: ["buy", "sell"],
   matching: ["price_time", "pro_rata"],
+  // Makers peg to the same side only; a midpoint pair would trade with itself.
+  order_type: RESTING.slice(0, 5),
+  passive_type: RESTING,
+  aggressive_type: ["market", "ioc", "fok"],
 };
 /** Makers quote passively only (backend config: execution is Literal["passive"]). */
 const PASSIVE_ONLY = new Set(["symmetric_maker", "avellaneda_stoikov"]);
+/** Signal traders may also enter with a stop or a stop-limit. */
+const STOP_ENTRY = new Set(["momentum", "mean_reversion"]);
+const ORDER_TYPES = [
+  "market",
+  "limit",
+  "ioc",
+  "fok",
+  "post_only",
+  "stop",
+  "stop_limit",
+  "iceberg",
+  "hidden",
+  "peg_primary",
+  "peg_midpoint",
+];
 const NULLABLE = new Set([
   "seed",
   "static_band_bps",
   "volatility_band_bps",
   "circuit_breaker_bps",
+  "display",
 ]);
 const UNITS: Record<string, string> = {
   capital: "currency",
@@ -35,6 +69,9 @@ const UNITS: Record<string, string> = {
   reaction_delay_ms: "ms",
   lookback_ms: "ms",
   order_ttl_ms: "ms",
+  limit_ticks: "ticks",
+  stop_ticks: "ticks",
+  peg_offset_ticks: "ticks",
   start_s: "s",
   end_s: "s",
   threshold_bps: "bp",
@@ -73,11 +110,24 @@ function FieldInput({
       {UNITS[name] ? <span className="rl-unit"> ({UNITS[name]})</span> : null}
     </>
   );
+  if (typeof value === "boolean")
+    return (
+      <label>
+        {label}
+        <input
+          type="checkbox"
+          checked={value}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      </label>
+    );
   if (ENUMS[name]) {
     const options =
       name === "execution" && kind && PASSIVE_ONLY.has(kind)
         ? ["passive"]
-        : ENUMS[name];
+        : name === "aggressive_type" && kind && STOP_ENTRY.has(kind)
+          ? [...ENUMS[name], "stop", "stop_limit"]
+          : ENUMS[name];
     return (
       <label>
         {label}
@@ -87,7 +137,7 @@ function FieldInput({
         >
           {options.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {name.endsWith("_type") ? orderTypeLabel(option) : option}
             </option>
           ))}
         </select>
@@ -200,15 +250,22 @@ export function ConfigEditor({
         <section className="dl-panel">
           <h2>Market</h2>
           <div className="dl-form">
-            {Object.entries(config.market).map(([key, value]) => (
-              <FieldInput
-                key={key}
-                name={key}
-                value={value}
-                onChange={(v) => set("market", key, v)}
-              />
-            ))}
+            {Object.entries(config.market)
+              .filter(([key]) => key !== "fees")
+              .map(([key, value]) => (
+                <FieldInput
+                  key={key}
+                  name={key}
+                  value={value}
+                  onChange={(v) => set("market", key, v)}
+                />
+              ))}
           </div>
+          <FeeFields
+            fees={config.market.fees}
+            limits={limits.fees}
+            onChange={(fees) => set("market", "fees", fees)}
+          />
         </section>
         <section className="dl-panel">
           <h2>Session</h2>
@@ -402,6 +459,11 @@ export function ConfigEditor({
             </details>
           ))}
         </section>
+        <UserOrders
+          config={config}
+          max={limits.user_orders ?? 200}
+          onChange={(user) => onChange({ ...config, user })}
+        />
       </div>
       <div>
         <section className="dl-panel">
@@ -484,5 +546,245 @@ export function ConfigEditor({
         </section>
       </div>
     </div>
+  );
+}
+
+const FEE_FIELDS: { key: keyof Fees; label: string; unit: string }[] = [
+  { key: "maker_bps", label: "Maker fee", unit: "bp; negative is a rebate" },
+  { key: "taker_bps", label: "Taker fee", unit: "bp" },
+  { key: "per_order", label: "Fee per executed order", unit: "price units" },
+];
+
+/** The fee schedule: per-fill bps on the notional, and a ticket on an order's first fill. */
+function FeeFields({
+  fees,
+  limits,
+  onChange,
+}: {
+  fees: Fees | undefined;
+  limits: Record<keyof Fees, [number, number]> | undefined;
+  onChange: (fees: Fees) => void;
+}) {
+  const current = fees ?? { maker_bps: 0, taker_bps: 0, per_order: 0 };
+  return (
+    <div style={{ marginTop: "var(--space-2)" }}>
+      <span className="dl-muted">
+        Fees · the aggressor pays the taker fee, the resting order the maker
+        fee; in an auction both pay the taker fee.
+      </span>
+      <div className="dl-form" style={{ marginTop: 4 }}>
+        {FEE_FIELDS.map(({ key, label, unit }) => (
+          <label key={key}>
+            {label}{" "}
+            <span className="rl-unit">
+              ({unit}
+              {limits?.[key] ? `; ${limits[key][0]} to ${limits[key][1]}` : ""})
+            </span>
+            <NumInput
+              value={current[key]}
+              onChange={(v) => onChange({ ...current, [key]: v ?? 0 })}
+            />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The scripted user: the learner's own timed orders, amends and cancels. */
+function UserOrders({
+  config,
+  max,
+  onChange,
+}: {
+  config: SimConfig;
+  max: number;
+  onChange: (user: UserConfig | null) => void;
+}) {
+  const user = config.user ?? null;
+  if (!user)
+    return (
+      <section className="dl-panel" aria-label="Your orders">
+        <h2>Your orders</h2>
+        <p className="dl-muted">
+          Place your own orders in the simulated market: each reaches the
+          exchange at its time, and the book checks tick, lot and session rules
+          as it would an agent&apos;s.
+        </p>
+        <Button size="sm" onClick={() => onChange(userTemplate(config))}>
+          + Add a scripted user
+        </Button>
+      </section>
+    );
+  const orders = user.orders;
+  const setOrders = (next: UserAction[]) => onChange({ ...user, orders: next });
+  const update = (index: number, patch: Partial<UserAction>) =>
+    setOrders(
+      orders.map((o, i) =>
+        i === index ? ({ ...o, ...patch } as UserAction) : o,
+      ),
+    );
+  const number = (index: number, key: string, value: number, unit?: string) => (
+    <label key={key}>
+      {human(key)}
+      {unit ? <span className="rl-unit"> ({unit})</span> : null}
+      <NumInput
+        value={value}
+        onChange={(v) =>
+          update(index, { [key]: v ?? 0 } as Partial<UserAction>)
+        }
+      />
+    </label>
+  );
+  return (
+    <section className="dl-panel" aria-label="Your orders">
+      <div
+        className="dl-actions"
+        style={{ justifyContent: "space-between", alignItems: "center" }}
+      >
+        <h2 style={{ margin: 0 }}>
+          Your orders · {orders.length} of at most {max}
+        </h2>
+        <button
+          type="button"
+          className="dl-link danger"
+          onClick={() => onChange(null)}
+        >
+          Remove the user
+        </button>
+      </div>
+      <div className="dl-form" style={{ marginTop: "var(--space-2)" }}>
+        <label>
+          Name
+          <input
+            value={user.name}
+            onChange={(e) => onChange({ ...user, name: e.target.value })}
+          />
+        </label>
+        <label>
+          Capital <span className="rl-unit">(currency)</span>
+          <NumInput
+            value={user.capital}
+            onChange={(v) => onChange({ ...user, capital: v ?? 0 })}
+          />
+        </label>
+      </div>
+      {orders.map((order, index) => (
+        <div
+          key={index}
+          className="dl-form ms-user-order"
+          aria-label={`Instruction ${index + 1}`}
+          style={{ marginTop: "var(--space-2)" }}
+        >
+          <label>
+            {order.action === "submit"
+              ? "Submit"
+              : order.action === "amend"
+                ? "Amend"
+                : "Cancel"}{" "}
+            reference
+            <input
+              value={order.ref}
+              onChange={(e) => update(index, { ref: e.target.value })}
+            />
+          </label>
+          {number(index, "at_ms", order.at_ms, "ms from the start")}
+          {order.action === "submit" ? (
+            <>
+              <label>
+                Side
+                <select
+                  value={order.side}
+                  onChange={(e) =>
+                    update(index, { side: e.target.value as "buy" | "sell" })
+                  }
+                >
+                  <option value="buy">buy</option>
+                  <option value="sell">sell</option>
+                </select>
+              </label>
+              <label>
+                Type
+                <select
+                  value={order.type}
+                  onChange={(e) =>
+                    update(index, {
+                      type: e.target.value as typeof order.type,
+                    })
+                  }
+                >
+                  {ORDER_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {orderTypeLabel(type)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {number(index, "quantity", order.quantity)}
+              {number(
+                index,
+                "price",
+                order.price,
+                order.type.startsWith("peg")
+                  ? "cap; 0 for none"
+                  : "price units",
+              )}
+              {order.type.startsWith("stop")
+                ? number(index, "stop_price", order.stop_price, "price units")
+                : null}
+              {order.type === "iceberg"
+                ? number(index, "display", order.display)
+                : null}
+              {order.type === "peg_primary"
+                ? number(
+                    index,
+                    "peg_offset_ticks",
+                    order.peg_offset_ticks,
+                    "ticks",
+                  )
+                : null}
+            </>
+          ) : order.action === "amend" ? (
+            <>
+              {number(index, "price", order.price, "price units")}
+              {number(index, "quantity", order.quantity, "new open quantity")}
+            </>
+          ) : null}
+          <div>
+            <Button
+              size="sm"
+              tone="ghost"
+              onClick={() => setOrders(orders.filter((_, i) => i !== index))}
+            >
+              Remove
+            </Button>
+          </div>
+        </div>
+      ))}
+      <div className="dl-actions" style={{ marginTop: "var(--space-2)" }}>
+        {(["submit", "amend", "cancel"] as const).map((action) => (
+          <Button
+            key={action}
+            size="sm"
+            tone="ghost"
+            disabled={
+              orders.length >= max ||
+              (action !== "submit" &&
+                !orders.some((o) => o.action === "submit"))
+            }
+            onClick={() =>
+              setOrders([...orders, userActionTemplate(action, config, orders)])
+            }
+          >
+            + {action.charAt(0).toUpperCase() + action.slice(1)}
+          </Button>
+        ))}
+      </div>
+      <p className="dl-muted">
+        Times are milliseconds from the session start. Prices are integer price
+        units ({config.market.price_scale} per currency unit). A rejection
+        (tick, lot, band, session) shows in your order tape with its code.
+      </p>
+    </section>
   );
 }

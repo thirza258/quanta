@@ -1,6 +1,6 @@
 """The discrete-event market simulation: seeded agents around one M9 order book,
-with sessions, call auctions, price bands, volatility interruptions and halts
-(docs/MARKET_SIMULATOR.md).
+with sessions, call auctions, price bands, volatility interruptions and halts,
+fees, every order type the book has, and a scripted user (docs/MARKET_SIMULATOR.md).
 
 Orchestration is Python and matching is the C++ book: a submit costs about 8 µs
 through ctypes, while an agent's decision costs more than that, so moving the
@@ -23,18 +23,25 @@ import heapq
 import json
 import random
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from quanta.domain.marketsim import agents as ag
 from quanta.domain.marketsim import auction
 from quanta.domain.marketsim.config import (
     MARKET_MODEL_VERSION,
     MAX_PRICE,
+    MAX_QUANTITY,
+    ORDER_TYPES,
+    STREAM_VERSION,
     Code,
     SimulationConfig,
+    UserSubmit,
     check_limits,
 )
 from quanta.engine import ABI_VERSION
+from quanta.engine.orderbook import (
+    MAX_PRICE as BOOK_MAX_PRICE,
+)
 from quanta.engine.orderbook import (
     RULES_VERSION,
     Book,
@@ -43,6 +50,7 @@ from quanta.engine.orderbook import (
     OrderType,
     Reason,
     ReportKind,
+    amend,
     cancel,
     submit,
 )
@@ -62,6 +70,8 @@ TAPE_COLUMNS = (
     "sell_order",
     "mid_before",
     "mid_after",
+    "buyer_fee",
+    "seller_fee",
 )
 SNAPSHOT_COLUMNS = (
     "time_ms",
@@ -72,7 +82,14 @@ SNAPSHOT_COLUMNS = (
     "mid",
     "indicative_price",
     "indicative_volume",
+    "book_events",  # the book's event count: its L3 is the log's first book_events events
 )
+USER_EVENT_COLUMNS = ("time_ms", "ref", "event", "price", "quantity", "open", "reason")
+TYPE_NAMES = {code: name for name, code in ORDER_TYPES.items()}
+# A call auction takes priced resting orders and market orders; each is a limit at its price.
+CALL_TYPES = (ag.LIMIT, ag.MARKET, ag.POST_ONLY, ag.ICEBERG, ag.HIDDEN)
+# Orders that never take liquidity on arrival: the dynamic band does not apply to them.
+NEVER_TAKE = (ag.POST_ONLY, *ag.STOPS, *ag.PEGS)
 
 
 class Stop(Exception):
@@ -96,14 +113,43 @@ class SimOrder:
     book_id: int = 0
     closed_at: int | None = None
     fills: list = field(default_factory=list)  # (time, quantity)
+    stop_price: int = 0
+    display: int = 0
+    offset: int = 0  # a primary peg's offset, in ticks
+    ref: str | None = None  # the scripted user's reference
+    pegged: int = 0  # a pegged order's current price, 0 while it has none
+    book_ids: list = field(default_factory=list)  # every id the book gave it
+    notional: int = 0  # sum of price * quantity over its fills
+    fees: int = 0
+    charged: bool = False  # whether the per-order fee is paid
+    amends: int = 0
+
+
+class UserAccount:
+    """The scripted user, where the simulation lists participants."""
+
+    def __init__(self, index: int, spec, price_scale: int):
+        self.index = index
+        self.spec = spec
+        self.capital = round(spec.capital * price_scale)
+
+    @property
+    def participant(self) -> int:
+        return self.index + 1
 
 
 def agent_seed(seed: int, index: int, explicit: int | None) -> int:
     """Each agent's stream depends on the run seed and its position, never on the others."""
     if explicit is not None:
         return explicit
-    material = f"quanta-marketsim/{MARKET_MODEL_VERSION}/{seed}/{index}".encode()
+    material = f"quanta-marketsim/{STREAM_VERSION}/{seed}/{index}".encode()
     return int.from_bytes(hashlib.sha256(material).digest()[:8], "big")
+
+
+def fee(notional: int, centi_bps: int) -> int:
+    """A fee in price units: rounded up, in the exchange's favour; a rebate (negative)
+    rounds toward zero. Exact integers: centi_bps is hundredths of a basis point."""
+    return -(-(notional * centi_bps) // 1_000_000)
 
 
 def canonical(document) -> bytes:
@@ -128,12 +174,24 @@ class Simulation:
             ag.build(i, spec, self.env, random.Random(agent_seed(config.seed, i, spec.seed)))
             for i, spec in enumerate(config.agents)
         ]
+        self.user = (
+            UserAccount(len(self.agents), config.user, market.price_scale)
+            if config.user is not None
+            else None
+        )
+        # Everyone with an account: the agents, then the scripted user.
+        self.participants = self.agents + ([self.user] if self.user else [])
+        fees = market.fees
+        self.maker_fee, self.taker_fee = round(fees.maker_bps * 100), round(fees.taker_bps * 100)
+        self.order_fee = fees.per_order
         self.queue: list = []
         self.sequence = 0
         self.now = 0
         self.orders: dict[int, SimOrder] = {}
         self.by_book: dict[int, SimOrder] = {}
         self.call: dict[int, SimOrder] = {}
+        self.refs: dict[str, SimOrder] = {}
+        self.user_events: list[list] = []
         self.arrivals = 0
         self.events = 0
         self.epoch = 0
@@ -149,11 +207,14 @@ class Simulation:
         self.snapshots: list[list] = []
         self.phases = [{"time_ms": 0, "phase": self.phase, "cause": "session"}]
         self.auctions: list[dict] = []
-        self.rejections: list[Counter] = [Counter() for _ in self.agents]
-        self.live: list[list[int]] = [[] for _ in self.agents]
+        count = len(self.participants)
+        self.rejections: list[Counter] = [Counter() for _ in range(count)]
+        self.amend_refusals: list[Counter] = [Counter() for _ in range(count)]
+        self.fee_totals = [0] * count
+        self.live: list[list[int]] = [[] for _ in range(count)]
         self.known = [
-            ([], [], [], [], []) for _ in self.agents
-        ]  # times, position, cash, bought, sold
+            ([], [], [], [], []) for _ in range(count)
+        ]  # times, position, cash net of fees, bought, sold
         self.history_t: list[int] = []
         self.history: list[tuple] = []
         self.trace = [] if trace else None
@@ -183,6 +244,9 @@ class Simulation:
             wake = agent.first_wake()
             if wake is not None:
                 self.push(wake, WAKE, "wake", agent.index)
+        if self.user is not None:
+            for action in self.user.spec.orders:
+                self.push(action.at_ms, ARRIVAL, "user", action)
         self.push(0, SNAPSHOT, "snapshot")
         handlers = {
             "uncross": self._on_uncross,
@@ -191,6 +255,7 @@ class Simulation:
             "halt": self._on_halt,
             "reopen": self._on_reopen,
             "arrive": self._on_arrive,
+            "user": self._on_user,
             "wake": self._on_wake,
             "snapshot": self._on_snapshot,
         }
@@ -317,13 +382,26 @@ class Simulation:
             if isinstance(action, ag.Cancel):
                 self.push(self.now + delay, ARRIVAL, "arrive", ("cancel", action.handle))
                 continue
+            if isinstance(action, ag.Amend):
+                change = ("amend", action.handle, action.price, action.quantity)
+                self.push(self.now + delay, ARRIVAL, "arrive", change)
+                continue
             live = sum(1 for h in self.live[index] if self.orders[h].status in ("pending", "open"))
             if live >= agent.spec.max_open_orders:
                 self.rejections[index][int(Code.OPEN_ORDER_LIMIT)] += 1
                 continue
             handle = len(self.orders) + 1
             order = SimOrder(
-                handle, index, action.side, action.type, action.price, action.quantity, self.now
+                handle,
+                index,
+                action.side,
+                action.type,
+                action.price,
+                action.quantity,
+                self.now,
+                stop_price=action.stop_price,
+                display=action.display,
+                offset=action.offset,
             )
             self.orders[handle] = order
             self.live[index].append(handle)
@@ -332,13 +410,50 @@ class Simulation:
         if wake is not None:
             self.push(wake, WAKE, "wake", index)
 
+    def _on_user(self, action) -> None:
+        """One instruction of the scripted user, at its time, with no delay."""
+        if isinstance(action, UserSubmit):
+            handle = len(self.orders) + 1
+            order = SimOrder(
+                handle,
+                self.user.index,
+                BUY if action.side == "buy" else SELL,
+                ORDER_TYPES[action.type],
+                action.price,
+                action.quantity,
+                self.now,
+                stop_price=action.stop_price,
+                display=action.display,
+                offset=action.peg_offset_ticks,
+                ref=action.ref,
+            )
+            self.orders[handle] = order
+            self.refs[action.ref] = order
+            self._on_arrive(("submit", handle))
+            return
+        order = self.refs[action.ref]
+        if action.action == "amend":
+            self._amend(order, action.price, action.quantity)
+        elif order.status != "open":
+            self._note(order, "cancel_rejected", order.price, 0, 0, Reason.ORDER_CLOSED)
+        else:
+            self._cancel(order)
+
     # ------------------------------------------------------------------ the exchange
 
+    def _note(self, order: SimOrder, event: str, price, quantity, left, reason=0) -> None:
+        """An entry in the scripted user's order-event tape."""
+        if order.ref is not None:
+            row = [self.now, order.ref, event, price, quantity, left, int(reason)]
+            self.user_events.append(row)
+
     def _close(self, order: SimOrder, status: str, reason: int = 0) -> None:
+        self._note(order, status, order.price, order.open or order.quantity, 0, reason)
         order.status, order.reason, order.closed_at, order.open = status, int(reason), self.now, 0
 
     def _reject(self, order: SimOrder, code: int) -> None:
         self.rejections[order.agent][int(code)] += 1
+        order.open = 0
         self._close(order, "rejected", code)
 
     def _in_band(self, price: int) -> bool:
@@ -348,15 +463,55 @@ class Simulation:
         band = self.static_ref * bps // 10_000
         return self.static_ref - band <= price <= self.static_ref + band
 
+    def _call_reason(self, order: SimOrder) -> int:
+        """The book's own checks, for an order that waits in a call instead of the book."""
+        if not 1 <= order.quantity <= MAX_QUANTITY:
+            return Reason.INVALID_QUANTITY
+        if order.quantity % self.lot:
+            return Reason.LOT_SIZE
+        if order.type == ag.MARKET:
+            if order.price != 0:
+                return Reason.INVALID_PRICE
+        else:
+            if not 1 <= order.price <= BOOK_MAX_PRICE:
+                return Reason.INVALID_PRICE
+            if order.price % self.tick:
+                return Reason.TICK_SIZE
+        if order.stop_price:
+            return Reason.INVALID_STOP_PRICE
+        if order.type == ag.ICEBERG:
+            if not 1 <= order.display <= order.quantity or order.display % self.lot:
+                return Reason.INVALID_DISPLAY
+        elif order.display:
+            return Reason.INVALID_DISPLAY
+        if order.offset:
+            return Reason.INVALID_PEG_OFFSET
+        return Reason.NONE
+
+    def _join_call(self, order: SimOrder, refusal: int) -> None:
+        """An arriving order joins the call, or is refused with `refusal` or the book's reason."""
+        if order.type not in CALL_TYPES:
+            return self._reject(order, refusal)
+        reason = self._call_reason(order)
+        if reason:
+            return self._reject(order, reason)
+        self.spend()
+        self._to_call(order, order.quantity)
+        self._note(order, "accepted", order.price, order.quantity, order.quantity)
+        self._record()
+
     def _on_arrive(self, payload) -> None:
-        kind, handle = payload
+        kind, handle = payload[0], payload[1]
         order = self.orders[handle]
         if kind == "cancel":
             self._cancel(order)
             return
+        if kind == "amend":
+            self._amend(order, payload[2], payload[3])
+            return
         self.arrivals += 1
         order.arrival = self.arrivals
-        if not 0 <= order.price <= MAX_PRICE:
+        if not 0 <= order.price <= MAX_PRICE or not 0 <= order.stop_price <= MAX_PRICE:
             return self._reject(order, Reason.INVALID_PRICE)  # a model quoting off the scale
         if self.phase == ag.CLOSED:
             return self._reject(order, Code.SESSION_CLOSED)
@@ -365,33 +520,73 @@ class Simulation:
         if not self._in_band(order.price):
             return self._reject(order, Code.PRICE_BAND)
         if self.phase in ag.CALL_PHASES:
-            if order.type not in (ag.LIMIT, ag.MARKET):
-                return self._reject(order, Code.NOT_IN_CALL)
-            self.spend()
-            self._to_call(order, order.quantity)
-            self._record()
-            return
+            return self._join_call(order, Code.NOT_IN_CALL)
         if self._breaches(order):
-            self._enter(ag.AUCTION, "volatility")
-            self.push(
-                self.now + self.config.market.volatility_auction_s * 1000,
-                PHASE,
-                "uncross",
-                ("volatility", self.epoch),
-            )
-            if order.type == ag.IOC:
+            self._interrupt()
+            if order.type in (ag.IOC, ag.FOK):
                 return self._reject(order, Code.VOLATILITY_INTERRUPTION)
-            self.spend()
-            self._to_call(order, order.quantity)
-            self._record()
-            return
+            return self._join_call(order, Code.VOLATILITY_INTERRUPTION)
         self.spend()
         before = len(self.tape)
         self._book(
-            submit(order.agent + 1, order.side, order.type, order.quantity, order.price),
+            submit(
+                order.agent + 1,
+                order.side,
+                order.type,
+                order.quantity,
+                order.price,
+                order.stop_price,
+                order.display,
+                order.offset,
+            ),
             primary=order,
         )
         self._circuit_breaker(before)
+
+    def _interrupt(self) -> None:
+        """A volatility interruption: a call auction, uncrossed after volatility_auction_s."""
+        self._enter(ag.AUCTION, "volatility")
+        self.push(
+            self.now + self.config.market.volatility_auction_s * 1000,
+            PHASE,
+            "uncross",
+            ("volatility", self.epoch),
+        )
+
+    def _amend(self, order: SimOrder, price: int, quantity: int) -> None:
+        """A new price and open quantity for a resting order; the book keeps or loses its
+        priority. Refused when the order is closed, in a call, a halt or a closed market,
+        or outside the static band; an amend that would trade outside the dynamic band
+        interrupts trading, as an arriving order would, and is refused."""
+        code = Reason.NONE
+        if order.status != "open":
+            code = Reason.ORDER_CLOSED
+        elif self.phase == ag.CLOSED:
+            code = Code.SESSION_CLOSED
+        elif self.phase == ag.HALTED:
+            code = Code.HALTED
+        elif self.phase in ag.CALL_PHASES or order.venue == "call":
+            code = Code.AMEND_IN_CALL
+        elif not 0 <= price <= MAX_PRICE:
+            code = Reason.INVALID_PRICE
+        elif not self._in_band(price):
+            code = Code.PRICE_BAND
+        elif order.type not in NEVER_TAKE and self._breaches(
+            replace(order, price=price, quantity=quantity)
+        ):
+            self._interrupt()
+            code = Code.VOLATILITY_INTERRUPTION
+        if code:
+            self._refuse_amend(order, price, quantity, code)
+            return
+        self.spend()
+        before = len(self.tape)
+        self._book(amend(order.book_id, price, quantity), amended=order)
+        self._circuit_breaker(before)
+
+    def _refuse_amend(self, order: SimOrder, price: int, quantity: int, code: int) -> None:
+        self.amend_refusals[order.agent][int(code)] += 1
+        self._note(order, "amend_rejected", price, quantity, order.open, code)
 
     def _cancel(self, order: SimOrder) -> None:
         if order.status != "open":
@@ -403,7 +598,10 @@ class Simulation:
             self._record()
         else:
             self.spend()
+            before = len(self.tape)
             self._book(cancel(order.book_id))
+            # A cancel can move the pegs' reference, and a re-priced peg can trade.
+            self._circuit_breaker(before)
 
     def _to_call(self, order: SimOrder, quantity: int) -> None:
         order.status, order.venue, order.open = "open", "call", quantity
@@ -415,20 +613,26 @@ class Simulation:
         primary: SimOrder | None = None,
         child: SimOrder | None = None,
         venue: str = "continuous",
-    ) -> None:
+        amended: SimOrder | None = None,
+    ) -> list:
         mid_before = self.mid()
         first = len(self.tape)
-        for r in self.book.apply(event):
+        reports = self.book.apply(event)
+        for r in reports:
             if r.kind == ReportKind.ACCEPTED:
                 owner = child or primary
                 self.by_book[r.order_id] = owner
                 if primary is not None:
                     primary.book_id, primary.venue, primary.status = r.order_id, "book", "open"
                     primary.open = r.quantity
+                    primary.book_ids.append(r.order_id)
+                    self._note(primary, "accepted", r.price, r.quantity, r.remaining)
             elif r.kind == ReportKind.REJECTED:
                 if event.kind == EventKind.SUBMIT and primary is not None:
                     self.rejections[primary.agent][int(r.reason)] += 1
                     self._close(primary, "rejected", r.reason)
+                elif event.kind == EventKind.AMEND and amended is not None:
+                    self._refuse_amend(amended, event.price, event.quantity, r.reason)
             elif r.kind == ReportKind.FILL:
                 taker, maker = self.by_book[r.order_id], self.by_book[r.resting_order]
                 buy, sell = (taker, maker) if r.side == BUY else (maker, taker)
@@ -438,11 +642,36 @@ class Simulation:
                 order = self.by_book[r.order_id]
                 if not self.moving and order.status == "open":
                     self._close(order, "cancelled", r.reason)
+            elif r.kind == ReportKind.AMENDED:
+                order = self.by_book[r.order_id]
+                filled = order.quantity - order.open
+                order.price, order.open = r.price, r.remaining
+                order.quantity = filled + r.remaining
+                order.amends += 1
+                self._note(order, "amended", r.price, r.remaining, r.remaining)
+            elif r.kind == ReportKind.REPRICED:
+                order = self.by_book[r.order_id]
+                order.pegged = r.price
+                self._note(order, "repriced", r.price, r.quantity, r.remaining)
+            elif r.kind == ReportKind.TRIGGERED:
+                self._note(self.by_book[r.order_id], "triggered", r.price, r.quantity, r.remaining)
         if len(self.tape) > first:
             after = self.mid()
             for row in self.tape[first:]:
                 row[10] = after
         self._record()
+        return reports
+
+    def _charge(self, order: SimOrder, notional: int, rate: int) -> int:
+        """The fee one side of a fill pays: the rate on the notional, plus the per-order
+        fee on the order's first fill."""
+        amount = fee(notional, rate)
+        if not order.charged:
+            order.charged = True
+            amount += self.order_fee
+        order.fees += amount
+        self.fee_totals[order.agent] += amount
+        return amount
 
     def _fill(
         self,
@@ -454,11 +683,18 @@ class Simulation:
         venue: str,
         mid_before: float | None,
     ) -> None:
+        # The aggressor takes and the resting order makes; an auction print takes both ways.
+        notional = price * quantity
+        buy_rate = self.maker_fee if aggressor == SELL else self.taker_fee
+        sell_rate = self.maker_fee if aggressor == BUY else self.taker_fee
+        fees = (self._charge(buy, notional, buy_rate), self._charge(sell, notional, sell_rate))
         for order in (buy, sell):
             order.open -= quantity
+            order.notional += notional
             order.fills.append((self.now, quantity))
             if order.open == 0:
                 order.status, order.closed_at = "filled", self.now
+            self._note(order, "fill", price, quantity, order.open)
         self.last = price
         self.volume += quantity
         self.tape.append(
@@ -474,21 +710,23 @@ class Simulation:
                 sell.handle,
                 mid_before,
                 None,
+                fees[0],
+                fees[1],
             ]
         )
-        for index, sign in ((buy.agent, 1), (sell.agent, -1)):
+        for index, sign, paid in ((buy.agent, 1, fees[0]), (sell.agent, -1, fees[1])):
             times, position, cash, bought, sold = self.known[index]
             p, c, b, s = (position[-1], cash[-1], bought[-1], sold[-1]) if times else (0, 0, 0, 0)
             times.append(self.now)
             position.append(p + sign * quantity)
-            cash.append(c - sign * price * quantity)
+            cash.append(c - sign * price * quantity - paid)
             bought.append(b + (quantity if sign > 0 else 0))
             sold.append(s + (quantity if sign < 0 else 0))
 
     def _breaches(self, order: SimOrder) -> bool:
         """Whether the order would print outside the dynamic band around the last trade."""
         bps = self.config.market.volatility_band_bps
-        if bps is None:
+        if bps is None or order.type in NEVER_TAKE:
             return False
         top = self.book.top()
         best = top.ask if order.side == BUY else top.bid
@@ -530,25 +768,49 @@ class Simulation:
     # ------------------------------------------------------------------ sessions
 
     def _enter(self, phase: str, cause: str) -> None:
+        leaving = self.phase == ag.CONTINUOUS and phase != ag.CONTINUOUS
         moving = phase in ag.CALL_PHASES and self.phase not in ag.CALL_PHASES
         self.phase = phase
         self.epoch += 1
         self.phases.append({"time_ms": self.now, "phase": phase, "cause": cause})
+        if leaving:
+            self._cancel_waiting(Code.CONTINUOUS_ONLY)
         if moving:
             self._move_to_call()
         if phase not in ag.CALL_PHASES:
             self.indicative = (0, 0)
         self._record()
 
+    def _cancel_waiting(self, code: int) -> None:
+        """Stops and pegged orders live only in continuous trading: when it stops, they are
+        cancelled, before anything else leaves the book. Cancelling them moves neither the
+        pegs' reference nor a trade, so nothing can trade while the rest is moved."""
+        pegs = [o.order_id for o in self.book.orders() if o.type in ag.PEGS]
+        waiting = [o.order_id for o in self.book.stops()]
+        self.moving = True
+        try:
+            for order_id in sorted(pegs + waiting):
+                order = self.by_book[order_id]
+                self.spend()
+                self._book(cancel(order_id))
+                if order.status == "open":
+                    self._close(order, "cancelled", code)
+        finally:
+            self.moving = False
+
     def _move_to_call(self) -> None:
-        """Every resting order leaves the book for the call, keeping its arrival priority."""
+        """Every resting order leaves the book for the call, keeping its arrival priority
+        and the open quantity the book cancelled."""
         self.moving = True
         try:
             for resting in self.book.orders():
                 order = self.by_book[resting.order_id]
                 self.spend()
-                self._book(cancel(resting.order_id))
-                self._to_call(order, resting.quantity)
+                reports = self._book(cancel(resting.order_id))
+                for r in reports:
+                    if r.kind == ReportKind.CANCELLED and r.order_id == resting.order_id:
+                        self._to_call(order, r.quantity)
+                        self._note(order, "moved_to_call", order.price, r.quantity, r.quantity)
         finally:
             self.moving = False
 
@@ -585,6 +847,14 @@ class Simulation:
             ("reopening", self.epoch),
         )
 
+    def _call_orders(self, orders: list[SimOrder]) -> list:
+        return [
+            auction.CallOrder(
+                o.arrival, o.side, o.open, None if o.type == ag.MARKET else o.price, o.agent
+            )
+            for o in orders
+        ]
+
     def _on_uncross(self, payload) -> None:
         kind, epoch = payload
         if epoch != self.epoch:
@@ -592,16 +862,7 @@ class Simulation:
         orders = list(self.call.values())
         by_key = {o.arrival: o for o in orders}
         reference = self.last or self.static_ref
-        result = auction.uncross(
-            [
-                auction.CallOrder(
-                    o.arrival, o.side, o.open, o.price if o.type == ag.LIMIT else None, o.agent
-                )
-                for o in orders
-            ],
-            self.tick,
-            reference,
-        )
+        result = auction.uncross(self._call_orders(orders), self.tick, reference)
         self.auctions.append(
             {
                 "time_ms": self.now,
@@ -641,10 +902,14 @@ class Simulation:
             if order.type == ag.MARKET:
                 self._close(order, "cancelled", Code.AUCTION_UNFILLED)
                 continue
+            # The remainder goes back to the book as what it was; a triggered
+            # stop-limit is a limit order by now.
+            kind_back = OrderType.LIMIT if order.type == ag.STOP_LIMIT else order.type
+            display = min(order.display, quantity) if kind_back == ag.ICEBERG else 0
             self.spend()
             printed = len(self.tape)
             self._book(
-                submit(order.agent + 1, order.side, OrderType.LIMIT, quantity, order.price),
+                submit(order.agent + 1, order.side, kind_back, quantity, order.price, 0, display),
                 primary=order,
             )
             if len(self.tape) != printed:
@@ -652,13 +917,15 @@ class Simulation:
         self._enter(ag.CONTINUOUS, kind)
 
     def _close_market(self) -> None:
+        self._cancel_waiting(Code.SESSION_CLOSED)
         self.moving = True
         try:
             for resting in self.book.orders():
                 order = self.by_book[resting.order_id]
                 self.spend()
                 self._book(cancel(resting.order_id))
-                self._close(order, "cancelled", Code.SESSION_CLOSED)
+                if order.status == "open":
+                    self._close(order, "cancelled", Code.SESSION_CLOSED)
         finally:
             self.moving = False
         for order in self.call.values():
@@ -673,20 +940,16 @@ class Simulation:
         if self.phase in ag.CALL_PHASES:
             orders = list(self.call.values())
             result = auction.uncross(
-                [
-                    auction.CallOrder(
-                        o.arrival, o.side, o.open, o.price if o.type == ag.LIMIT else None, o.agent
-                    )
-                    for o in orders
-                ],
-                self.tick,
-                self.last or self.static_ref,
+                self._call_orders(orders), self.tick, self.last or self.static_ref
             )
             self.indicative = (result.price or 0, result.volume)
+            # What a call shows: priced orders, an iceberg's slice, never a hidden order.
             levels = {BUY: Counter(), SELL: Counter()}
             for o in orders:
-                if o.type == ag.LIMIT:
-                    levels[o.side][o.price] += o.open
+                if o.type in (ag.MARKET, ag.HIDDEN):
+                    continue
+                shown = min(o.display, o.open) if o.type == ag.ICEBERG else o.open
+                levels[o.side][o.price] += shown
             bids = sorted(levels[BUY].items(), key=lambda x: -x[0])[:depth]
             asks = sorted(levels[SELL].items())[:depth]
             self._record()
@@ -694,7 +957,7 @@ class Simulation:
             bids, asks = [], []
             for level in self.book.depth():
                 target = bids if level.side == BUY else asks
-                if len(target) < depth:
+                if level.visible > 0 and len(target) < depth:
                     target.append((level.price, level.visible))
         self.snapshots.append(
             [
@@ -706,6 +969,7 @@ class Simulation:
                 self.mid(),
                 self.indicative[0] or None,
                 self.indicative[1] if self.indicative[0] else None,
+                self.book.stats().events,
             ]
         )
         following = self.now + self.config.output.snapshot_interval_ms
@@ -714,28 +978,36 @@ class Simulation:
 
     # ------------------------------------------------------------------ the result
 
+    @staticmethod
+    def _kind(participant) -> str:
+        return getattr(participant.spec, "kind", "user")
+
     def accounts(self) -> list[dict]:
         ledger = {a.participant: a for a in self.book.accounts()}
         mark = self.last or self.config.market.reference_price
         scale = self.config.market.price_scale
         out = []
-        for agent in self.agents:
+        for agent in self.participants:
             row = ledger.get(agent.participant)
             position, cash = (row.position, row.cash) if row else (0, 0)
             bought, sold = (row.bought, row.sold) if row else (0, 0)
-            pnl = cash + position * mark
+            fees = self.fee_totals[agent.index]
+            gross = cash + position * mark
+            pnl = gross - fees
             out.append(
                 {
                     "agent": agent.index,
                     "name": agent.spec.name,
-                    "kind": agent.spec.kind,
+                    "kind": self._kind(agent),
                     "participant": agent.participant,
                     "capital": agent.capital,
-                    "cash": cash,
+                    "cash": cash,  # from trades alone; the fees are below
                     "position": position,
                     "bought": bought,
                     "sold": sold,
                     "mark": mark,
+                    "fees": fees,
+                    "pnl_before_fees": gross,
                     "pnl": pnl,
                     "equity": agent.capital + pnl,
                     "pnl_currency": pnl / scale,
@@ -745,7 +1017,7 @@ class Simulation:
 
     def order_summary(self) -> list[dict]:
         out = []
-        for agent in self.agents:
+        for agent in self.participants:
             mine = [o for o in self.orders.values() if o.agent == agent.index]
             submitted = sum(o.quantity for o in mine)
             filled = sum(q for o in mine for _, q in o.fills)
@@ -756,6 +1028,8 @@ class Simulation:
             for code, n in self.rejections[agent.index].items():
                 if code == int(Code.OPEN_ORDER_LIMIT):
                     reasons[f"refused:{code}"] += n
+            for code, n in self.amend_refusals[agent.index].items():
+                reasons[f"amend_rejected:{code}"] += n
             out.append(
                 {
                     "agent": agent.index,
@@ -763,10 +1037,50 @@ class Simulation:
                     "submitted": submitted,
                     "filled": filled,
                     "open": sum(o.open for o in mine if o.status == "open"),
+                    "amends": sum(o.amends for o in mine),
                     "outcomes": dict(sorted(reasons.items())),
                 }
             )
         return out
+
+    def user_result(self) -> dict | None:
+        """The scripted user's blotter and order-event tape."""
+        if self.user is None:
+            return None
+        blotter = []
+        for order in self.orders.values():
+            if order.ref is None:
+                continue
+            filled = sum(q for _, q in order.fills)
+            blotter.append(
+                {
+                    "ref": order.ref,
+                    "submitted_ms": order.sent_at,
+                    "side": "buy" if order.side == BUY else "sell",
+                    "type": TYPE_NAMES.get(order.type, str(order.type)),
+                    "quantity": order.quantity,
+                    "price": order.price,
+                    "stop_price": order.stop_price,
+                    "display": order.display,
+                    "peg_offset_ticks": order.offset,
+                    "status": order.status,
+                    "reason": order.reason,
+                    "filled": filled,
+                    "average_price": order.notional / filled if filled else None,
+                    "fees": order.fees,
+                    "open": order.open,
+                    "amends": order.amends,
+                    "order_id": order.book_id or None,
+                    "order_ids": order.book_ids,
+                }
+            )
+        return {
+            "name": self.user.spec.name,
+            "agent": self.user.index,
+            "participant": self.user.participant,
+            "orders": blotter,
+            "events": {"columns": list(USER_EVENT_COLUMNS), "rows": self.user_events},
+        }
 
     def result(self) -> dict:
         log = self.book.save()
@@ -785,6 +1099,7 @@ class Simulation:
             "snapshots": {"columns": list(SNAPSHOT_COLUMNS), "rows": self.snapshots},
             "orders": self.order_summary(),
             "accounts": self.accounts(),
+            "user": self.user_result(),
             "book_log_sha256": hashlib.sha256(log).hexdigest(),
         }
         document["result_sha256"] = hashlib.sha256(canonical(document)).hexdigest()

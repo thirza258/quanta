@@ -61,8 +61,14 @@ qs_book_config config(i64 tick = 1, i64 lot = 1, i64 matching = QS_MATCH_PRICE_T
 }
 
 qs_book_event submit(i64 participant, i64 side, i64 type, i64 quantity, i64 price = 0,
-                     i64 stop = 0, i64 display = 0) {
-  return {QS_EVENT_SUBMIT, side, type, 0, participant, price, stop, quantity, display};
+                     i64 stop = 0, i64 display = 0, i64 offset = 0) {
+  return {QS_EVENT_SUBMIT, side, type, 0, participant, price, stop, quantity, display, offset};
+}
+
+// A pegged order: `cap` is its limit (0 for none), `offset` the primary peg's ticks.
+qs_book_event peg(i64 participant, i64 side, i64 type, i64 quantity, i64 cap = 0,
+                  i64 offset = 0) {
+  return submit(participant, side, type, quantity, cap, 0, 0, offset);
 }
 
 qs_book_event limit(i64 participant, i64 side, i64 quantity, i64 price) {
@@ -70,10 +76,19 @@ qs_book_event limit(i64 participant, i64 side, i64 quantity, i64 price) {
 }
 
 qs_book_event amend(i64 id, i64 price, i64 quantity) {
-  return {QS_EVENT_AMEND, 0, 0, id, 0, price, 0, quantity, 0};
+  return {QS_EVENT_AMEND, 0, 0, id, 0, price, 0, quantity, 0, 0};
 }
 
-qs_book_event cancel(i64 id) { return {QS_EVENT_CANCEL, 0, 0, id, 0, 0, 0, 0, 0}; }
+qs_book_event cancel(i64 id) { return {QS_EVENT_CANCEL, 0, 0, id, 0, 0, 0, 0, 0, 0}; }
+
+// The price of every REPRICED report, in order (0 means the peg has no price).
+std::vector<i64> repriced(const Reports& reports) {
+  std::vector<i64> out;
+  for (const auto& r : reports)
+    if (r.kind == QS_REPORT_REPRICED) out.push_back(r.price);
+  return out;
+}
+
 
 std::vector<i64> kinds(const Reports& reports) {
   std::vector<i64> out;
@@ -107,6 +122,14 @@ i64 position_of(const Book& book, i64 id) {
   const qs_book_order* o = find(orders, id);
   return o ? o->position : -99;
 }
+
+i64 price_of(const Book& book, i64 id) {
+  const auto orders = book.orders();
+  const qs_book_order* o = find(orders, id);
+  return o ? o->price : -1;
+}
+
+bool waiting(const Book& book, i64 id) { return find(book.stops(), id) != nullptr; }
 
 bool same_level(const qs_book_level& a, const qs_book_level& b) {
   return a.side == b.side && a.price == b.price && a.visible == b.visible && a.total == b.total &&
@@ -153,7 +176,7 @@ void configuration() {
 void rejections() {
   Book book(config(5, 10));
   CHECK_EQ(rejection(book, submit(1, 3, QS_ORDER_LIMIT, 10, 100)), i64{QS_REASON_INVALID_SIDE});
-  CHECK_EQ(rejection(book, submit(1, BUY, 10, 10, 100)), i64{QS_REASON_INVALID_TYPE});
+  CHECK_EQ(rejection(book, submit(1, BUY, 12, 10, 100)), i64{QS_REASON_INVALID_TYPE});
   CHECK_EQ(rejection(book, submit(1, BUY, 0, 10, 100)), i64{QS_REASON_INVALID_TYPE});
   CHECK_EQ(rejection(book, submit(-1, BUY, QS_ORDER_LIMIT, 10, 100)),
            i64{QS_REASON_INVALID_PARTICIPANT});
@@ -626,6 +649,172 @@ void stops() {
   }
 }
 
+// Pegged orders (rules version 3). The reference prices are the best displayed
+// bid and ask of orders that are not pegged; a re-price takes a new priority
+// stamp, as a Cboe BZX pegged order takes a new timestamp (BZX Rule 11.9(c)).
+void pegs() {
+  constexpr i64 PRIMARY = QS_ORDER_PEG_PRIMARY;
+  constexpr i64 MIDPOINT = QS_ORDER_PEG_MIDPOINT;
+  {
+    // Validation: cap on the grid, no stop price or display, offset only on a primary peg.
+    Book book(config(5, 10));
+    CHECK_EQ(rejection(book, submit(1, BUY, QS_ORDER_LIMIT, 10, 100, 0, 0, 1)),
+             i64{QS_REASON_INVALID_PEG_OFFSET});
+    CHECK_EQ(rejection(book, peg(1, BUY, MIDPOINT, 10, 0, 1)), i64{QS_REASON_INVALID_PEG_OFFSET});
+    CHECK_EQ(rejection(book, peg(1, BUY, PRIMARY, 10, 0, QS_BOOK_MAX_PEG_OFFSET + 1)),
+             i64{QS_REASON_INVALID_PEG_OFFSET});
+    CHECK_EQ(rejection(book, peg(1, SELL, PRIMARY, 10, 0, -QS_BOOK_MAX_PEG_OFFSET - 1)),
+             i64{QS_REASON_INVALID_PEG_OFFSET});
+    CHECK_EQ(rejection(book, peg(1, BUY, PRIMARY, 10, 101)), i64{QS_REASON_TICK_SIZE});
+    CHECK_EQ(rejection(book, peg(1, BUY, PRIMARY, 10, -5)), i64{QS_REASON_INVALID_PRICE});
+    CHECK_EQ(rejection(book, submit(1, BUY, PRIMARY, 10, 0, 100)),
+             i64{QS_REASON_INVALID_STOP_PRICE});
+    CHECK_EQ(rejection(book, submit(1, BUY, MIDPOINT, 10, 0, 0, 10)),
+             i64{QS_REASON_INVALID_DISPLAY});
+    CHECK_EQ(rejection(book, peg(1, BUY, PRIMARY, 15)), i64{QS_REASON_LOT_SIZE});
+    const Reports& r = book.apply(peg(1, BUY, PRIMARY, 10, 0, QS_BOOK_MAX_PEG_OFFSET));
+    CHECK(kinds(r) == (std::vector<i64>{QS_REPORT_ACCEPTED, QS_REPORT_REPRICED}));
+    CHECK_EQ(r[1].price, i64{0});  // no bid to peg to: it waits without a price
+    CHECK_EQ(rejection(book, amend(r[0].order_id, 100, 10)), i64{QS_REASON_NOT_AMENDABLE});
+  }
+  {
+    // A primary peg follows the best non-pegged displayed bid; each re-price
+    // sends it to the back of its new level.
+    Book book(config());
+    book.apply(limit(1, BUY, 10, 100));   // 1
+    book.apply(limit(2, SELL, 10, 105));  // 2
+    const Reports& entry = book.apply(peg(3, BUY, PRIMARY, 5));  // 3
+    CHECK(kinds(entry) == (std::vector<i64>{QS_REPORT_ACCEPTED, QS_REPORT_REPRICED}));
+    CHECK_EQ(entry[1].price, i64{100});
+    CHECK_EQ(entry[1].flags, i64{0});
+    CHECK_EQ(position_of(book, 3), i64{1});
+    CHECK(repriced(book.apply(limit(4, BUY, 10, 100))).empty());  // 4: the reference held
+    CHECK_EQ(position_of(book, 3), i64{1});
+    const Reports& up = book.apply(limit(5, BUY, 10, 101));  // 5
+    CHECK(repriced(up) == std::vector<i64>{101});
+    CHECK_EQ(up.back().flags, i64{QS_FLAG_PRIORITY_LOST});
+    CHECK_EQ(position_of(book, 3), i64{1});
+    CHECK(repriced(book.apply(cancel(5))) == std::vector<i64>{100});  // 6
+    CHECK_EQ(position_of(book, 3), i64{2});  // behind orders 1 and 4 now
+    CHECK_EQ(book.top().bid, i64{100});
+    CHECK_EQ(book.top().bid_quantity, i64{25});  // a primary peg is displayed
+    // The ask moving leaves the bid peg's price, so it keeps its place.
+    CHECK(repriced(book.apply(limit(6, SELL, 10, 104))).empty());  // 7
+    CHECK_EQ(position_of(book, 3), i64{2});
+    const Reports& hit = book.apply(limit(7, SELL, 25, 100));  // 8
+    CHECK(fills(hit) == (std::vector<Fill>{{8, 1, 100, 10}, {8, 4, 100, 10}, {8, 3, 100, 5}}));
+  }
+  {
+    // Offsets, the clamp one tick inside the opposite reference, and the cap.
+    Book book(config());
+    book.apply(limit(1, BUY, 10, 100));   // 1
+    book.apply(limit(2, SELL, 10, 105));  // 2
+    CHECK(repriced(book.apply(peg(3, BUY, PRIMARY, 5, 0, 2))) == std::vector<i64>{102});    // 3
+    CHECK(repriced(book.apply(peg(3, BUY, PRIMARY, 5, 0, 10))) == std::vector<i64>{104});   // 4
+    CHECK(repriced(book.apply(peg(3, BUY, PRIMARY, 5, 0, -3))) == std::vector<i64>{97});    // 5
+    CHECK(repriced(book.apply(peg(3, BUY, PRIMARY, 5, 99, 0))) == std::vector<i64>{99});    // 6
+    // A sell peg one tick inside the ask meets the buy peg there and trades at its price.
+    const Reports& met = book.apply(peg(4, SELL, PRIMARY, 5, 0, 1));  // 7
+    CHECK(repriced(met) == std::vector<i64>{104});
+    CHECK((fills(met) == std::vector<Fill>{{7, 4, 104, 5}}));
+    // A new best bid moves every uncapped bid peg; the capped one keeps price and place.
+    const i64 stamp = find(book.orders(), 6)->priority;
+    const Reports& moved = book.apply(limit(5, BUY, 10, 101));  // 8
+    CHECK(repriced(moved) == (std::vector<i64>{103, 98}));
+    CHECK_EQ(price_of(book, 3), i64{103});
+    CHECK_EQ(price_of(book, 5), i64{98});
+    CHECK_EQ(price_of(book, 6), i64{99});
+    CHECK_EQ(find(book.orders(), 6)->priority, stamp);
+    // A sell peg's cap is a floor.
+    CHECK(repriced(book.apply(peg(6, SELL, PRIMARY, 5, 106))) == std::vector<i64>{106});  // 9
+  }
+  {
+    // Without its reference a peg waits, off the book, and comes back with a new stamp.
+    Book book(config());
+    const Reports& entry = book.apply(peg(1, BUY, PRIMARY, 5));  // 1
+    CHECK(repriced(entry) == std::vector<i64>{0});
+    CHECK(waiting(book, 1));
+    CHECK(book.orders().empty());
+    CHECK_EQ(book.stats().stops, i64{1});
+    CHECK_EQ(book.stats().orders, i64{0});
+    CHECK(repriced(book.apply(limit(2, BUY, 10, 100))) == std::vector<i64>{100});  // 2
+    CHECK_EQ(position_of(book, 1), i64{1});
+    CHECK(!waiting(book, 1));
+    CHECK(repriced(book.apply(cancel(2))) == std::vector<i64>{0});  // 3
+    CHECK(waiting(book, 1));
+    CHECK(book.orders().empty());
+    const Reports& gone = book.apply(cancel(1));  // 4
+    CHECK(kinds(gone) == std::vector<i64>{QS_REPORT_CANCELLED});
+    CHECK_EQ(gone[0].quantity, i64{5});
+    CHECK_EQ(book.stats().stops, i64{0});
+    // A midpoint peg needs both sides.
+    book.apply(limit(2, BUY, 10, 100));  // 5
+    CHECK(repriced(book.apply(peg(3, SELL, MIDPOINT, 5))) == std::vector<i64>{0});  // 6
+    CHECK(waiting(book, 6));
+    CHECK(repriced(book.apply(limit(4, SELL, 10, 104))) == std::vector<i64>{102});  // 7
+    const auto resting = book.orders();
+    const qs_book_order* mid = find(resting, 6);
+    CHECK(mid != nullptr && mid->visible == 0 && mid->price == 102);
+    CHECK_EQ(book.top().ask, i64{104});  // never displayed
+    CHECK(same_level(book.depth()[1], qs_book_level{SELL, 102, 0, 5, 1}));
+  }
+  {
+    // The midpoint on a tick grid of 5: an odd spread rounds away from the other side.
+    Book book(config(5, 1));
+    book.apply(limit(1, BUY, 10, 100));   // 1
+    book.apply(limit(2, SELL, 10, 115));  // 2: three ticks wide
+    CHECK(repriced(book.apply(peg(3, BUY, MIDPOINT, 5))) == std::vector<i64>{105});   // 3
+    CHECK(repriced(book.apply(peg(4, SELL, MIDPOINT, 5))) == std::vector<i64>{110});  // 4
+    CHECK_EQ(book.top().bid, i64{100});
+    CHECK_EQ(book.top().ask, i64{115});
+    // An ask at 110 makes the spread two ticks: both pegs price at 105 and meet there.
+    const Reports& met = book.apply(limit(5, SELL, 10, 110));  // 5
+    CHECK(repriced(met) == std::vector<i64>{105});
+    CHECK((fills(met) == std::vector<Fill>{{4, 3, 105, 5}}));
+    // A capped midpoint bid joins the 100 level, behind the displayed order.
+    CHECK(repriced(book.apply(peg(6, BUY, MIDPOINT, 5, 100))) == std::vector<i64>{100});  // 6
+    CHECK_EQ(position_of(book, 6), i64{1});
+    const Reports& sweep = book.apply(submit(7, SELL, QS_ORDER_MARKET, 15));  // 7
+    CHECK(fills(sweep) == (std::vector<Fill>{{7, 1, 100, 10}, {7, 6, 100, 5}}));
+  }
+  {
+    // A re-priced peg that is marketable against non-displayed interest trades.
+    Book book(config());
+    book.apply(limit(1, BUY, 10, 100));                       // 1
+    book.apply(limit(2, SELL, 10, 105));                      // 2
+    book.apply(submit(3, SELL, QS_ORDER_HIDDEN, 4, 102));     // 3
+    const Reports& r = book.apply(peg(4, BUY, PRIMARY, 6, 0, 2));  // 4
+    CHECK((fills(r) == std::vector<Fill>{{4, 3, 102, 4}}));
+    CHECK_EQ(price_of(book, 4), i64{102});
+    CHECK_EQ(book.top().bid, i64{102});
+    CHECK_EQ(book.top().bid_quantity, i64{2});
+  }
+  {
+    // Re-pricing is part of the rules, not of the log: a replay gives the same reports.
+    Book book(config(1, 1, QS_MATCH_PRO_RATA));
+    std::vector<Reports> produced;
+    for (const auto& e :
+         {limit(1, BUY, 10, 100), peg(2, BUY, PRIMARY, 5), peg(3, BUY, MIDPOINT, 7),
+          limit(4, SELL, 10, 104), peg(5, SELL, PRIMARY, 6, 0, 1), limit(6, BUY, 10, 101),
+          submit(7, SELL, QS_ORDER_MARKET, 9), cancel(6), peg(8, SELL, MIDPOINT, 3, 0)}) {
+      produced.push_back(book.apply(e));
+    }
+    Book again(config(1, 1, QS_MATCH_PRO_RATA));
+    const std::string log = book.save();
+    const Book loaded = Book::load(log);
+    CHECK(all_same(loaded.orders(), book.orders(), same_order));
+    CHECK(all_same(loaded.stops(), book.stops(), same_order));
+    CHECK_EQ(loaded.save(), log);
+    std::size_t at = 0;
+    for (const auto& e :
+         {limit(1, BUY, 10, 100), peg(2, BUY, PRIMARY, 5), peg(3, BUY, MIDPOINT, 7),
+          limit(4, SELL, 10, 104), peg(5, SELL, PRIMARY, 6, 0, 1), limit(6, BUY, 10, 101),
+          submit(7, SELL, QS_ORDER_MARKET, 9), cancel(6), peg(8, SELL, MIDPOINT, 3, 0)}) {
+      CHECK(all_same(again.apply(e), produced[at++], same_report));
+    }
+  }
+}
+
 void pro_rata() {
   {
     // Bids of 50, 30 and 20 lots, in that order; a sell of 33 lots.
@@ -726,10 +915,10 @@ void event_log() {
     Book book(config(1, 1, matching));
     busy(book);
     const std::string log = book.save();
-    CHECK_EQ(log.size(), std::size_t{48 + 72 * 11});
+    CHECK_EQ(log.size(), std::size_t{48 + 80 * 11});
     CHECK_EQ(log.substr(0, 8), std::string("QSBOOKLG"));
-    CHECK_EQ(static_cast<unsigned char>(log[8]), 1u);   // format
-    CHECK_EQ(static_cast<unsigned char>(log[12]), 2u);  // rules (2: the fill cap)
+    CHECK_EQ(static_cast<unsigned char>(log[8]), 2u);   // format (2: the peg offset)
+    CHECK_EQ(static_cast<unsigned char>(log[12]), 3u);  // rules (3: pegged orders)
     CHECK_EQ(static_cast<unsigned char>(log[32]), static_cast<unsigned char>(matching));
     CHECK_EQ(static_cast<unsigned char>(log[40]), 11u);  // event count
 
@@ -758,9 +947,10 @@ void event_log() {
     return bad;
   };
   CHECK_THROWS(Book::load(corrupt(0, 'X')));                    // magic
-  CHECK_THROWS(Book::load(corrupt(8, 2)));                      // format
+  CHECK_THROWS(Book::load(corrupt(8, 1)));                      // format 1 (no peg offset)
   CHECK_THROWS(Book::load(corrupt(12, 1)));                     // rules version 1 (M9)
-  CHECK_THROWS(Book::load(corrupt(12, 3)));                     // a later rules version
+  CHECK_THROWS(Book::load(corrupt(12, 2)));                     // rules version 2 (no pegs)
+  CHECK_THROWS(Book::load(corrupt(12, 4)));                     // a later rules version
   CHECK_THROWS(Book::load(corrupt(16, 0)));                     // tick size 0
   CHECK_THROWS(Book::load(corrupt(40, 12)));                    // count
   CHECK_THROWS(Book::load(corrupt(48 + 24, 5)));                // first submit's id
@@ -909,7 +1099,7 @@ void fill_limit() {
 
 void c_interface() {
   static_assert(sizeof(qs_book_config) == 24, "config layout");
-  static_assert(sizeof(qs_book_event) == 72, "event layout");
+  static_assert(sizeof(qs_book_event) == 80, "event layout");
   static_assert(sizeof(qs_book_report) == 112, "report layout");
   static_assert(sizeof(qs_book_top) == 56, "top layout");
   static_assert(sizeof(qs_book_level) == 40, "level layout");
@@ -971,7 +1161,7 @@ void c_interface() {
 
   std::size_t length = 0;
   CHECK_EQ(qs_book_save(book, nullptr, 0, &length), 0);
-  CHECK_EQ(length, std::size_t{48 + 2 * 72});
+  CHECK_EQ(length, std::size_t{48 + 2 * 80});
   std::vector<std::uint8_t> bytes(length);
   CHECK(qs_book_save(book, bytes.data(), length - 1, &length) != 0);
   CHECK_EQ(qs_book_save(book, bytes.data(), bytes.size(), &length), 0);
@@ -1007,6 +1197,7 @@ int main() {
       {"post-only", post_only},
       {"amend and cancel", amend_and_cancel},
       {"stops and stop-limits", stops},
+      {"pegged orders", pegs},
       {"pro-rata allocation", pro_rata},
       {"event log and replay", event_log},
       {"overflow fails the book", overflow_fails_the_book},

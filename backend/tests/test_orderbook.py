@@ -10,6 +10,10 @@ streams of thousands of events check three things after every event:
 - the engine's own output keeps the invariants, judged from its reports alone;
 - the saved log rebuilds the same book.
 
+Pegged orders (rules version 3) are in every random stream; the properties
+they add are that a peg never trades through its cap, a midpoint peg never
+displays, and re-pricing is a pure function of the log.
+
 Without `hypothesis` (no new dependency), the streams are random.Random loops
 with fixed seeds, so a failure reproduces exactly.
 """
@@ -22,6 +26,7 @@ from quanta import engine
 from quanta.engine.orderbook import (
     LOG_MAGIC,
     MAX_FILLS,
+    MAX_PEG_OFFSET,
     MAX_PRICE,
     RULES_VERSION,
     Account,
@@ -56,7 +61,10 @@ ALL_TYPES = {
     OrderType.STOP_LIMIT: 5,
     OrderType.ICEBERG: 9,
     OrderType.HIDDEN: 8,
+    OrderType.PEG_PRIMARY: 6,
+    OrderType.PEG_MIDPOINT: 6,
 }
+PEGS = (OrderType.PEG_PRIMARY, OrderType.PEG_MIDPOINT)
 # Displayed, never-waiting types only, for the matching-rule property: every
 # fill can then be predicted from the L3 view before the event.
 PLAIN_TYPES = {
@@ -118,16 +126,20 @@ class Flow:
         side = rng.choice([Side.BUY, Side.SELL])
         quantity = self.lots()
         price = 0 if kind in (OrderType.MARKET, OrderType.STOP) else self.price()
+        if kind in PEGS and rng.random() < 0.5:
+            price = 0  # a peg without a cap
         stop = self.price(4) if kind in (OrderType.STOP, OrderType.STOP_LIMIT) else 0
         display = (
             self.rng.randint(1, quantity // self.lot) * self.lot if kind == OrderType.ICEBERG else 0
         )
-        event = submit(rng.randint(1, 6), side, kind, quantity, price, stop, display)
+        offset = rng.randint(-3, 3) if kind == OrderType.PEG_PRIMARY else 0
+        event = submit(rng.randint(1, 6), side, kind, quantity, price, stop, display, offset)
         if rng.random() < self.invalid:
+            stops = (OrderType.STOP, OrderType.STOP_LIMIT)
             field, value = rng.choice(
                 [
                     ("side", 3),
-                    ("type", rng.choice([0, 10])),
+                    ("type", rng.choice([0, 12])),
                     ("participant", -1),
                     ("quantity", 0),
                     ("quantity", quantity + self.lot // 2 if self.lot > 1 else -5),
@@ -135,7 +147,10 @@ class Flow:
                     ("price", 0 if price else self.tick),
                     ("stop_price", stop + 1 if self.tick > 1 and stop else self.tick),
                     ("display", quantity + self.lot),
+                    ("peg_offset", MAX_PEG_OFFSET + 1 if kind == OrderType.PEG_PRIMARY else 1),
                 ]
+                # A stop's own price is broken more often: stops are rarer now there are pegs.
+                + ([("stop_price", stop + 1 if self.tick > 1 else 0)] if kind in stops else [])
             )
             event = event._replace(**{field: value})
         return event
@@ -190,10 +205,10 @@ def run(book, flow, count, each=None):
 
 
 def test_the_library_is_the_new_abi_and_records_match_the_c_layouts():
-    assert engine.ABI_VERSION == 2
-    assert engine.library().qs_abi_version() == 2
+    assert engine.ABI_VERSION == 3
+    assert engine.library().qs_abi_version() == 3
     # Every C field is int64: the struct sizes the engine static_asserts.
-    sizes = {Event: 72, Report: 112, Top: 56, Level: 40, Order: 96, Account: 40, Stats: 64}
+    sizes = {Event: 80, Report: 112, Top: 56, Level: 40, Order: 96, Account: 40, Stats: 64}
     for record, size in sizes.items():
         assert len(record._fields) * 8 == size
 
@@ -236,7 +251,7 @@ def test_public_views_hide_hidden_orders_reserves_and_owners():
 
 @pytest.mark.parametrize("matching", list(Matching))
 @pytest.mark.parametrize(
-    ("seed", "tick", "lot"), [(11, *CONFIGS[0]), (12, *CONFIGS[1]), (13, *CONFIGS[2])]
+    ("seed", "tick", "lot"), [(11, *CONFIGS[0]), (15, *CONFIGS[1]), (13, *CONFIGS[2])]
 )
 def test_the_engine_and_the_reference_agree_after_every_event(matching, seed, tick, lot):
     book, reference = Book(tick, lot, matching), ReferenceBook(tick, lot, matching)
@@ -250,7 +265,7 @@ def test_the_engine_and_the_reference_agree_after_every_event(matching, seed, ti
         seen_reasons.update(r.reason for r in produced)
         seen_types.add(event.type)
 
-    run(book, flow, 2500, compare)
+    run(book, flow, 3000, compare)
     assert book.save() == reference.save()
     # The stream reached every report kind, order type and most reasons.
     assert seen_kinds == set(ReportKind)
@@ -279,6 +294,8 @@ class Ledger:
         self.closed = set()
         self.submitted = self.filled = self.cancelled = self.rejected = 0
         self.accounts = defaultdict(lambda: [0, 0, 0, 0])
+        self.caps = {}  # pegged order -> (side, cap), for the cap property
+        self.repriced = 0
 
     def close(self, order_id):
         del self.open[order_id]
@@ -291,6 +308,8 @@ class Ledger:
                 assert oid not in self.open and oid not in self.closed
                 self.open[oid] = r.quantity
                 self.submitted += r.quantity
+                if event.type in PEGS:
+                    self.caps[oid] = (event.side, event.price)
             elif r.kind == ReportKind.REJECTED:
                 if event.kind == EventKind.SUBMIT:
                     assert oid not in self.open and oid not in self.closed
@@ -319,6 +338,13 @@ class Ledger:
             elif r.kind == ReportKind.REPLENISHED:
                 assert self.open[oid] == r.remaining
                 assert 0 < r.quantity <= r.remaining and r.quantity % self.lot == 0
+            elif r.kind == ReportKind.REPRICED:
+                # Only a pegged order is re-priced, to a price on the grid within its cap.
+                assert self.open[oid] == r.quantity == r.remaining and oid in self.caps
+                assert r.price % self.tick == 0 and r.price >= 0
+                if r.price:
+                    self.within_cap(oid, r.price)
+                self.repriced += 1
 
     def fill(self, r):
         taker, maker, qty = r.order_id, r.resting_order, r.quantity
@@ -330,6 +356,10 @@ class Ledger:
         self.open[maker] -= qty
         assert (self.open[taker], self.open[maker]) == (r.remaining, r.resting_remaining)
         assert qty % self.lot == 0 and r.price % self.tick == 0 and r.price > 0
+        # A pegged order never trades through its cap.
+        for oid in (taker, maker):
+            if oid in self.caps:
+                self.within_cap(oid, r.price)
         self.filled += 2 * qty  # once for each order
         buyer, seller = (
             (r.participant, r.resting_participant)
@@ -345,6 +375,11 @@ class Ledger:
         for oid in (taker, maker):
             if self.open[oid] == 0:
                 self.close(oid)
+
+    def within_cap(self, oid, price):
+        side, cap = self.caps[oid]
+        if cap:
+            assert price <= cap if side == Side.BUY else price >= cap
 
     def check(self, book):
         resting, waiting = book.orders(), book.stops()
@@ -370,7 +405,14 @@ class Ledger:
         for o in resting:
             assert o.price % self.tick == 0 and o.quantity % self.lot == 0 and o.quantity > 0
             assert o.visible % self.lot == 0 and 0 <= o.visible <= o.quantity
-            assert (o.visible == 0) == (o.type == OrderType.HIDDEN)
+            # Hidden orders and midpoint pegs never display; everything else does.
+            assert (o.visible == 0) == (o.type in (OrderType.HIDDEN, OrderType.PEG_MIDPOINT))
+        # A waiting order is a stop, or a peg without a price; neither is displayed.
+        for o in waiting:
+            assert o.visible == 0 and o.position == -1
+            assert (
+                o.price == 0 if o.type in PEGS else o.type in (OrderType.STOP, OrderType.STOP_LIMIT)
+            )
         # L1 agrees with L2.
         top = book.top()
         shown = [lv for lv in levels if lv.visible > 0]
@@ -542,6 +584,86 @@ def test_the_fill_cap_agrees_with_the_reference_and_keeps_the_invariants(matchin
 
 
 # ---------------------------------------------------------------------------
+# Pegged orders (rules version 3)
+
+PEG_HEAVY = {
+    OrderType.LIMIT: 30,
+    OrderType.MARKET: 4,
+    OrderType.IOC: 4,
+    OrderType.HIDDEN: 4,
+    OrderType.PEG_PRIMARY: 14,
+    OrderType.PEG_MIDPOINT: 14,
+}
+
+
+@pytest.mark.parametrize("matching", list(Matching))
+@pytest.mark.parametrize(("seed", "tick", "lot"), [(51, 1, 1), (52, 5, 10)])
+def test_pegged_orders_keep_their_cap_never_display_and_reprice_deterministically(
+    matching, seed, tick, lot
+):
+    book, reference = Book(tick, lot, matching), ReferenceBook(tick, lot, matching)
+    ledger = Ledger(tick, lot)
+    peg_fills = {OrderType.PEG_PRIMARY: 0, OrderType.PEG_MIDPOINT: 0}
+    capped = 0
+
+    def each(event, produced, _before):
+        nonlocal capped
+        assert produced == reference.apply(event), event
+        assert views(book) == views(reference), event
+        ledger.take(event, produced)
+        ledger.check(book)
+        types = {o.order_id: o.type for o in book.orders() + book.stops()}
+        for r in produced:
+            if r.kind == ReportKind.FILL:
+                for oid in (r.order_id, r.resting_order):
+                    if types.get(oid) in peg_fills:
+                        peg_fills[types[oid]] += 1
+                    capped += bool(ledger.caps.get(oid, (0, 0))[1])
+        # A midpoint peg is never displayed: not in the public feed, L1 or L2.
+        mids = {o.order_id for o in book.orders() if o.type == OrderType.PEG_MIDPOINT}
+        assert not mids & {o.order_id for o in book.orders(public=True)}
+        public = sum(level.visible for level in book.depth(public=True))
+        shown = sum(o.visible for o in book.orders() if o.order_id not in mids)
+        assert public == shown
+
+    events, reports = run(book, Flow(seed, tick, lot, PEG_HEAVY), 2000, each)
+    assert ledger.repriced > 200 and capped > 0
+    assert all(count > 20 for count in peg_fills.values()), peg_fills
+    # Re-pricing is part of the rules, not of the log: replaying the log gives
+    # every report again, including every re-price, in the engine and the reference.
+    log = book.save()
+    assert log == reference.save()
+    _, decoded = decode_log(log)
+    again = Book(tick, lot, matching)
+    assert [r for e in decoded for r in again.apply(e)] == reports
+    assert views(Book.load(log)) == views(book)
+
+
+def test_a_primary_peg_follows_the_reference_and_loses_priority_when_repriced():
+    book, reference = Book(), ReferenceBook()
+    steps = [
+        submit(1, Side.BUY, OrderType.LIMIT, 10, 100),  # 1
+        submit(2, Side.SELL, OrderType.LIMIT, 10, 105),  # 2
+        submit(3, Side.BUY, OrderType.PEG_PRIMARY, 5),  # 3: pegs to 100, behind order 1
+        submit(4, Side.BUY, OrderType.LIMIT, 10, 101),  # 4: re-prices the peg to 101
+        cancel(4),  # 5: back to 100, now behind order 1 only by a new stamp
+        submit(5, Side.BUY, OrderType.LIMIT, 10, 100),  # 6: joins behind the peg
+        amend(3, 100, 5),  # 7: refused, a peg is not amendable
+    ]
+    reports = []
+    for event in steps:
+        produced = book.apply(event)
+        assert produced == reference.apply(event)
+        reports += produced
+    repriced = [r for r in reports if r.kind == ReportKind.REPRICED]
+    assert [(r.price, r.flags) for r in repriced] == [(100, 0), (101, 1), (100, 1)]
+    queue = [o.order_id for o in book.orders() if o.side == Side.BUY]
+    assert queue == [1, 3, 6]
+    assert reports[-1].reason == Reason.NOT_AMENDABLE
+    assert views(book) == views(reference)
+
+
+# ---------------------------------------------------------------------------
 # Replay from the saved log
 
 
@@ -561,7 +683,7 @@ def test_a_book_rebuilt_from_its_log_is_identical(matching):
 
     # The bytes: header, then the events as applied (submits carry their ids).
     config, decoded = decode_log(log)
-    assert log[:8] == LOG_MAGIC and len(log) == 48 + 72 * len(events)
+    assert log[:8] == LOG_MAGIC and len(log) == 48 + 80 * len(events)
     assert config == {"tick_size": tick, "lot_size": lot, "matching": matching}
     assert decoded == [
         e._replace(order_id=n) if e.kind == EventKind.SUBMIT else e for n, e in enumerate(events, 1)
@@ -614,6 +736,8 @@ def test_a_log_is_refused_when_corrupt_or_written_under_other_rules():
         broken(8, 9),
         broken(12, RULES_VERSION + 1),
         broken(12, 1),  # rules 1, M9's, had no fill cap
+        broken(12, 2),  # rules 2 had no pegged orders
+        broken(8, 1),  # format 1 had no peg offset
         broken(40, 3),
         bytes(log[:20]),
     ]:

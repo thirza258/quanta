@@ -11,14 +11,19 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from quanta.domain.marketsim import models
 
 # Bumped whenever a change would make a stored configuration and seed produce a
-# different simulation: agent behaviour, session or auction rules, the random
-# streams, or the order book's rules version.
-MARKET_MODEL_VERSION = 1
+# different simulation, or a stored result a different document: agent
+# behaviour, session or auction rules, the random streams, the order book's
+# rules version or the result's columns. Version 2 added fees, every order type,
+# amends, the scripted user, pegged orders (book rules 3) and the L3 log.
+MARKET_MODEL_VERSION = 2
+# The agents' random streams are named by this, not by the model version, so a
+# version-1 configuration draws the same numbers under version 2.
+STREAM_VERSION = 1
 
 MAX_AGENTS = 24
 MAX_EVENTS = 150_000
@@ -27,6 +32,40 @@ MAX_SNAPSHOTS = 5_000
 MAX_SCHEDULED = 10
 MAX_PRICE = 10_000_000  # the simulator's price ceiling, below the book's 10^9
 MAX_SIZE = 1_000_000
+MAX_QUANTITY = 1_000_000_000  # the book's
+MAX_USER_ORDERS = 200
+MAX_TICKS = 1_000  # offsets in ticks: limit, stop and peg offsets
+FEE_LIMITS = {"maker_bps": (-10, 100), "taker_bps": (0, 100), "per_order": (0, 1_000_000)}
+
+# Order types by name, with the book's codes.
+ORDER_TYPES = {
+    "market": 1,
+    "limit": 2,
+    "ioc": 3,
+    "fok": 4,
+    "post_only": 5,
+    "stop": 6,
+    "stop_limit": 7,
+    "iceberg": 8,
+    "hidden": 9,
+    "peg_primary": 10,
+    "peg_midpoint": 11,
+}
+OrderTypeName = Literal[
+    "market",
+    "limit",
+    "ioc",
+    "fok",
+    "post_only",
+    "stop",
+    "stop_limit",
+    "iceberg",
+    "hidden",
+    "peg_primary",
+    "peg_midpoint",
+]
+Resting = Literal["limit", "post_only", "iceberg", "hidden", "peg_primary", "peg_midpoint"]
+Taking = Literal["market", "ioc", "fok"]
 
 
 class Code(IntEnum):
@@ -38,6 +77,8 @@ class Code(IntEnum):
     PRICE_BAND = 104  # a limit price outside the static price band
     VOLATILITY_INTERRUPTION = 105  # an IOC that would have traded outside the dynamic band
     AUCTION_UNFILLED = 106  # a market order's remainder after an uncross
+    CONTINUOUS_ONLY = 107  # a stop or pegged order, cancelled when continuous trading stopped
+    AMEND_IN_CALL = 108  # an amend during a call auction
     EVENT_LIMIT = 110  # the simulation's event budget is spent
     AGENT_LIMIT = 111  # more agents than MAX_AGENTS
     SESSION_LIMIT = 112  # a session longer than MAX_SESSION_S
@@ -77,14 +118,38 @@ class AgentBase(_Model):
     seed: int | None = Field(None, ge=0, le=2**63 - 1)
 
 
-class SymmetricMaker(AgentBase):
+class _Display(_Model):
+    """An iceberg's displayed slice: whole lots, at most the order (one lot if unset)."""
+
+    display: int | None = Field(None, ge=1, le=MAX_SIZE)
+
+
+class _Quoting(_Display):
+    """How a market maker rests its quotes (docs/MARKET_SIMULATOR.md, "Order types")."""
+
+    order_type: Literal["limit", "post_only", "iceberg", "hidden", "peg_primary"] = "limit"
+    # A primary peg's offset from the same-side reference; never aggressive, or a
+    # maker's two pegs could meet and trade with each other.
+    peg_offset_ticks: int = Field(0, ge=-MAX_TICKS, le=0)
+    amend: bool = False  # move a quote by amending it rather than cancel and replace
+
+    @model_validator(mode="after")
+    def _quoting(self):
+        if self.amend and self.order_type == "peg_primary":
+            raise ValueError("a pegged order cannot be amended: set amend to false")
+        if self.display is not None and self.display > self.size:
+            raise ValueError("display must be at most size")
+        return self
+
+
+class SymmetricMaker(_Quoting, AgentBase):
     kind: Literal["symmetric_maker"] = "symmetric_maker"
     half_spread_ticks: int = Field(2, ge=1, le=10_000)
     size: int = Field(100, ge=1, le=MAX_SIZE)
     execution: Literal["passive"] = "passive"
 
 
-class AvellanedaStoikovMaker(AgentBase):
+class AvellanedaStoikovMaker(_Quoting, AgentBase):
     kind: Literal["avellaneda_stoikov"] = "avellaneda_stoikov"
     gamma: float = Field(2e-6, ge=1e-12, le=10, allow_inf_nan=False)  # risk aversion
     sigma: float = Field(2.0, ge=0, le=1e6, allow_inf_nan=False)  # price units / sqrt(s)
@@ -93,18 +158,31 @@ class AvellanedaStoikovMaker(AgentBase):
     execution: Literal["passive"] = "passive"
 
 
-class _Parent(AgentBase):
+class _Routing(_Display):
+    """The order types an agent uses: `passive_type` when execution is passive,
+    `aggressive_type` when it is aggressive. IOC and FOK orders are priced
+    `limit_ticks` beyond the far touch."""
+
+    passive_type: Resting = "limit"
+    aggressive_type: Taking = "market"
+    limit_ticks: int = Field(0, ge=0, le=MAX_TICKS)
+
+
+class _Parent(_Routing, AgentBase):
     """An institutional parent order, worked between start_s and end_s."""
 
     side: Side = "buy"
     quantity: int = Field(10_000, ge=1, le=100_000_000)
     start_s: int = Field(120, ge=0, le=MAX_SESSION_S)
     end_s: int = Field(1_500, ge=1, le=MAX_SESSION_S)
+    amend: bool = False  # passive: move the working order by amending it
 
     @model_validator(mode="after")
     def _window(self):
         if self.end_s <= self.start_s:
             raise ValueError("end_s must be after start_s")
+        if self.amend and self.passive_type.startswith("peg"):
+            raise ValueError("a pegged order cannot be amended: set amend to false")
         return self
 
 
@@ -139,11 +217,14 @@ class ShortfallAgent(_Parent):
     risk_aversion: float = Field(1e-6, ge=0, le=1e3, allow_inf_nan=False)  # lambda
 
 
-class _Signal(AgentBase):
+class _Signal(_Routing, AgentBase):
     lookback_ms: int = Field(30_000, ge=100, le=3_600_000)
     threshold_bps: float = Field(5.0, gt=0, le=10_000, allow_inf_nan=False)
     size: int = Field(100, ge=1, le=MAX_SIZE)
     max_inventory: int = Field(2_000, ge=0, le=100_000_000)
+    # A stop entry waits stop_ticks beyond the touch: a breakout confirmed by a trade.
+    aggressive_type: Literal["market", "ioc", "fok", "stop", "stop_limit"] = "market"
+    stop_ticks: int = Field(1, ge=0, le=MAX_TICKS)
 
 
 class MomentumTrader(_Signal):
@@ -154,8 +235,10 @@ class MeanReversionTrader(_Signal):
     kind: Literal["mean_reversion"] = "mean_reversion"
 
 
-class RetailFlow(AgentBase):
-    """Poisson arrivals of market and limit orders from many small accounts."""
+class RetailFlow(_Routing, AgentBase):
+    """Poisson arrivals of market and limit orders from many small accounts. The
+    "market" share uses `aggressive_type`, the rest `passive_type`; a pegged order
+    takes the limit price it would have had as its cap."""
 
     kind: Literal["retail"] = "retail"
     arrival: Literal["fixed", "poisson"] = "poisson"
@@ -184,6 +267,32 @@ Agent = Annotated[
 ]
 
 
+class Fees(_Model):
+    """Per-fill fees in basis points of the notional, and a fee per executed order.
+
+    The aggressor pays `taker_bps` and the resting order `maker_bps` (negative is a
+    rebate); in an auction both sides pay `taker_bps`. `per_order` (price units) is
+    charged once, on an order's first fill.
+    """
+
+    maker_bps: float = Field(0.0, ge=-10, le=100, allow_inf_nan=False)
+    taker_bps: float = Field(0.0, ge=0, le=100, allow_inf_nan=False)
+    per_order: int = Field(0, ge=0, le=1_000_000)
+
+    @field_validator("maker_bps", "taker_bps")
+    @classmethod
+    def _hundredths(cls, value: float) -> float:
+        if abs(value * 100 - round(value * 100)) > 1e-9:
+            raise ValueError("fees are in hundredths of a basis point at most")
+        return value
+
+    @model_validator(mode="after")
+    def _net(self):
+        if self.maker_bps + self.taker_bps < 0:
+            raise ValueError("the maker rebate cannot exceed the taker fee")
+        return self
+
+
 class Market(_Model):
     tick_size: int = Field(1, ge=1, le=10_000)
     lot_size: int = Field(1, ge=1, le=10_000)
@@ -196,6 +305,7 @@ class Market(_Model):
     circuit_breaker_bps: int | None = Field(None, ge=1, le=10_000)
     halt_s: int = Field(120, ge=1, le=3_600)
     reopen_auction_s: int = Field(30, ge=1, le=3_600)
+    fees: Fees = Field(default_factory=Fees)
 
     @model_validator(mode="after")
     def _grid(self):
@@ -233,6 +343,69 @@ class Output(_Model):
     snapshot_depth: int = Field(5, ge=1, le=20)
 
 
+Ref = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")]
+AtMs = Annotated[int, Field(ge=0, le=MAX_SESSION_S * 1000)]
+
+
+class UserSubmit(_Model):
+    """A new order. `price` is the limit (a pegged order's cap, 0 for none) and is 0
+    for market and stop orders. The book checks tick, lot and display when it
+    arrives, and the simulator the session and the price band."""
+
+    action: Literal["submit"] = "submit"
+    ref: Ref
+    at_ms: AtMs
+    side: Side
+    type: OrderTypeName = "limit"
+    quantity: int = Field(ge=0, le=MAX_QUANTITY)
+    price: int = Field(0, ge=0, le=MAX_PRICE)
+    stop_price: int = Field(0, ge=0, le=MAX_PRICE)
+    display: int = Field(0, ge=0, le=MAX_QUANTITY)
+    peg_offset_ticks: int = Field(0, ge=-MAX_TICKS, le=MAX_TICKS)
+
+
+class UserAmend(_Model):
+    """A new price and open quantity for an order submitted earlier."""
+
+    action: Literal["amend"]
+    ref: Ref
+    at_ms: AtMs
+    price: int = Field(ge=0, le=MAX_PRICE)
+    quantity: int = Field(ge=0, le=MAX_QUANTITY)
+
+
+class UserCancel(_Model):
+    action: Literal["cancel"]
+    ref: Ref
+    at_ms: AtMs
+
+
+UserAction = Annotated[UserSubmit | UserAmend | UserCancel, Field(discriminator="action")]
+
+
+class UserParticipant(_Model):
+    """The learner's own participant: a script of timed orders, amends and cancels.
+    Each reaches the exchange at `at_ms`, with no data or reaction delay."""
+
+    name: str = Field("You", min_length=1, max_length=60)
+    capital: float = Field(1_000_000.0, gt=0, le=1e12, allow_inf_nan=False)
+    orders: list[UserAction] = Field(default_factory=list, max_length=MAX_USER_ORDERS)
+
+    @model_validator(mode="after")
+    def _references(self):
+        submitted: dict[str, int] = {}
+        for action in self.orders:
+            if isinstance(action, UserSubmit):
+                if action.ref in submitted:
+                    raise ValueError(f"order reference {action.ref!r} is used twice")
+                submitted[action.ref] = action.at_ms
+            elif action.ref not in submitted:
+                raise ValueError(f"{action.action} of {action.ref!r}: no earlier submit")
+            elif action.at_ms < submitted[action.ref]:
+                raise ValueError(f"{action.action} of {action.ref!r} is before its submit")
+        return self
+
+
 def default_agents() -> list:
     return [
         SymmetricMaker(
@@ -263,19 +436,25 @@ class SimulationConfig(_Model):
     session: Session = Field(default_factory=Session)
     output: Output = Field(default_factory=Output)
     agents: list[Agent] = Field(default_factory=default_agents, min_length=1)
+    user: UserParticipant | None = None
     max_events: int = Field(100_000, ge=1)
 
     @model_validator(mode="after")
     def _lots(self):
         lot = self.market.lot_size
         for agent in self.agents:
-            for name in ("size", "quantity"):
+            for name in ("size", "quantity", "display"):
                 value = getattr(agent, name, None)
                 if value is not None and value % lot:
                     raise ValueError(f"{agent.name}: {name} must be a multiple of lot_size {lot}")
         names = [agent.name for agent in self.agents]
+        if self.user is not None:
+            names.append(self.user.name)
         if len(set(names)) != len(names):
-            raise ValueError("agent names must be unique")
+            raise ValueError("agent names, and the user's, must be unique")
+        end_ms = self.session.end_s * 1000
+        if self.user is not None and any(a.at_ms > end_ms for a in self.user.orders):
+            raise ValueError(f"every user order must be at or before the session's end ({end_ms})")
         return self
 
     @model_validator(mode="after")
@@ -327,6 +506,8 @@ def expected_events(config: SimulationConfig) -> int:
             total += 2 * end_ms // agent.interval_ms
         else:
             total += end_ms // agent.interval_ms
+    if config.user is not None:
+        total += 2 * len(config.user.orders)  # each, and its cancel when a call or the close comes
     return total
 
 

@@ -2,7 +2,14 @@
 // mirror the server's up-front refusals (backend/quanta/domain/marketsim/
 // config.py, `check_limits`), so the code a run would be refused with is shown
 // before it is sent. The server still decides.
-import type { AgentConfig, Limits, Refusal, SimConfig } from "./types";
+import type {
+  AgentConfig,
+  Limits,
+  Refusal,
+  SimConfig,
+  UserAction,
+  UserConfig,
+} from "./types";
 
 export function sessionEnd(config: SimConfig): number {
   const { pre_open_s, continuous_s, closing_auction_s } = config.session;
@@ -41,6 +48,8 @@ export function expectedEvents(config: SimConfig): number {
         total += Math.floor(endMs / interval);
     }
   }
+  // Each user instruction, and its cancel when a call or the close comes.
+  total += 2 * (config.user?.orders.length ?? 0);
   return total;
 }
 
@@ -79,6 +88,20 @@ export function checkLimits(
   return out;
 }
 
+// The order types each kind can use (backend config: `_Quoting`, `_Routing`).
+const QUOTING = {
+  order_type: "limit",
+  display: null,
+  peg_offset_ticks: 0,
+  amend: false,
+};
+const ROUTING = {
+  passive_type: "limit",
+  aggressive_type: "market",
+  limit_ticks: 0,
+  display: null,
+};
+
 /** The parameters of each agent kind when /defaults has no agent of that kind. */
 const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
   symmetric_maker: {
@@ -88,6 +111,7 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     interval_ms: 500,
     max_inventory: 5_000,
     execution: "passive",
+    ...QUOTING,
   },
   avellaneda_stoikov: {
     kind: "avellaneda_stoikov",
@@ -98,6 +122,7 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     interval_ms: 500,
     max_inventory: 5_000,
     execution: "passive",
+    ...QUOTING,
   },
   twap: {
     kind: "twap",
@@ -106,6 +131,8 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     start_s: 120,
     end_s: 1_500,
     slices: 20,
+    ...ROUTING,
+    amend: false,
   },
   vwap: {
     kind: "vwap",
@@ -114,6 +141,8 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     start_s: 120,
     end_s: 1_500,
     profile: [1.4, 1.1, 0.9, 0.8, 0.8, 0.9, 1.1, 1.5],
+    ...ROUTING,
+    amend: false,
   },
   pov: {
     kind: "pov",
@@ -123,6 +152,8 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     end_s: 1_500,
     rate: 0.1,
     interval_ms: 5_000,
+    ...ROUTING,
+    amend: false,
   },
   implementation_shortfall: {
     kind: "implementation_shortfall",
@@ -135,6 +166,8 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     eta: 0.05,
     gamma: 0,
     risk_aversion: 1e-6,
+    ...ROUTING,
+    amend: false,
   },
   momentum: {
     kind: "momentum",
@@ -143,6 +176,8 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     size: 100,
     max_inventory: 2_000,
     interval_ms: 2_000,
+    ...ROUTING,
+    stop_ticks: 1,
   },
   mean_reversion: {
     kind: "mean_reversion",
@@ -151,6 +186,8 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     size: 100,
     max_inventory: 2_000,
     interval_ms: 3_000,
+    ...ROUTING,
+    stop_ticks: 1,
   },
   retail: {
     kind: "retail",
@@ -161,8 +198,60 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     max_lots: 5,
     max_offset_ticks: 10,
     order_ttl_ms: 60_000,
+    ...ROUTING,
   },
 };
+
+/** A new scripted user: one resting buy a minute into continuous trading, 2% below
+ * the reference, inside the default 10% band. */
+export function userTemplate(config: SimConfig): UserConfig {
+  return {
+    name: "You",
+    capital: 1_000_000,
+    orders: [userActionTemplate("submit", config, [])],
+  };
+}
+
+/** A new instruction: a submit with a fresh reference, or an amend or cancel of the
+ * last order submitted. */
+export function userActionTemplate(
+  action: UserAction["action"],
+  config: SimConfig,
+  orders: UserAction[],
+): UserAction {
+  const { tick_size, lot_size, reference_price } = config.market;
+  const at_ms = (config.session.pre_open_s + 60) * 1000;
+  const submits = orders.filter((o) => o.action === "submit");
+  const last = submits.at(-1);
+  const price =
+    Math.max(1, Math.floor((reference_price * 0.98) / tick_size)) * tick_size;
+  if (action !== "submit" && last) {
+    const later = Math.max(...orders.map((o) => o.at_ms)) + 30_000;
+    return action === "amend"
+      ? {
+          action,
+          ref: last.ref,
+          at_ms: later,
+          price: last.price || price,
+          quantity: last.quantity,
+        }
+      : { action, ref: last.ref, at_ms: later };
+  }
+  let n = submits.length + 1;
+  while (submits.some((o) => o.ref === `order-${n}`)) n += 1;
+  return {
+    action: "submit",
+    ref: `order-${n}`,
+    at_ms,
+    side: "buy",
+    type: "limit",
+    quantity: 100 * lot_size,
+    price,
+    stop_price: 0,
+    display: 0,
+    peg_offset_ticks: 0,
+  };
+}
 
 /** A new agent of a kind, from the defaults' agent of that kind where there is one. */
 export function agentTemplate(

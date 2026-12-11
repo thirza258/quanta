@@ -1,6 +1,6 @@
 // The L2 order book as a stored snapshot shows it: price levels with their
-// visible quantity, a side at a time. M10 stores L2 only, so there is no
-// order-level (L3) view of a stored simulation.
+// visible quantity, a side at a time. The order-level (L3) view is rebuilt by
+// the server from the stored book log (model/orders.ts, l3Levels).
 import type { Level, Snapshot } from "./types";
 
 export type Rung = { price: number; quantity: number; cumulative: number };

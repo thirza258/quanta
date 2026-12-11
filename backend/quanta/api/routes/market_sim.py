@@ -82,6 +82,19 @@ def snapshots(
     return service.snapshots(db, account, simulation_id, offset, limit)
 
 
+@router.get("/{simulation_id}/l3")
+def order_book(
+    simulation_id: str,
+    index: int = Query(0, ge=0),
+    levels: int = Query(5, ge=1, le=service.l3.MAX_LEVELS),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """The resting orders of the top levels at snapshot `index`, with queue positions,
+    rebuilt from the stored event log. Others' hidden quantity is never sent."""
+    return service.order_book(db, account, simulation_id, index, levels)
+
+
 @router.get("/{simulation_id}/analytics")
 def analytics(
     simulation_id: str, account: str = Depends(owner), db: Session = Depends(get_session)

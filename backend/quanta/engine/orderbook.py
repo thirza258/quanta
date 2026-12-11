@@ -21,14 +21,16 @@ import numpy as np
 
 from quanta.engine import EngineError, check, library
 
-RULES_VERSION = 2
-LOG_FORMAT = 1
+RULES_VERSION = 3  # 3: pegged orders
+LOG_FORMAT = 2  # 2: the event's peg_offset
 LOG_MAGIC = b"QSBOOKLG"
 MAX_PRICE = 1_000_000_000
 MAX_QUANTITY = 1_000_000_000
 # Fills one event may make; the aggressor that would make one more is cancelled
 # with Reason.FILL_LIMIT (rules version 2).
 MAX_FILLS = 10_000
+# A primary peg's offset, in ticks either way (rules version 3).
+MAX_PEG_OFFSET = 1_000_000
 PRIORITY_LOST = 1
 
 
@@ -52,6 +54,8 @@ class OrderType(IntEnum):
     STOP_LIMIT = 7
     ICEBERG = 8
     HIDDEN = 9
+    PEG_PRIMARY = 10
+    PEG_MIDPOINT = 11
 
 
 class EventKind(IntEnum):
@@ -68,6 +72,7 @@ class ReportKind(IntEnum):
     AMENDED = 5
     TRIGGERED = 6
     REPLENISHED = 7
+    REPRICED = 8
 
 
 class Reason(IntEnum):
@@ -87,6 +92,7 @@ class Reason(IntEnum):
     UNKNOWN_ORDER = 13
     ORDER_CLOSED = 14
     NOT_AMENDABLE = 15
+    INVALID_PEG_OFFSET = 16
     CANCEL_REQUESTED = 32
     UNFILLED_IOC = 33
     UNFILLED_MARKET = 34
@@ -107,6 +113,7 @@ class Event(NamedTuple):
     stop_price: int = 0
     quantity: int = 0
     display: int = 0
+    peg_offset: int = 0
 
 
 class Report(NamedTuple):
@@ -178,8 +185,21 @@ class Stats(NamedTuple):
     accounts: int
 
 
-def submit(participant, side, type, quantity, price=0, stop_price=0, display=0):
-    return Event(EventKind.SUBMIT, side, type, 0, participant, price, stop_price, quantity, display)
+def submit(participant, side, type, quantity, price=0, stop_price=0, display=0, peg_offset=0):
+    """For a pegged order, `price` is its cap (0 for none) and `peg_offset` the
+    primary peg's offset in ticks, positive being more aggressive."""
+    return Event(
+        EventKind.SUBMIT,
+        side,
+        type,
+        0,
+        participant,
+        price,
+        stop_price,
+        quantity,
+        display,
+        peg_offset,
+    )
 
 
 def amend(order_id, price, quantity):
@@ -203,7 +223,7 @@ def check_config(tick_size, lot_size, matching):
 
 
 _HEADER = struct.Struct("<8sIIqqqQ")
-_EVENT = struct.Struct("<9q")
+_EVENT = struct.Struct("<10q")
 
 
 def encode_log(tick_size, lot_size, matching, events):
@@ -298,7 +318,7 @@ class Book:
 
     def apply(self, event):
         """Applies one event and returns its reports, in order."""
-        fields = (ctypes.c_int64 * 9)(*event)
+        fields = (ctypes.c_int64 * len(Event._fields))(*event)
         sequence, count = ctypes.c_int64(), ctypes.c_int64()
         check(
             library().qs_book_apply(
@@ -307,8 +327,12 @@ class Book:
         )
         return self._rows("qs_book_reports", Report, count.value)
 
-    def submit(self, participant, side, type, quantity, price=0, stop_price=0, display=0):
-        return self.apply(submit(participant, side, type, quantity, price, stop_price, display))
+    def submit(
+        self, participant, side, type, quantity, price=0, stop_price=0, display=0, peg_offset=0
+    ):
+        return self.apply(
+            submit(participant, side, type, quantity, price, stop_price, display, peg_offset)
+        )
 
     def amend(self, order_id, price, quantity):
         return self.apply(amend(order_id, price, quantity))
@@ -352,7 +376,8 @@ class Book:
         ]
 
     def stops(self):
-        """Stop orders waiting for a trade, in id order (position -1)."""
+        """Waiting orders, in id order (position -1): stops not yet triggered and
+        pegged orders without a price (price 0)."""
         return self._rows("qs_book_stops", Order)
 
     def accounts(self):

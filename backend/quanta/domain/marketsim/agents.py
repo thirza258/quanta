@@ -17,7 +17,11 @@ from quanta.domain.marketsim import config as cfg
 from quanta.domain.marketsim import models
 
 BUY, SELL = 1, 2
-MARKET, LIMIT, IOC = 1, 2, 3
+TYPES = cfg.ORDER_TYPES
+MARKET, LIMIT, IOC, FOK, POST_ONLY = 1, 2, 3, 4, 5
+STOP, STOP_LIMIT, ICEBERG, HIDDEN, PEG_PRIMARY, PEG_MIDPOINT = 6, 7, 8, 9, 10, 11
+PEGS = (PEG_PRIMARY, PEG_MIDPOINT)
+STOPS = (STOP, STOP_LIMIT)
 
 PRE_OPEN, AUCTION, CONTINUOUS = "pre_open", "auction", "continuous"
 CLOSING_AUCTION, HALTED, CLOSED = "closing_auction", "halted", "closed"
@@ -29,12 +33,24 @@ class Submit:
     side: int
     type: int
     quantity: int
-    price: int = 0
+    price: int = 0  # the limit; a pegged order's cap (0 for none)
+    stop_price: int = 0
+    display: int = 0  # an iceberg's slice
+    offset: int = 0  # a primary peg's offset, in ticks
 
 
 @dataclass(frozen=True)
 class Cancel:
     handle: int
+
+
+@dataclass(frozen=True)
+class Amend:
+    """A new price and open quantity for a resting order; the book decides its priority."""
+
+    handle: int
+    price: int
+    quantity: int
 
 
 @dataclass(frozen=True)
@@ -155,6 +171,36 @@ class Agent:
             return view.bid or floor_tick(view.price_hint(), self.env.tick)
         return view.ask or ceil_tick(view.price_hint(), self.env.tick)
 
+    def far(self, view: View, side: int, ticks: int) -> int:
+        """A marketable limit: `ticks` beyond the far side's best price."""
+        tick = self.env.tick
+        if side == BUY:
+            return (view.ask or ceil_tick(view.price_hint(), tick)) + ticks * tick
+        return max(tick, (view.bid or floor_tick(view.price_hint(), tick)) - ticks * tick)
+
+    def take(self, view: View, side: int, quantity: int) -> Submit:
+        """An order that takes liquidity, by the agent's `aggressive_type`."""
+        kind = TYPES[getattr(self.spec, "aggressive_type", "market")]
+        if kind == MARKET:
+            return Submit(side, MARKET, quantity)
+        return Submit(side, kind, quantity, self.far(view, side, self.spec.limit_ticks))
+
+    def rest(self, side: int, quantity: int, price: int, kind: int, view: View) -> Submit:
+        """A resting order of type `kind` at `price`. A pegged order is priced by the book
+        and capped at `price` only when `cap` says so; outside continuous trading, where a
+        peg cannot wait, it is a limit order."""
+        if kind in PEGS:
+            if view.phase != CONTINUOUS:
+                return Submit(side, LIMIT, quantity, price)
+            offset = getattr(self.spec, "peg_offset_ticks", 0) if kind == PEG_PRIMARY else 0
+            return Submit(side, kind, quantity, price if self.cap else 0, offset=offset)
+        if kind == ICEBERG:
+            display = min(self.spec.display or self.env.lot, quantity)
+            return Submit(side, ICEBERG, quantity, price, display=display)
+        return Submit(side, kind, quantity, price)
+
+    cap = False  # whether a pegged order is capped at the price the agent would have used
+
 
 # ---------------------------------------------------------------- market makers
 
@@ -175,15 +221,21 @@ class Maker(Agent):
             wanted[BUY] = bid
         if view.position - size >= -self.spec.max_inventory:
             wanted[SELL] = ask
+        kind = TYPES[self.spec.order_type]
+        amend = self.spec.amend and view.phase == CONTINUOUS
         actions, kept = [], set()
         for order in view.orders:
-            if wanted.get(order.side) == order.price and order.side not in kept:
+            free = order.side in wanted and order.side not in kept
+            if free and (order.type in PEGS or wanted[order.side] == order.price):
+                kept.add(order.side)  # a pegged quote follows the market by itself
+            elif free and amend and order.type == kind:
+                actions.append(Amend(order.handle, wanted[order.side], size))
                 kept.add(order.side)
             else:
                 actions.append(Cancel(order.handle))
         for side, price in wanted.items():
             if side not in kept:
-                actions.append(Submit(side, LIMIT, size, price))
+                actions.append(self.rest(side, size, price, kind, view))
         return actions
 
 
@@ -245,12 +297,23 @@ class Parent(Agent):
             pending = 0 if final else sum(o.open for o in view.orders)
             need = (target - done - pending) // lot * lot
             if need > 0 and self._affordable(view, need):
-                actions.append(Submit(self.side, MARKET, need))
+                actions.append(self.take(view, self.side, need))
             return actions
-        actions = [Cancel(o.handle) for o in view.orders]
         need = (target - done) // lot * lot
+        price = self.touch(view, self.side)
+        kind = TYPES[self.spec.passive_type]
+        working = [o for o in view.orders if o.type == kind]
+        if kind in PEGS and len(view.orders) == len(working) == 1 and working[0].open == need:
+            return []  # the pegged order follows the touch by itself
+        if self.spec.amend and len(view.orders) == len(working) == 1 and need > 0:
+            # One working order: move it to the touch and the quantity still needed.
+            order = working[0]
+            if (order.price, order.open) == (price, need):
+                return []
+            return [Amend(order.handle, price, need)]
+        actions = [Cancel(o.handle) for o in view.orders]
         if need > 0 and self._affordable(view, need):
-            actions.append(Submit(self.side, LIMIT, need, self.touch(view, self.side)))
+            actions.append(self.rest(self.side, need, price, kind, view))
         return actions
 
     def _affordable(self, view: View, quantity: int) -> bool:
@@ -368,18 +431,35 @@ class Signal(Agent):
             return []  # not enough history yet
         direction = self.signal(view.mid)
         size = self.spec.size
-        actions = (
-            [Cancel(o.handle) for o in view.orders] if self.spec.execution == "passive" else []
-        )
+        passive = self.spec.execution == "passive"
+        stops = not passive and TYPES[self.spec.aggressive_type] in STOPS
+        # Passive orders and waiting stops are renewed at each decision.
+        actions = [Cancel(o.handle) for o in view.orders] if passive or stops else []
         if direction > 0 and self.can_buy(view, size, view.ask or view.mid):
-            order_type = MARKET if self.spec.execution == "aggressive" else LIMIT
-            price = 0 if order_type == MARKET else self.touch(view, BUY)
-            actions.append(Submit(BUY, order_type, size, price))
+            side = BUY
         elif direction < 0 and self.can_sell(view, size):
-            order_type = MARKET if self.spec.execution == "aggressive" else LIMIT
-            price = 0 if order_type == MARKET else self.touch(view, SELL)
-            actions.append(Submit(SELL, order_type, size, price))
+            side = SELL
+        else:
+            return actions
+        if passive:
+            kind = TYPES[self.spec.passive_type]
+            actions.append(self.rest(side, size, self.touch(view, side), kind, view))
+        elif stops:
+            actions.append(self.stop(view, side, size))
+        else:
+            actions.append(self.take(view, side, size))
         return actions
+
+    def stop(self, view: View, side: int, size: int) -> Submit:
+        """A stop `stop_ticks` beyond the far touch; a stop-limit's limit `limit_ticks`
+        beyond its stop."""
+        spec, tick = self.spec, self.env.tick
+        trigger = self.far(view, side, spec.stop_ticks)
+        if spec.aggressive_type == "stop":
+            return Submit(side, STOP, size, stop_price=trigger)
+        step = spec.limit_ticks * tick
+        limit = trigger + step if side == BUY else max(tick, trigger - step)
+        return Submit(side, STOP_LIMIT, size, limit, stop_price=trigger)
 
 
 class Momentum(Signal):
@@ -428,19 +508,22 @@ class Retail(Agent):
         hint = view.price_hint()
         if market and view.phase == CONTINUOUS:
             if buy and self.can_buy(view, quantity, view.ask or hint):
-                actions.append(Submit(BUY, MARKET, quantity))
+                actions.append(self.take(view, BUY, quantity))
             elif not buy and self.can_sell(view, quantity):
-                actions.append(Submit(SELL, MARKET, quantity))
+                actions.append(self.take(view, SELL, quantity))
             return actions
+        kind = TYPES[spec.passive_type]
         if buy:
             price = floor_tick(hint, tick) - offset
             if price >= tick and self.can_buy(view, quantity, price):
-                actions.append(Submit(BUY, LIMIT, quantity, price))
+                actions.append(self.rest(BUY, quantity, price, kind, view))
         else:
             price = ceil_tick(hint, tick) + offset
             if price >= tick and self.can_sell(view, quantity):
-                actions.append(Submit(SELL, LIMIT, quantity, price))
+                actions.append(self.rest(SELL, quantity, price, kind, view))
         return actions
+
+    cap = True  # a retail peg is capped at the limit it would have had
 
 
 BUILDERS = {

@@ -61,19 +61,22 @@ export type ParticipantState = {
   name: string;
   kind: string;
   position: number;
-  /** Price units; capital is not included. */
+  /** Price units, from trades alone; capital is not included. */
   cash: number;
+  /** Fees paid, in price units (market model 2; a rebate is negative). */
+  fees: number;
   mark: number;
-  /** cash + position × mark, in price units. */
+  /** cash − fees + position × mark, in price units. */
   pnl: number;
   bought: number;
   sold: number;
 };
 
 /**
- * Every participant's position, cash and P&L as of `time`, rebuilt from the
- * tape. The mark is the last trade at or before `time`, else the reference
- * price, as the server marks the final accounts.
+ * Every participant's position, cash, fees and P&L as of `time`, rebuilt from
+ * the tape. The mark is the last trade at or before `time`, else the reference
+ * price, as the server marks the final accounts. A tape stored before fees
+ * (market model 1) has none.
  */
 export function participantsAt(
   tape: Trade[],
@@ -84,11 +87,17 @@ export function participantsAt(
   const n = tradesUntil(tape, time);
   const state = new Map<
     number,
-    { position: number; cash: number; bought: number; sold: number }
+    {
+      position: number;
+      cash: number;
+      fees: number;
+      bought: number;
+      sold: number;
+    }
   >(
     accounts.map((account) => [
       account.agent,
-      { position: 0, cash: 0, bought: 0, sold: 0 },
+      { position: 0, cash: 0, fees: 0, bought: 0, sold: 0 },
     ]),
   );
   for (let i = 0; i < n; i += 1) {
@@ -99,11 +108,13 @@ export function participantsAt(
     if (buyer) {
       buyer.position += trade.quantity;
       buyer.cash -= value;
+      buyer.fees += trade.buyer_fee ?? 0;
       buyer.bought += trade.quantity;
     }
     if (seller) {
       seller.position -= trade.quantity;
       seller.cash += value;
+      seller.fees += trade.seller_fee ?? 0;
       seller.sold += trade.quantity;
     }
   }
@@ -116,7 +127,7 @@ export function participantsAt(
       kind: account.kind,
       ...row,
       mark,
-      pnl: row.cash + row.position * mark,
+      pnl: row.cash - row.fees + row.position * mark,
     };
   });
 }
@@ -146,16 +157,23 @@ export function participantPaths(
     while (i < tape.length && tape[i].time_ms <= time) {
       const trade = tape[i];
       const value = trade.price * trade.quantity;
+      // Cash here is net of fees, so the path ends at the stored P&L.
       if (position.has(trade.buyer)) {
         position.set(trade.buyer, position.get(trade.buyer)! + trade.quantity);
-        cash.set(trade.buyer, cash.get(trade.buyer)! - value);
+        cash.set(
+          trade.buyer,
+          cash.get(trade.buyer)! - value - (trade.buyer_fee ?? 0),
+        );
       }
       if (position.has(trade.seller)) {
         position.set(
           trade.seller,
           position.get(trade.seller)! - trade.quantity,
         );
-        cash.set(trade.seller, cash.get(trade.seller)! + value);
+        cash.set(
+          trade.seller,
+          cash.get(trade.seller)! + value - (trade.seller_fee ?? 0),
+        );
       }
       mark = trade.price;
       i += 1;

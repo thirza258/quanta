@@ -123,3 +123,41 @@ test("the lab exercises filter, open a guided exercise and keep a ticked criteri
   await expect(progress).toHaveText(/^1 of \d+ met$/);
   expect(errors).toEqual([]);
 });
+
+test("a scripted user order rests in the book and shows in the L3 queue", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/simulator/markets");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  // The template: a buy limit 2% below the reference a minute into continuous
+  // trading, inside the default band, so it rests until the closing call.
+  await page.getByRole("button", { name: "+ Add a scripted user" }).click();
+  const entry = page.getByLabel("Instruction 1");
+  await expect(entry.getByLabel("Submit reference")).toHaveValue("order-1");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(page).toHaveURL(/\/simulator\/markets\/[^/]+$/, {
+    timeout: 60000,
+  });
+
+  // The workspace opens on the last snapshot of continuous trading.
+  const blotter = page.getByRole("table", { name: "Your orders blotter" });
+  await expect(blotter).toBeVisible({ timeout: 30000 });
+  const row = blotter.getByRole("row").filter({ hasText: "order-1" });
+  await expect(row).toContainText("open");
+  await expect(row).toContainText("Limit");
+  const l3 = page.getByLabel("L3 order book");
+  await expect(l3.getByRole("row", { name: "Your order order-1" })).toBeVisible(
+    {
+      timeout: 30000,
+    },
+  );
+  await expect(l3).toContainText("shown for your order");
+  await expect(
+    page.getByRole("table", { name: "Your order events" }),
+  ).toContainText("Accepted: 100 at 98.00");
+  expect(errors).toEqual([]);
+});

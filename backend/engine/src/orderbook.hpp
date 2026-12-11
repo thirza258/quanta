@@ -1,6 +1,7 @@
 // Limit order book and matching engine: price-time or pro-rata matching, the
-// order types of docs/ORDER_BOOK.md, per-participant cash and inventory, and a
-// replayable event log. It shares nothing with the paper-trading engine.
+// order types of docs/ORDER_BOOK.md (pegged orders included), per-participant
+// cash and inventory, and a replayable event log. It shares nothing with the
+// paper-trading engine.
 //
 // The records are the C interface's structs, so the boundary copies them as
 // they are. Every rule here is specified in docs/ORDER_BOOK.md, and
@@ -15,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "../include/quanta_sim.h"
@@ -65,6 +67,8 @@ class Book {
     std::int64_t visible = 0;
     std::int64_t filled = 0;
     std::int64_t priority = 0;
+    std::int64_t cap = 0;     // a pegged order's limit, 0 for none
+    std::int64_t offset = 0;  // a primary peg's offset in ticks
     bool waiting = false;  // a stop that has not triggered
     std::list<std::int64_t>::iterator slot;
   };
@@ -109,6 +113,12 @@ class Book {
   void release_stops();
   void mark_stops(const Run& run);
 
+  // Pegged orders: the reference prices, a peg's price against them (0 when it
+  // has none), and the re-pricing pass that follows every event.
+  std::pair<std::int64_t, std::int64_t> reference() const;
+  std::int64_t peg_price(const Live& order, std::int64_t bid, std::int64_t ask) const;
+  void reprice();
+
   Side& side_of(std::int64_t side) { return side == QS_SIDE_BUY ? bids_ : asks_; }
   const Side& side_of(std::int64_t side) const { return side == QS_SIDE_BUY ? bids_ : asks_; }
   void emit(std::int64_t kind, std::int64_t reason, std::int64_t flags, std::int64_t order,
@@ -125,6 +135,10 @@ class Book {
   Side asks_;
   std::set<std::int64_t> waiting_;
   std::set<std::int64_t> triggered_;
+  std::set<std::int64_t> pegs_;    // every live pegged order
+  std::set<std::int64_t> parked_;  // pegged orders without a price, off the book
+  std::int64_t reference_bid_ = 0;  // the reference the pegs were last priced against
+  std::int64_t reference_ask_ = 0;
   std::map<std::int64_t, qs_book_account> accounts_;
   std::int64_t last_price_ = 0;
   std::int64_t last_quantity_ = 0;

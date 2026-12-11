@@ -13,11 +13,20 @@ namespace {
 
 constexpr char kMagic[8] = {'Q', 'S', 'B', 'O', 'O', 'K', 'L', 'G'};
 constexpr std::size_t kHeader = 48;
-constexpr std::size_t kEventBytes = 72;
+constexpr std::size_t kEventBytes = 80;
 
 bool in_range(std::int64_t value, std::int64_t high) { return value >= 1 && value <= high; }
 
 bool is_stop(std::int64_t type) { return type == QS_ORDER_STOP || type == QS_ORDER_STOP_LIMIT; }
+
+bool is_peg(std::int64_t type) {
+  return type == QS_ORDER_PEG_PRIMARY || type == QS_ORDER_PEG_MIDPOINT;
+}
+
+// Hidden orders and midpoint pegs rest in the hidden tier.
+bool rests_hidden(std::int64_t type) {
+  return type == QS_ORDER_HIDDEN || type == QS_ORDER_PEG_MIDPOINT;
+}
 
 // Market orders and triggered stop orders take any price.
 bool takes_any_price(std::int64_t type) { return type == QS_ORDER_MARKET || type == QS_ORDER_STOP; }
@@ -89,6 +98,7 @@ const std::vector<Report>& Book::apply(const Event& input) {
       default:
         emit(QS_REPORT_REJECTED, QS_REASON_INVALID_EVENT, 0, 0, 0, 0, 0, 0, 0);
     }
+    reprice();
   } catch (...) {
     failed_ = true;
     throw;
@@ -98,12 +108,14 @@ const std::vector<Report>& Book::apply(const Event& input) {
 
 std::int64_t Book::validate_submit(const Event& e) const {
   if (e.side != QS_SIDE_BUY && e.side != QS_SIDE_SELL) return QS_REASON_INVALID_SIDE;
-  if (e.type < QS_ORDER_MARKET || e.type > QS_ORDER_HIDDEN) return QS_REASON_INVALID_TYPE;
+  if (e.type < QS_ORDER_MARKET || e.type > QS_ORDER_PEG_MIDPOINT) return QS_REASON_INVALID_TYPE;
   if (e.participant < 0) return QS_REASON_INVALID_PARTICIPANT;
   if (!in_range(e.quantity, QS_BOOK_MAX_QUANTITY)) return QS_REASON_INVALID_QUANTITY;
   if (e.quantity % config_.lot_size != 0) return QS_REASON_LOT_SIZE;
   if (takes_any_price(e.type)) {
     if (e.price != 0) return QS_REASON_INVALID_PRICE;
+  } else if (is_peg(e.type) && e.price == 0) {
+    // A pegged order without a cap.
   } else {
     if (!in_range(e.price, QS_BOOK_MAX_PRICE)) return QS_REASON_INVALID_PRICE;
     if (e.price % config_.tick_size != 0) return QS_REASON_TICK_SIZE;
@@ -119,6 +131,12 @@ std::int64_t Book::validate_submit(const Event& e) const {
       return QS_REASON_INVALID_DISPLAY;
   } else if (e.display != 0) {
     return QS_REASON_INVALID_DISPLAY;
+  }
+  if (e.type == QS_ORDER_PEG_PRIMARY) {
+    if (e.peg_offset < -QS_BOOK_MAX_PEG_OFFSET || e.peg_offset > QS_BOOK_MAX_PEG_OFFSET)
+      return QS_REASON_INVALID_PEG_OFFSET;
+  } else if (e.peg_offset != 0) {
+    return QS_REASON_INVALID_PEG_OFFSET;
   }
   if (e.type == QS_ORDER_POST_ONLY && would_cross(e.side, e.price))
     return QS_REASON_POST_ONLY_WOULD_CROSS;
@@ -136,10 +154,12 @@ void Book::submit(const Event& e, std::int64_t id) {
   order.participant = e.participant;
   order.side = e.side;
   order.type = e.type;
-  order.price = e.price;
+  order.price = is_peg(e.type) ? 0 : e.price;
   order.stop_price = e.stop_price;
   order.display = e.display;
   order.open = e.quantity;
+  order.cap = is_peg(e.type) ? e.price : 0;
+  order.offset = e.peg_offset;
   emit(QS_REPORT_ACCEPTED, 0, 0, id, e.participant, e.side, e.price, e.quantity, e.quantity);
 
   if (is_stop(order.type)) {
@@ -157,6 +177,19 @@ void Book::submit(const Event& e, std::int64_t id) {
     emit(QS_REPORT_CANCELLED, QS_REASON_FILL_LIMIT, 0, id, order.participant, order.side,
          order.price, order.open, 0);
     close(order);
+  } else if (is_peg(order.type)) {
+    // Priced against the reference as it stands; without one it waits off the book.
+    pegs_.insert(id);
+    const auto [bid, ask] = reference();
+    order.price = peg_price(order, bid, ask);
+    emit(QS_REPORT_REPRICED, 0, 0, id, order.participant, order.side, order.price, order.open,
+         order.open);
+    if (order.price == 0) {
+      parked_.insert(id);
+    } else {
+      const bool done = run(order);
+      finish(order, !done);
+    }
   } else {
     const bool done = run(order);
     finish(order, !done);
@@ -173,7 +206,7 @@ std::int64_t Book::validate_amend(const Event& e) const {
   const auto found = live_.find(e.order_id);
   if (found == live_.end()) return QS_REASON_ORDER_CLOSED;
   const Live& order = found->second;
-  if (order.waiting) return QS_REASON_NOT_AMENDABLE;
+  if (order.waiting || is_peg(order.type)) return QS_REASON_NOT_AMENDABLE;
   if (!in_range(e.quantity, QS_BOOK_MAX_QUANTITY)) return QS_REASON_INVALID_QUANTITY;
   if (e.quantity % config_.lot_size != 0) return QS_REASON_LOT_SIZE;
   if (!in_range(e.price, QS_BOOK_MAX_PRICE)) return QS_REASON_INVALID_PRICE;
@@ -222,7 +255,7 @@ void Book::cancel(const Event& e) {
   }
   Live& order = live_.at(e.order_id);
   if (order.waiting) waiting_.erase(order.id);
-  else unlink(order);
+  else if (parked_.count(order.id) == 0) unlink(order);
   emit(QS_REPORT_CANCELLED, QS_REASON_CANCEL_REQUESTED, 0, order.id, order.participant, order.side,
        order.price, order.open, 0);
   close(order);
@@ -424,11 +457,13 @@ void Book::finish(Live& order, bool capped) {
 // the element being erased would read freed memory.
 void Book::close(const Live& order) {
   const std::int64_t id = order.id;
+  pegs_.erase(id);
+  parked_.erase(id);
   live_.erase(id);
 }
 
 void Book::rest(Live& order) {
-  const bool hidden = order.type == QS_ORDER_HIDDEN;
+  const bool hidden = rests_hidden(order.type);
   order.visible = hidden                              ? 0
                   : order.type == QS_ORDER_ICEBERG ? std::min(order.display, order.open)
                                                    : order.open;
@@ -444,7 +479,7 @@ void Book::unlink(Live& order) {
   const auto found = side.find(key_of(order.side, order.price));
   require(found != side.end(), "a resting order's level is missing");
   Level& level = found->second;
-  (order.type == QS_ORDER_HIDDEN ? level.hidden : level.shown).erase(order.slot);
+  (rests_hidden(order.type) ? level.hidden : level.shown).erase(order.slot);
   if (level.shown.empty() && level.hidden.empty()) side.erase(found);
 }
 
@@ -473,6 +508,83 @@ void Book::release_stops() {
          order.open);
     const bool done = run(order);
     finish(order, !done);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pegged orders
+
+// The best displayed bid and ask of orders that are not pegged; 0 for none. A
+// peg never follows itself or another peg.
+std::pair<std::int64_t, std::int64_t> Book::reference() const {
+  auto best = [this](const Side& side) -> std::int64_t {
+    for (const auto& [key, level] : side)
+      for (const std::int64_t id : level.shown) {
+        const Live& order = live_.at(id);
+        if (!is_peg(order.type) && order.visible > 0) return level.price;
+      }
+    return 0;
+  };
+  return {best(bids_), best(asks_)};
+}
+
+std::int64_t Book::peg_price(const Live& order, std::int64_t bid, std::int64_t ask) const {
+  const std::int64_t tick = config_.tick_size;
+  const bool buy = order.side == QS_SIDE_BUY;
+  std::int64_t price = 0;
+  if (order.type == QS_ORDER_PEG_PRIMARY) {
+    // Same-side reference plus the offset, never locking the other side.
+    if (buy) {
+      if (bid == 0) return 0;
+      price = bid + order.offset * tick;
+      if (ask > 0) price = std::min(price, ask - tick);
+    } else {
+      if (ask == 0) return 0;
+      price = ask - order.offset * tick;
+      if (bid > 0) price = std::max(price, bid + tick);
+    }
+  } else {
+    // The midpoint, on the grid: an odd spread rounds away from the other side.
+    if (bid == 0 || ask == 0 || bid >= ask) return 0;
+    const std::int64_t half = (ask - bid) / tick / 2 * tick;
+    price = buy ? bid + half : ask - half;
+  }
+  if (order.cap > 0) price = buy ? std::min(price, order.cap) : std::max(price, order.cap);
+  return in_range(price, QS_BOOK_MAX_PRICE) ? price : 0;
+}
+
+// After every event: while the reference has moved since the pegs were last
+// priced, re-price each peg whose price changes, in id order. A re-priced peg
+// leaves its queue, takes a new stamp and acts as an aggressor; one without a
+// price waits off the book. A pass ends with the stops its trades released.
+void Book::reprice() {
+  for (;;) {
+    const auto [bid, ask] = reference();
+    if (bid == reference_bid_ && ask == reference_ask_) return;
+    reference_bid_ = bid;
+    reference_ask_ = ask;
+    const std::vector<std::int64_t> ids(pegs_.begin(), pegs_.end());
+    for (const std::int64_t id : ids) {
+      const auto found = live_.find(id);
+      if (found == live_.end()) continue;  // filled earlier in this pass
+      Live& order = found->second;
+      const std::int64_t target = peg_price(order, bid, ask);
+      if (target == order.price) continue;
+      if (order.price == 0) parked_.erase(id);
+      else unlink(order);
+      order.price = target;
+      order.visible = 0;
+      order.priority = 0;
+      emit(QS_REPORT_REPRICED, 0, QS_FLAG_PRIORITY_LOST, id, order.participant, order.side,
+           target, order.open, order.open);
+      if (target == 0) {
+        parked_.insert(id);
+        continue;
+      }
+      const bool done = run(order);
+      finish(order, !done);
+    }
+    release_stops();
   }
 }
 
@@ -558,8 +670,16 @@ std::vector<qs_book_order> Book::orders() const {
 }
 
 std::vector<qs_book_order> Book::stops() const {
+  std::vector<std::int64_t> ids(waiting_.begin(), waiting_.end());
+  ids.insert(ids.end(), parked_.begin(), parked_.end());
+  std::sort(ids.begin(), ids.end());
   std::vector<qs_book_order> out;
-  for (const std::int64_t id : waiting_) out.push_back(view(live_.at(id), -1));
+  for (const std::int64_t id : ids) {
+    qs_book_order entry = view(live_.at(id), -1);
+    entry.visible = 0;
+    entry.priority = 0;
+    out.push_back(entry);
+  }
   return out;
 }
 
@@ -576,8 +696,9 @@ qs_book_stats Book::stats() const {
   stats.last_reports = static_cast<std::int64_t>(reports_.size());
   stats.bid_levels = static_cast<std::int64_t>(bids_.size());
   stats.ask_levels = static_cast<std::int64_t>(asks_.size());
-  stats.orders = static_cast<std::int64_t>(live_.size() - waiting_.size() - triggered_.size());
-  stats.stops = static_cast<std::int64_t>(waiting_.size());
+  stats.orders = static_cast<std::int64_t>(live_.size() - waiting_.size() - triggered_.size() -
+                                           parked_.size());
+  stats.stops = static_cast<std::int64_t>(waiting_.size() + parked_.size());
   stats.accounts = static_cast<std::int64_t>(accounts_.size());
   return stats;
 }
@@ -596,7 +717,7 @@ std::string Book::save() const {
   put_u64(out, log_.size());
   for (const Event& e : log_) {
     for (const std::int64_t field : {e.kind, e.side, e.type, e.order_id, e.participant, e.price,
-                                     e.stop_price, e.quantity, e.display})
+                                     e.stop_price, e.quantity, e.display, e.peg_offset})
       put_u64(out, static_cast<std::uint64_t>(field));
   }
   return out;
@@ -620,9 +741,9 @@ Book Book::load(std::string_view log) {
   Book book(config);
   for (std::uint64_t n = 0; n < count; ++n) {
     const std::size_t at = kHeader + kEventBytes * n;
-    std::int64_t f[9];
-    for (int i = 0; i < 9; ++i) f[i] = get_i64(log, at + 8 * static_cast<std::size_t>(i));
-    const Event event{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]};
+    std::int64_t f[10];
+    for (int i = 0; i < 10; ++i) f[i] = get_i64(log, at + 8 * static_cast<std::size_t>(i));
+    const Event event{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]};
     require(event.kind != QS_EVENT_SUBMIT || event.order_id == static_cast<std::int64_t>(n + 1),
             "the order-book log is corrupt: a submit's id is not its sequence number");
     book.apply(event);
