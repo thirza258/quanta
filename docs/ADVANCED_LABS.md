@@ -193,7 +193,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `fd58f41` | 2026-12-11 | Item 11     | Table filters kept in the URL; JSON downloads of simulations and stream runs | |
 | `41c7765` | 2026-12-11 | Item 13     | Finished runs refuse changes; audited experiment edits after the first result; hardware and installed packages in run provenance and the Reproducibility Report | `0012` |
 | `86dc42a` | 2026-12-11 | Item 13     | `GET /environment` owner-scoped; packages by count and digest, differences computed per owned run | |
-| pending | 2026-12-11 | Item 14, 17 | DCC-GARCH stochastic correlation; scenario drives the Monte Carlo and counterparty sections; liquidation commission; industry concentration; declared feature columns; halving and cost multiplier in the study form | |
+| `6d668a2` | 2026-12-11 | Item 14, 17 | DCC-GARCH stochastic correlation; scenario drives the Monte Carlo and counterparty sections; liquidation commission; industry concentration; declared feature columns; halving and cost multiplier in the study form | |
 
 ## Verification
 
