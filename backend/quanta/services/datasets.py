@@ -42,6 +42,15 @@ Build-queue items 2 and 8 (docs/DATA_LAB.md) add:
   bars. Each row records the version that added it (`version`); reads of an earlier
   version ignore later rows.
 - **Sectors**, point in time, and the corporate-events fixture.
+
+Build-queue item 4 (PRD §8.2H) adds:
+
+- **Audited restore.** Restoring version k of a store registers a new version whose
+  content is version k's (the same bars blob; no row changes), marked `restored_from`
+  k, with a `datasetrestore` audit row: who, when, from which version, why. Versions
+  are never rewritten. Restoring the latest version, or content the latest already
+  holds, is a 409, as is a version some later version added actions or statements to.
+  A restored version's `sha256` is unique to it; `content_sha256` is its content's.
 """
 
 from __future__ import annotations
@@ -59,7 +68,7 @@ from typing import Literal
 
 import duckdb
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -69,6 +78,7 @@ from quanta.db.models import (
     CorporateAction,
     DataQualityResult,
     Dataset,
+    DatasetRestore,
     DatasetVersion,
     DatasetVersionLink,
     PitObservation,
@@ -104,6 +114,7 @@ STORE, SNAPSHOT = "security_store", "universe_snapshot"
 MAX_DATASETS = 50
 MAX_SNAPSHOTS = 200
 LIMITS = {STORE: MAX_DATASETS, SNAPSHOT: MAX_SNAPSHOTS}
+RESTORE_REASON_MAX = 500
 View = Literal["raw", "split_adjusted", "dividend_adjusted", "total_return"]
 BAR_TYPES = {
     "security_id": "VARCHAR",
@@ -187,8 +198,21 @@ class StoreSource(BaseModel):
     security_id: str = _id()
 
 
+class RestoreRequest(BaseModel):
+    """Optional body of a restore: why, for the audit trail."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    reason: str = Field("", max_length=RESTORE_REASON_MAX)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def content_sha256(version: DatasetVersion) -> str:
+    """The digest of a version's content. A restored version's `sha256` is unique to it
+    (the store keeps one row per digest); its content digest is its source's."""
+    return (version.meta or {}).get("content_sha256") or version.sha256
 
 
 def _instant(value: str | None) -> datetime:
@@ -351,9 +375,14 @@ def _detail(db: Session, dataset: Dataset) -> dict:
                     "meta": version.meta,
                     "lineage": link.lineage,
                     "created_at": link.created_at,
+                    # Item 4: the version this one was restored from, or null, and the
+                    # digest of its content (its own sha256 unless it is a restore).
+                    "restored_from": (link.lineage or {}).get("restored_from"),
+                    "content_sha256": content_sha256(version),
                 }
                 for link, version in versions
             ],
+            "restores": [_restore_view(row) for row in _restores(db, dataset.id)],
             "quality": [
                 {"id": r.id, "status": r.status, "trigger": r.trigger, "created_at": r.created_at}
                 for r in results
@@ -1282,8 +1311,9 @@ def register_ingested(
     added = _added_rows(db, dataset.id) if dataset is not None else _no_rows()
     version_sha = _version_digest(base_sha, added)
     existing = _versions(db, dataset.id) if dataset is not None else []
-    for link, version in existing:
-        if version.sha256 == version_sha:
+    # The newest version holding this content: a restore, when one repeated it.
+    for link, version in reversed(existing):
+        if content_sha256(version) == version_sha:
             return {
                 "dataset_id": dataset.id,
                 "number": link.number,
@@ -1530,8 +1560,8 @@ def register_reference(
     added[table] = sorted([*added[table], *rows], key=lambda r: r["id"])
     base_sha = latest.meta.get("base_sha256") or latest.sha256
     version_sha = _version_digest(base_sha, added)
-    for link, version in versions:
-        if version.sha256 == version_sha:
+    for link, version in reversed(versions):
+        if content_sha256(version) == version_sha:
             return {
                 "dataset_id": dataset.id,
                 "number": link.number,
@@ -1847,6 +1877,8 @@ def delete_dataset(db: Session, owner: str, dataset_id: str) -> dict:
         select(DataQualityResult).where(DataQualityResult.dataset_id == dataset.id)
     ).all():
         db.delete(row)
+    for row in _restores(db, dataset.id):
+        db.delete(row)
     for link, version in versions:
         db.delete(link)
         db.delete(version)
@@ -1962,3 +1994,188 @@ def trading_bars(db: Session, dataset_id: str) -> list | None:
         pass  # not a SHA-256: a row id only
     row = db.get(TradingDataset, dataset_id)
     return row.bars if row else None
+
+
+# ---------------------------------------------------------------- restore (item 4)
+
+
+def _restores(db: Session, dataset_id: str) -> list[DatasetRestore]:
+    return list(
+        db.exec(
+            select(DatasetRestore)
+            .where(DatasetRestore.dataset_id == dataset_id)
+            .order_by(DatasetRestore.created_at.desc(), DatasetRestore.number.desc())
+        ).all()
+    )
+
+
+def _restore_view(row: DatasetRestore) -> dict:
+    return {
+        "id": row.id,
+        "number": row.number,
+        "version_id": row.version_id,
+        "from_number": row.from_number,
+        "from_version_id": row.from_version_id,
+        "content_sha256": row.content_sha256,
+        "actor": row.actor,
+        "reason": row.reason,
+        "created_at": row.created_at,
+    }
+
+
+# Lineage a restored version takes from its source: where the content came from.
+RESTORED_LINEAGE = (
+    "source",
+    "source_ids",
+    "provenance",
+    "schema_version",
+    "parents",
+    "adjustment",
+    "adapter",
+    "settings",
+    "default_universe",
+)
+
+
+def restore_version(
+    db: Session, owner: str, dataset_id: str, number: int, reason: str = ""
+) -> dict:
+    """Register version `number`'s content as a new version of the store, with an audit
+    row. Nothing existing changes. 404 for another owner's dataset or a missing version;
+    409 when there is nothing to restore or the content cannot be restored."""
+    dataset = _owned(db, owner, dataset_id)
+    source = _version(db, dataset, number)
+    if dataset.kind != STORE:
+        raise HTTPException(409, "Only a data store's versions can be restored.")
+    versions = _versions(db, dataset.id)
+    latest_link, latest = versions[-1]
+    if latest_link.number == number:
+        raise HTTPException(
+            409, f"Version {number} is the latest version: there is nothing to restore."
+        )
+    content = content_sha256(source)
+    if content_sha256(latest) == content:
+        raise HTTPException(
+            409,
+            f"The latest version ({latest_link.number}) already holds the content of "
+            f"version {number}: there is nothing to restore.",
+        )
+    # Rows a later version added apply to every version after it, so a new version could
+    # not leave them out (rows are never rewritten or copied).
+    for model in VERSIONED:
+        later = db.exec(
+            select(model.id).where(model.dataset_id == dataset.id, model.version > number)
+        ).first()
+        if later is not None:
+            raise HTTPException(
+                409,
+                f"Later versions added actions or statements to this store, and a restored "
+                f"version cannot leave them out. Version {number} cannot be restored; "
+                "delete the later versions that added them first.",
+            )
+    source_link = db.get(DatasetVersionLink, (dataset.id, number))
+    blob, _ = _blob_of(source)
+    issued = max([dataset.lineage.get("last_version", 0), *(link.number for link, _ in versions)])
+    restored = issued + 1
+    now = _now()
+    audit_id = str(uuid.uuid4())
+    origin_ref = {
+        "number": number,
+        "version_id": source.id,
+        "sha256": source.sha256,
+        "content_sha256": content,
+    }
+    version_sha = provenance.digest(
+        {"schema_version": SCHEMA_VERSION, "restore_of": content, "number": restored}
+    )
+    version = DatasetVersion(
+        id=str(uuid.uuid4()),
+        key=source.key,
+        version=restored,
+        sha256=version_sha,
+        kind=source.kind,
+        meta={
+            **source.meta,
+            "base_sha256": source.meta.get("base_sha256") or content,
+            "content_sha256": content,
+            "restored_from": origin_ref,
+        },
+        quality=dict(source.quality or {}),
+        created_at=now,
+    )
+    inherited = {k: v for k, v in (source_link.lineage or {}).items() if k in RESTORED_LINEAGE}
+    code, _ = provenance.code_revision()
+    link = DatasetVersionLink(
+        dataset_id=dataset.id,
+        number=restored,
+        version_id=version.id,
+        created_at=now,
+        lineage={
+            **inherited,
+            "previous": _version_ref(latest),
+            "code_revision": code,
+            "checksum": {
+                **((source_link.lineage or {}).get("checksum") or {}),
+                "version_sha256": version_sha,
+                "content_sha256": content,
+            },
+            "restored_from": origin_ref,
+            "restore": {"id": audit_id, "actor": owner, "at": now, "reason": reason},
+            "steps": [
+                {
+                    "step": "restore",
+                    "from": origin_ref,
+                    "bars_sha256": blob,
+                    "rule": "A restore registers the earlier content as a new version; "
+                    "no version is rewritten.",
+                },
+                {
+                    "step": "quality",
+                    "copied_from": number,
+                    "status": (source.quality or {}).get("status"),
+                },
+            ],
+        },
+    )
+    audit = DatasetRestore(
+        id=audit_id,
+        dataset_id=dataset.id,
+        owner=owner,
+        actor=owner,
+        number=restored,
+        version_id=version.id,
+        from_number=number,
+        from_version_id=source.id,
+        content_sha256=content,
+        reason=reason,
+        created_at=now,
+    )
+    dataset.lineage = {**dataset.lineage, "last_version": restored}
+    with blob_store.BLOBS.guard():
+        # The restored version names its source's blob: verify it is still retained and
+        # intact, under the guard, so collection cannot remove it before the commit.
+        if blob is not None:
+            try:
+                blob_store.BLOBS.get(blob)
+            except (artifacts.ContentNotRetained, artifacts.ContentMismatch) as error:
+                raise HTTPException(409, f"Version {number} cannot be restored: {error}") from None
+        db.add(version)
+        db.add(link)
+        db.add(audit)
+        db.add(dataset)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                409, "The dataset changed while it was restored. Try again."
+            ) from None
+    return {
+        "dataset_id": dataset.id,
+        "number": restored,
+        "version_id": version.id,
+        "sha256": version_sha,
+        "content_sha256": content,
+        "restored_from": origin_ref,
+        "restore": _restore_view(audit),
+    }

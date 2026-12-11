@@ -143,6 +143,7 @@ def diff(
         )
     base_side, target_side = _side(db, dataset, before), _side(db, other, after)
     shas = (base_side["source_sha256"], target_side["source_sha256"])
+    contents = (datasets.content_sha256(before), datasets.content_sha256(after))
     return datasets._labelled(
         dataset,
         {
@@ -162,8 +163,9 @@ def diff(
                 ],
             },
             "source": {
-                "modified": (shas[0] != shas[1]) if all(shas) else before.sha256 != after.sha256,
-                "content_modified": before.sha256 != after.sha256,
+                "modified": (shas[0] != shas[1]) if all(shas) else contents[0] != contents[1],
+                # A restored version's content is its source's (datasets.content_sha256).
+                "content_modified": contents[0] != contents[1],
                 "base_sha256": shas[0],
                 "target_sha256": shas[1],
             },

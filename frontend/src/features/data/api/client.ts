@@ -16,6 +16,7 @@ import type {
   ObservationList,
   QualityList,
   QualityResult,
+  RestoreResult,
   SectorList,
   SecurityList,
   Series,
@@ -218,6 +219,12 @@ export const dataApi = {
     api<null>(`${BASE}/datasets/${id(datasetId)}/versions/${number}`, {
       method: "DELETE",
     }),
+  /** Register version `number`'s content as a new version, with an audit record. */
+  restoreVersion: (datasetId: string, number: number, reason?: string) =>
+    post<RestoreResult>(
+      `${BASE}/datasets/${id(datasetId)}/versions/${number}/restore`,
+      reason ? { reason } : {},
+    ),
   usage: () => api<Usage>(`${BASE}/usage`),
   jobs: () => api<{ jobs: IngestionJob[] }>(`${BASE}/jobs`),
   job: (jobId: string) => api<IngestionJob>(`${BASE}/jobs/${id(jobId)}`),

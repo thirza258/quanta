@@ -46,6 +46,7 @@ const TITLES: Record<string, string> = {
   deduplicate: "Deduplicate",
   order: "Order",
   dead_letters: "Dead letters",
+  restore: "Restore",
 };
 
 const n = (value: unknown) => (typeof value === "number" ? value : 0);
@@ -62,7 +63,16 @@ export function stepSummary(step: LineageStep): string {
       return `${bars} bars kept as Parquet ${String(s.bars_sha256 ?? "").slice(0, 12)}`;
     }
     case "quality":
-      return `Rules ${String(s.status ?? "run")} (result ${String(s.result_id ?? "").slice(0, 8)})`;
+      return s.copied_from !== undefined
+        ? `Rules ${String(s.status ?? "run")} (copied from v${String(s.copied_from)})`
+        : `Rules ${String(s.status ?? "run")} (result ${String(s.result_id ?? "").slice(0, 8)})`;
+    case "restore": {
+      const from = s.from as
+        { number?: number; content_sha256?: string } | undefined;
+      return `Content of v${String(from?.number ?? "?")} registered again (${String(
+        from?.content_sha256 ?? "",
+      ).slice(0, 12)}); no version rewritten`;
+    }
     case "universe_as_of":
       return `${String(s.universe)} as of ${String(s.as_of ?? "").slice(0, 10)}: ${
         Array.isArray(s.members) ? s.members.length : 0

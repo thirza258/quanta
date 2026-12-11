@@ -91,6 +91,32 @@ describe("dataApi", () => {
     });
   });
 
+  it("restores a version with an optional reason", async () => {
+    const calls = mockFetch(201, { number: 4 });
+    await expect(dataApi.restoreVersion("d 1", 2, "bad feed")).resolves.toEqual(
+      {
+        number: 4,
+      },
+    );
+    await dataApi.restoreVersion("d 1", 2);
+    expect(calls[0].url).toBe("/api/v1/data/datasets/d%201/versions/2/restore");
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      reason: "bad feed",
+    });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({});
+  });
+
+  it("surfaces the refusal to restore the latest version", async () => {
+    mockFetch(409, {
+      detail: "Version 3 is the latest version: there is nothing to restore.",
+    });
+    await expect(dataApi.restoreVersion("d", 3)).rejects.toMatchObject({
+      status: 409,
+      message: "Version 3 is the latest version: there is nothing to restore.",
+    });
+  });
+
   it("loads a named fixture and reads sectors as of an instant", async () => {
     const calls = mockFetch(201, {});
     await dataApi.loadFixture(undefined, "synthetic-corporate-events");

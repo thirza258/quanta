@@ -56,8 +56,9 @@ No table has a foreign key, like `artifact` and `researchjob`. Every row below `
 | `universemembership` | `dataset_id`, `id`, `universe`, `security_id`, `member`, `effective_at`, `published_at`, `ingested_at` | A join (`member` true) or a departure |
 | `sectorclassification` | `dataset_id`, `id`, `security_id`, `scheme`, `sector`, `effective_from`, `effective_to`, `published_at`, `ingested_at`, `version` | A sector over an effective date range, published at a time (see [Sectors](#sectors-point-in-time)) |
 | `dataqualityresult` | `id`, `owner`, `dataset_id`, `version_id`, `trigger`, `status`, `config` (JSON), `config_sha256`, `results` (JSON), `created_at` | One stored run of the rules. `trigger` is `registration`, `request` or `ingestion`. An ingestion of actions or statements adds `results.validation` |
+| `datasetrestore` | `id`, `dataset_id`, `owner`, `actor`, `number`, `version_id`, `from_number`, `from_version_id`, `content_sha256`, `reason`, `created_at` | Item 4: one audited restore ([Restore](#restore-item-4)). Unique on (dataset_id, number); `owner` indexed; never changes |
 
-Migration `0009_add_sectors_and_action_terms` (down revision `0008`) adds `sectorclassification`, the four `corporateaction` columns and `pitobservation.version`. Existing rows keep null in every new column, which reads as before.
+Migration `0009_add_sectors_and_action_terms` (down revision `0008`) adds `sectorclassification`, the four `corporateaction` columns and `pitobservation.version`. Existing rows keep null in every new column, which reads as before. Migration `0010` adds `datasetrestore`.
 
 ### Dataset versions and lineage
 
@@ -368,7 +369,7 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 | --- | --- | --- | --- |
 | POST | `/datasets/fixtures` | 201, or 200 when already loaded | Load a synthetic fixture. Optional body `{seed, fixture}`: seed 7 and `synthetic-equities` by default, or `synthetic-corporate-events`. Idempotent per owner, fixture and seed. 409 at 50 stores |
 | GET | `/datasets` | 200 | The owner's datasets, each labelled, with its latest version |
-| GET | `/datasets/{id}` | 200 | Detail: versions with meta and lineage, `universes` (with `ALL` for an ingested store), and recent quality results |
+| GET | `/datasets/{id}` | 200 | Detail: versions with meta, lineage, `restored_from` and `content_sha256`; `universes` (with `ALL` for an ingested store); recent quality results; and `restores`, the audit trail, newest first |
 | GET | `/datasets/{id}/securities?as_of=&ticker=` | 200 | The security master as of an instant, with tickers, status and delisting date; `ticker` resolves a ticker on that day |
 | GET | `/datasets/{id}/securities/{security_id}/series?view=&as_of=` | 200 | A view (`raw` by default) with methodology, applied action ids, visible actions, delisting and bars |
 | GET | `/datasets/{id}/universes/{universe}?as_of=` | 200 | The members at an instant, with tickers. 404 for an unknown universe |
@@ -382,6 +383,7 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 | GET | `/datasets/{id}/diff?base=&target=&against=&change=&security_id=&offset=&limit=` | 200 | M5. Summary, changed fields and securities, source comparison and one page (at most 500) of changes. `against` compares with another dataset of the owner's |
 | DELETE | `/datasets/{id}` | 204 | M5. Delete a dataset no run, portfolio or derived dataset uses; 409 names what uses it |
 | DELETE | `/datasets/{id}/versions/{number}` | 204 | M5. Delete one unused version; 409 when it is the only one (delete the dataset) or in use |
+| POST | `/datasets/{id}/versions/{number}/restore` | 201 | Item 4. Optional body `{reason}` (up to 500 characters). Registers version `number`'s content as a new version with an audit record ([Restore](#restore-item-4)). 409 for the latest version, for content the latest already holds, for a version later actions or statements were added to, for a snapshot, and for bytes that are gone or no longer verify; 404 for another owner's dataset or a missing version |
 | GET | `/usage` | 200 | M5. Retained and staged bytes against the cap, counts against limits, the ingestion caps |
 | POST | `/ingest?format=&name=` or `&dataset_id=` | 201 | M5. The request body is the file (CSV or Parquet). Settings in the query: `kind` (`bars` by default, `actions` or `statements`, which need `dataset_id`), `filename`, `symbol`, `timezone`, `currency`, `asset_class`, `delimiter`, `synthetic`, `page_rows`, `columns` (JSON). Returns the job. 413 over the upload cap, 409 over the quota, for a taken name or for actions into a fixture |
 | POST | `/ingest/rest` | 201 | M5. JSON body: the same settings and `url`, plus `records_key`, `next_key`, `page_param`. Signed-in owners and allowlisted https hosts only |
@@ -549,11 +551,25 @@ A server-side fetch is a request-forgery risk, so REST ingestion is off by defau
 - the summary counts;
 - the number of changed records per field;
 - the securities added, removed and changed;
-- the source comparison: `modified` when the two versions' source checksums differ, `content_modified` when the bars differ;
+- the source comparison: `modified` when the two versions' source checksums differ, `content_modified` when their content digests differ (a restored version's is its source's, so it compares equal to it);
 - each side's version, checksum and source ids;
 - one page of changes (`offset`, `limit` up to 500, filters `change` and `security_id`), ordered by security and session, each with the changed fields and the values before and after.
 
 `against` compares with a version of another of the owner's datasets. A version whose blob is missing returns 409.
+
+## Restore (item 4)
+
+PRD §8.2 H. `POST /datasets/{id}/versions/{number}/restore` brings back an earlier version of a store without rewriting history.
+
+- **A new version.** The restore registers the next number (numbers are never reused). The new version names the same bars blob as version `number`, so it costs no quota, and copies its `meta` and `quality`. It also records `restored_from` (`{number, version_id, sha256, content_sha256}`) and `content_sha256`. Its own `sha256` is a digest of the restore (`{schema_version, restore_of, number}`), because the store keeps one row per (key, sha256).
+- **Its lineage.** The source's `source`, `source_ids`, `provenance`, `parents`, `adjustment`, `adapter`, `settings` and `checksum` are copied. `previous` is the latest version before the restore. `restored_from` and `restore` (`{id, actor, at, reason}`) are added, and the steps are `restore`, then `quality` copied from the source.
+- **The audit record.** A `datasetrestore` row is written in the same transaction: who (`actor`, the owner id), when, which version became which, the content digest and the reason. Detail returns them as `restores`, newest first. The row is never updated, and it outlives the versions it names: deleting version `number` or the restored version keeps it. Deleting the dataset deletes it.
+- **Nothing to restore: 409.** Restoring the latest version is refused rather than treated as a no-op, so a client always knows whether a version was made. Restoring content the latest version already holds (it was restored before, or re-uploaded) is refused the same way.
+- **Rows a restore cannot leave out: 409.** Action, statement and sector rows apply to every version after the one that added them, and rows are never rewritten. A version that a later version added such rows to therefore cannot be restored; delete those later versions first. A bars-only store, the common case, is always restorable.
+- **Verified bytes.** The source's blob is read and verified under the blob store's guard before the commit, so it cannot be collected in between; missing or altered bytes return 409.
+- **Same content, same answer.** Re-uploading a file whose content a restored version holds returns that version (`unchanged`), the newest holding it. The diff of a restored version against its source is empty, with `content_modified` false.
+- **Securities.** The security master and ticker intervals are shared by every version of a store, as before: a restore does not remove securities a later upload added. They have no bars in the restored version.
+- **The page.** The Versions page has a Restore action on every row it can apply to. A disabled action says why in its tooltip. It opens an in-app confirmation (the design system's `Modal`, not a browser dialog) that names the new number and asks for an optional reason. Restored versions are tagged "Restored from vN", and the audit trail is listed under the table.
 
 ## Deletion, quota and blob collection (M5)
 
@@ -575,7 +591,7 @@ The Financial Data Lab (`/data-lab`, in the Quantitative research navigation gro
 | Catalog | `/data-lab` | Datasets with origin badge, kind, versions, size, sessions, quality; load either fixture; delete; storage usage |
 | Explorer | `/data-lab/explorer` | A security's series chart (recharts) and bars, views raw, split-adjusted, dividend-adjusted and total return (raw drawn behind for comparison), an as-of picker (UTC) and a version picker; methodology, actions with their terms and factors, and the delisting, merger or acquisition with its consideration |
 | Ingestion | `/data-lab/ingestion` | Upload CSV or Parquet bars, corporate actions or statements, with column mapping, symbol, time zone and delimiter; jobs with state and statistics; resume; dead letters with reasons, paged |
-| Versions and diff | `/data-lab/versions` | Versions with source, checksum and quality; delete a version; diff any two with filters, paging and before/after cells |
+| Versions and diff | `/data-lab/versions` | Versions with source, checksum and quality; restore an earlier version with an in-app confirmation and see the restore audit trail (item 4); delete a version; diff any two with filters, paging and before/after cells |
 | Lineage | `/data-lab/lineage` | Sources and parent datasets, derived datasets, and each version's steps with the recorded fields |
 | Quality | `/data-lab/quality` | Rule results per run, with counts and examples, and an ingestion's validation; run the rules again |
 | Corporate actions | `/data-lab/actions` | Actions known at an instant, with their terms, filtered by type and security |

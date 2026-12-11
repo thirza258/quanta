@@ -63,7 +63,11 @@ export type VersionLineage = {
     bars_sha256: string;
     base_sha256?: string;
     version_sha256: string;
+    content_sha256?: string;
   };
+  /** A restored version: its source, and the audit record's id, actor, time and reason. */
+  restored_from?: RestoredFrom;
+  restore?: { id: string; actor: string; at: string; reason: string };
   ingestion?: { job_id: string; kind?: IngestKind };
   /** How an ingested version's default universe (ALL) is made. */
   default_universe?: { universe: string; rule: string; stored: string };
@@ -91,6 +95,40 @@ export type VersionDetail = {
   };
   lineage: VersionLineage;
   created_at: string;
+  /** The version this one was restored from, or null (absent before item 4). */
+  restored_from?: RestoredFrom | null;
+  /** The digest of the version's content: its source's for a restore. */
+  content_sha256?: string;
+};
+
+export type RestoredFrom = {
+  number: number;
+  version_id: string;
+  sha256: string;
+  content_sha256: string;
+};
+
+/** One audited restore of a dataset version. */
+export type DatasetRestore = {
+  id: string;
+  number: number;
+  version_id: string;
+  from_number: number;
+  from_version_id: string;
+  content_sha256: string;
+  actor: string;
+  reason: string;
+  created_at: string;
+};
+
+export type RestoreResult = {
+  dataset_id: string;
+  number: number;
+  version_id: string;
+  sha256: string;
+  content_sha256: string;
+  restored_from: RestoredFrom;
+  restore: DatasetRestore;
 };
 
 export type DatasetDetail = Labelled & {
@@ -104,6 +142,8 @@ export type DatasetDetail = Labelled & {
   /** Universes the store answers for: recorded ones, plus ALL when ingested. */
   universes?: string[];
   versions: VersionDetail[];
+  /** The audit trail of restores, newest first (absent before item 4). */
+  restores?: DatasetRestore[];
   quality: {
     id: string;
     status: QualityStatus;

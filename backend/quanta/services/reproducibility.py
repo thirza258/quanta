@@ -25,6 +25,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 import quanta
+from quanta.contracts import ids
 from quanta.core.config import STORAGE
 from quanta.db.models import (
     Artifact,
@@ -292,7 +293,7 @@ def environment() -> dict:
     In external mode the workers execute runs, so their environment may differ; Compose
     builds both from one image."""
     commit, source = provenance.code_revision()
-    return {
+    snapshot = {
         "quanta_version": quanta.__version__,
         "engine": provenance.ENGINE,
         "environment": {**provenance.lineage_environment(), **provenance.ENVIRONMENT},
@@ -301,3 +302,5 @@ def environment() -> dict:
         "code_revision_source": source,
         "worker": jobs.MODE if jobs.MODE in jobs.MODES else "embedded",
     }
+    # The id a run made here would record (contracts/ids.py): `worker` is not part of it.
+    return {**snapshot, "environment_id": ids.environment_id(snapshot)}

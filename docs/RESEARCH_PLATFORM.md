@@ -602,7 +602,7 @@ The **git commit** comes from `QUANTA_GIT_COMMIT` when that variable is set, cut
 
 ### Versions
 
-A **strategy version** is content-addressed per owner and strategy name. Queuing a run with new source text registers the next version number (1, 2, …). Running the same text again, in any experiment, reuses its version, and editing code without running it creates no version.
+A **strategy version** is content-addressed per owner and strategy name. Queuing a run with new source text registers the next version number (1, 2, …). Running the same text again, in any experiment, reuses its version, and editing code without running it creates no version. Since build-queue item 4 every version belongs to a **strategy** (one per owner and name) and records its signature; experiments and runs reference versions by id ([Shared contracts and stable ids](#shared-contracts-and-stable-ids)).
 
 A **dataset version** is content-addressed per dataset key:
 
@@ -943,6 +943,38 @@ The bytes are digested again on every download and served only when they match t
 - Drift compares the run with the API process. In external mode the worker that ran it may differ; Compose builds both from one image.
 - The explorer filters in the API process, not in SQL, and returns at most 500 artifacts per request (200 by default).
 - The export is built in the browser; no report file is registered as an artifact.
+
+## Shared contracts and stable ids
+
+Build-queue item 4 of `docs/ADVANCED_LABS_STATUS.md` (PRD §9.2, §9.3). Migration `0010` adds the tables and columns and backfills them ([DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md)).
+
+**Strategies** (`services/strategies.py`).
+
+- A `Strategy` is a name per owner. Its `StrategyVersion`s are the content-addressed sources described in [Versions](#versions); each now has `strategy_id` and `signature`.
+- The signature is read from the source's syntax tree; the source is never run. It records the entry function (`strategy`), its arguments, the parameter names the code reads as `params["x"]` or `params.get("x")`, the output (`signal`) and whether the source parsed.
+- Strategies and versions are written once: an update raises `ImmutableRow`, as model stage events do.
+- A run references the version it froze (`strategy_version_id`, also in `spec.strategy.id`). An experiment references the registered version of its specification's code, or null after an edit no run has registered yet: editing still registers nothing.
+- `POST /experiments` and `PATCH /experiments/{id}` accept an optional `strategy_version_id`. The version's name and code then replace the specification's; the rest of the specification is the request's. Another owner's version returns 404.
+- Migration `0010` gives every existing experiment the version of its stored code. Code that no run had registered (an edited, unrun experiment) is registered then, as the name's next number; this is the one case where a version exists without a run.
+
+**Stable ids of a run** (`contracts/ids.py`).
+
+- `execution_config_id` is the SHA-256 of the run's canonical execution configuration: the document `config_sha256` covers (dataset settings, grid and base, costs, validation), plus a study's frozen settings for a study run. It equals `provenance.config_sha256` for a run that is not a study. It is set when the run is queued.
+- `environment_id` is the SHA-256 of the environment snapshot the run recorded: the provenance keys `quanta_version`, `engine`, `environment`, `runtime`, `git_commit` and `code_revision_source`, which are the keys of `GET /environment` other than `worker`. It is set when the run completes. `GET /environment` returns the id a run made by that process would record.
+- Both are digests of canonical JSON (sorted keys, compact separators, NaN refused), so identical inputs give identical ids in any process. Migration `0010` keeps frozen copies of both digests, held equal to these by a test.
+- The migration fills `execution_config_id` for every run whose stored specification it can read. It fills `environment_id` only for runs whose provenance recorded an environment. Queued, failed, cancelled and interrupted runs keep a null `environment_id`, and so does any later run that ends without provenance.
+
+**Shared contracts** (`backend/quanta/contracts/`).
+
+- `schemas.py` defines Pydantic `Order`, `Execution` and `Simulation` (version 1; frozen; unknown fields refused). Prices and fees are decimals in currency units; `price × price_scale` gives back a source's integer price. Times are on the source's own clock, named by `clock`.
+- `adapters.py` holds pure functions from each source's records: the C++ book's L3 orders and `FILL` reports (two executions per fill, taker and maker), the market simulator's tape (two executions per trade) and scripted user's blotter, and paper trading's orders and fills. A status, side or type a source does not define raises. No source changes its behaviour or stored format.
+- The contracts are exposed read-only under `/api/v1/contracts`, with `Cache-Control: no-store`:
+  - `GET /simulations/market/{simulation_id}?offset&limit`: a stored market simulation as a `Simulation`, the user's orders, and one page of executions.
+  - `GET /simulations/paper/{run_id}?offset&limit`: a paper-trading run with its orders and one page of fills.
+  - Another owner's simulation or run returns 404 through the source service's own check. `limit` is 1 to 5,000 (500 by default).
+- `tests/test_contracts.py` holds each adapter to real output: a live book, a market simulation sending every order type, and a paper-trading run through the API. Volumes and fees reconcile with the sources' own accounts.
+
+**Limits.** The book is not stored, so its contracts are only available to code holding a `Book`. Paper trading records only the learner's side of a fill. The market simulator keeps the agents' orders as per-agent summaries, so only the scripted user's orders become `Order`s.
 
 ## M4 data lab
 
@@ -1294,9 +1326,10 @@ Eleven SQLModel tables are created by the start-up migrations, alongside the exi
 
 | Table | Fields | Notes |
 | --- | --- | --- |
-| `ResearchExperiment` | `id`, `owner`, `number`, `title`, `hypothesis`, `hypothesis_registered_at`, `spec` (JSON), `notebook` (JSON: conclusion, limitations, decision), `created_at`, `updated_at` | Numbered per owner; at most 200 per owner |
-| `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run`, `rerun`, `reproduce` or `study`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials`, the strategy version reference, for a reproduction the pinned `dataset_version`, and for a study its frozen `study` settings), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns and reproductions only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms` | Numbered per experiment. List queries skip `results`. |
-| `StrategyVersion` | `id`, `owner`, `name`, `version`, `sha256`, `code`, `created_at` | Unique on (owner, name, sha256) |
+| `ResearchExperiment` | `id`, `owner`, `number`, `title`, `hypothesis`, `hypothesis_registered_at`, `spec` (JSON), `notebook` (JSON: conclusion, limitations, decision), `created_at`, `updated_at`, `strategy_version_id` | Numbered per owner; at most 200 per owner. `strategy_version_id` (item 4) is indexed and may be null |
+| `ResearchRun` | `id`, `experiment_id` (foreign key), `owner`, `number`, `kind` (`run`, `rerun`, `reproduce` or `study`), `rerun_of`, `status`, `stage`, `progress` (JSON), `spec` (JSON: the frozen specification, `prior_trials`, the strategy version reference, for a reproduction the pinned `dataset_version`, and for a study its frozen `study` settings), `provenance` (JSON), `results` (JSON), `summary` (JSON), `reproduction` (JSON, reruns and reproductions only), `error`, `created_at`, `started_at`, `finished_at`, `heartbeat_at` (Unix seconds), `duration_ms`, `strategy_version_id`, `execution_config_id`, `environment_id` | Numbered per experiment. List queries skip `results`. The three ids (item 4) are indexed and may be null. |
+| `Strategy` | `id`, `owner`, `name`, `created_at` | Item 4; unique on (owner, name); `owner` indexed; no foreign key; never changes |
+| `StrategyVersion` | `id`, `owner`, `name`, `version`, `sha256`, `code`, `created_at`, `strategy_id`, `signature` (JSON) | Unique on (owner, name, sha256); `strategy_id` indexed; never changes |
 | `DatasetVersion` | `id`, `key`, `version`, `sha256`, `kind`, `meta` (JSON), `quality` (JSON), `created_at` | Unique on (key, sha256); global. An import's bytes are kept outside the database, under `STORAGE/datasets/`. |
 | `Artifact` | `id`, `owner`, `kind`, `sha256`, `size`, `media_type`, `storage_ref`, `producer_kind`, `producer_id`, `provenance` (JSON), `created_at` | Unique on (producer_kind, producer_id, kind, sha256); no foreign key |
 | `ResearchJob` | `id`, `run_id`, `owner`, `active_owner`, `state`, `attempts`, `deadline_at`, `lease_until`, `worker_id`, `heartbeat_at` (Unix seconds), `idempotency_key`, `error`, `usage` (JSON), `created_at`, `started_at`, `finished_at` | One per run (unique `run_id`); unique on (owner, idempotency_key) and on `active_owner`; no foreign key |
@@ -1316,15 +1349,17 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 
 **Rate limit.** Requests that start work share the `research` budget of 6 per 60 seconds. The budget is keyed by account, or by client IP for guests, and an exceeded budget returns 429 with `Retry-After: 60`. With Redis configured, an unavailable limiter returns 503. The work-starting requests are creating an experiment with `run: true`, starting a run, rerunning, reproducing and starting a study. Forking starts no run and is not limited.
 
+**Strategy versions and ids.** Experiment summaries and details carry `strategy_version_id`; details also carry `strategy_id`, and each `strategy_versions` entry its `id`. Every run view carries `strategy_version_id`, `execution_config_id` and `environment_id`, each possibly null ([Shared contracts and stable ids](#shared-contracts-and-stable-ids)).
+
 **Jobs.** Every run view (in `runs`, `active_run`, `current`, `GET /runs/{run_id}` and the responses that start or cancel a run) carries `job`: `{id, state, attempts, deadline_at, heartbeat_at, error, usage, created_at, started_at, finished_at}`, or null for a run registered before M3. The five work-starting requests accept an `Idempotency-Key` header ([Idempotent submission](#idempotent-submission)).
 
 | Method | Path | Success | Purpose and errors |
 | --- | --- | --- | --- |
 | GET | `/options` | 200 | Default specification, limits, synthetic models and scenarios, imported symbols with their dataset versions, the helper list and the templates |
 | GET | `/experiments` | 200 | The owner's experiments, most recently updated first, with status, research risk, five metrics and run count |
-| POST | `/experiments` | 201 | Register `{title, hypothesis, spec, run}`. `run` defaults to `true`, which queues the first run. Returns 409 at 200 experiments; with `run: true`, also 409 while another run is active, 503 when the queue is full, and 429. A refused request registers nothing. |
+| POST | `/experiments` | 201 | Register `{title, hypothesis, spec, run, strategy_version_id}`. `run` defaults to `true`, which queues the first run. The optional `strategy_version_id` takes the name and code of one of the owner's strategy versions (404 for another owner's). Returns 409 at 200 experiments; with `run: true`, also 409 while another run is active, 503 when the queue is full, and 429. A refused request registers nothing. |
 | GET | `/experiments/{experiment_id}` | 200 | Detail: specification, write-up, lifecycle, research quality, strategy versions, runs, the active run, the full current run, the reproduction, and the lineage (`parent`, `children`) |
-| PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec` and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
+| PATCH | `/experiments/{experiment_id}` | 200 | Update `title`, `hypothesis`, `spec`, `strategy_version_id` (as for `POST`) and `notebook` (`conclusion` and `limitations` up to 8,000 characters; `decision` is `trust`, `reject`, `inconclusive` or empty). Returns 409 when changing a locked hypothesis |
 | DELETE | `/experiments/{experiment_id}` | 200 | Delete the experiment and its runs. Returns 409 while a run is queued or running, and when its runs trained a registered model version |
 | POST | `/experiments/{experiment_id}/runs` | 202 | Queue a run of the current specification. The optional body `{"store": {…}}` runs it on one member of an as-of universe from the data lab ([M4](#m4-data-lab)); 422 when the security is not a member then, 404 for another owner's dataset. Returns 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}` | 200 | One run with its frozen specification, provenance and results |
@@ -1335,7 +1370,10 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | GET | `/artifacts?kind=…&run_id=…&experiment_id=…&limit=…` | 200 | The owner's artifacts, newest first, with counts per kind and the runs to filter by ([M14b](#m14b-reproducibility-in-the-web)). `run_id` gives the run's lineage, risk reports linked to it included. Returns 422 for an unknown kind or a limit outside 1 to 500 |
 | GET | `/artifacts/{artifact_id}` | 200 | One artifact with its provenance and links to its experiment, run or model. Another owner's artifact returns 404 |
 | GET | `/artifacts/{artifact_id}/download` | 200 | The artifact's bytes, verified against its SHA-256, as an attachment with `X-Content-SHA256`. Returns 404 for another owner's artifact, and 409 for a receipt, bytes that are gone or bytes that no longer verify |
-| GET | `/environment` | 200 | The environment, engine, runtime and commit this API process would record, in the shape of a run's provenance |
+| GET | `/environment` | 200 | The environment, engine, runtime and commit this API process would record, in the shape of a run's provenance, with the `environment_id` a run would record |
+| GET | `/strategies` | 200 | The owner's strategies, oldest first, each with its version count and latest version ([item 4](#shared-contracts-and-stable-ids)) |
+| GET | `/strategies/{strategy_id}` | 200 | One strategy and its versions (id, number, SHA-256, signature, created), without code. Another owner's returns 404 |
+| GET | `/strategy-versions/{version_id}` | 200 | One version with its code and signature, its strategy, the experiments that reference it and its run count. Another owner's returns 404 |
 | GET | `/experiments/{experiment_id}/report?format=markdown` or `html` | 200 | Download the research note. Returns 409 before the first completed run |
 | POST | `/experiments/{experiment_id}/studies` | 202 | Queue a hyperparameter study of the current specification ([M7](#m7-hyperparameter-studies-and-comparison)). Returns 422 for an invalid search space, constraint or algorithm, 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}/trials` | 200 | A study run with its frozen settings and every trial recorded so far, in trial order. Returns 404 for a run that is not a study |

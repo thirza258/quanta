@@ -79,6 +79,10 @@ class ResearchExperiment(SQLModel, table=True):
     notebook: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    # Revision 0010: the `StrategyVersion` of the specification's code once that code is
+    # registered (by a run, or by the 0010 backfill); null after an edit that no run has
+    # registered yet.
+    strategy_version_id: str | None = Field(default=None, index=True)
 
 
 class ExperimentLink(SQLModel, table=True):
@@ -123,6 +127,12 @@ class ResearchRun(SQLModel, table=True):
     finished_at: str | None = None
     heartbeat_at: float = 0.0
     duration_ms: int | None = None
+    # Revision 0010 (contracts/ids.py): the `StrategyVersion` the run froze (also in
+    # `spec.strategy.id`), the digest of its canonical execution configuration (known
+    # when queued) and the digest of the environment it recorded (null until it has).
+    strategy_version_id: str | None = Field(default=None, index=True)
+    execution_config_id: str | None = Field(default=None, index=True)
+    environment_id: str | None = Field(default=None, index=True)
 
 
 class ResearchJob(SQLModel, table=True):
@@ -323,8 +333,24 @@ for _table in _MUTABLE:
     event.listen(_table, "before_update", _refuse_changes)
 
 
+class Strategy(SQLModel, table=True):
+    """A named strategy of one owner: the parent of its versions (revision 0010).
+
+    Self-contained like the registry tables: no foreign key. Its versions name it by
+    `strategy_id` and carry the same (owner, name). Written once, never updated."""
+
+    __table_args__ = (UniqueConstraint("owner", "name", name="uq_strategy_owner_name"),)
+    id: str = Field(primary_key=True)
+    owner: str = Field(index=True)
+    name: str
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
 class StrategyVersion(SQLModel, table=True):
-    """Content-addressed strategy source, numbered per owner and strategy name."""
+    """Content-addressed strategy source, numbered per owner and strategy name.
+
+    Revision 0010 adds `strategy_id` (its `Strategy`) and `signature` (what the source
+    declares, read from its syntax tree: services/strategies.py). Never updated."""
 
     __table_args__ = (
         UniqueConstraint("owner", "name", "sha256"),
@@ -337,6 +363,8 @@ class StrategyVersion(SQLModel, table=True):
     sha256: str
     code: str
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    strategy_id: str | None = Field(default=None, index=True)
+    signature: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class DatasetVersion(SQLModel, table=True):
@@ -427,6 +455,31 @@ class DatasetVersionLink(SQLModel, table=True):
     number: int = Field(primary_key=True)
     version_id: str = Field(index=True)
     lineage: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class DatasetRestore(SQLModel, table=True):
+    """The audit trail of dataset restores (revision 0010): one row per restore, never
+    updated, kept when the restored version is deleted.
+
+    A restore registers version `number` (`version_id`) of `dataset_id` with the content
+    of version `from_number` (`from_version_id`), whose content digest is
+    `content_sha256`. `actor` is who restored it; per-owner ownership makes it the owner.
+    (dataset_id, number) is unique: a version is restored into once."""
+
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "number", name="uq_datasetrestore_dataset_number"),
+    )
+    id: str = Field(primary_key=True)
+    dataset_id: str
+    owner: str = Field(index=True)
+    actor: str
+    number: int
+    version_id: str
+    from_number: int
+    from_version_id: str
+    content_sha256: str
+    reason: str = ""
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -666,3 +719,9 @@ class CapstoneSubmission(SQLModel, table=True):
     rubric_feedback: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     submission_data: str
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+# Strategies, their versions and the dataset restore audit trail are written once.
+for _table in (Strategy, StrategyVersion, DatasetRestore):
+    _MUTABLE[_table] = set()
+    event.listen(_table, "before_update", _refuse_changes)

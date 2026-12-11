@@ -231,6 +231,33 @@
 .dl-link.danger {
   color: var(--negative);
 }
+.dl-link:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+/* Restore (item 4): the confirmation's reason field and the restored-from tag. */
+.dl-restore label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: var(--space-3) 0;
+  font-size: var(--text-xs);
+  color: var(--secondary);
+  font-weight: var(--weight-medium);
+}
+.dl-restore textarea {
+  font: inherit;
+  font-size: var(--text-dense);
+  padding: 6px 8px;
+  resize: vertical;
+}
+.dl-restored {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
 
 .dl-chart {
   height: 320px;

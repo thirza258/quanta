@@ -338,3 +338,73 @@ test("the research workbench lists a study made here and keeps the sandbox as a 
   await expect(page.locator(".valuation-hero-number strong")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("an earlier dataset version is restored after an in-app confirmation", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // The restore asks in the page; a browser dialog would fail the test.
+  page.on("dialog", (dialog) => {
+    errors.push(`unexpected ${dialog.type()} dialog`);
+    void dialog.dismiss();
+  });
+  await page.goto("/data-lab");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  // Two user-supplied versions of one store, uploaded through the API.
+  const rows = (close: number) =>
+    "date,symbol,open,high,low,close,volume\n" +
+    ["2024-01-02", "2024-01-03", "2024-01-04"]
+      .map((d) => `${d},USR.A,${close},${close + 1},${close - 1},${close},1000`)
+      .join("\n");
+  const upload = async (close: number, params: string) => {
+    const response = await page.request.post(
+      `/api/v1/data/ingest?format=csv&${params}`,
+      {
+        data: rows(close),
+        headers: { "Content-Type": "application/octet-stream" },
+      },
+    );
+    expect(response.status()).toBe(201);
+    return (await response.json()) as { dataset_id: string; state: string };
+  };
+  const first = await upload(10, `name=e2e-restore-${Date.now()}`);
+  expect(first.state).toBe("completed");
+  await upload(11, `dataset_id=${first.dataset_id}`);
+
+  await page.goto("/data-lab/versions");
+  const versions = page.getByRole("region", { name: "Versions" });
+  await expect(
+    versions.getByRole("heading", { name: "Versions (2)" }),
+  ).toBeVisible();
+  // The latest version has nothing to restore.
+  await expect(
+    versions.getByRole("button", { name: "Restore version 2" }),
+  ).toBeDisabled();
+
+  await versions.getByRole("button", { name: "Restore version 1" }).click();
+  const dialog = page.getByRole("dialog", { name: "Restore version 1?" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText(/v3 will be registered with the content of v1/),
+  ).toBeVisible();
+  await dialog.getByLabel(/Reason/).fill("v2 came from a bad export");
+  await dialog.getByRole("button", { name: "Restore v1" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(
+    page.getByText("v3 registered with the content of v1."),
+  ).toBeVisible();
+  await expect(
+    versions.getByRole("heading", { name: "Versions (3)" }),
+  ).toBeVisible();
+  await expect(
+    versions.getByText("Restored from v1", { exact: true }),
+  ).toBeVisible();
+  const audit = versions.getByRole("list", { name: "Restore audit trail" });
+  await expect(audit).toContainText("v3 restored from v1");
+  await expect(audit).toContainText("v2 came from a bad export");
+  expect(errors).toEqual([]);
+});

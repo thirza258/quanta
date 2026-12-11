@@ -245,6 +245,26 @@ def delete_version(
     return Response(status_code=204)
 
 
+@router.post("/datasets/{dataset_id}/versions/{number}/restore", status_code=201)
+def restore_version(
+    dataset_id: str,
+    number: int,
+    request: Request,
+    payload: service.RestoreRequest | None = None,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """Register version `number`'s content as a new version, with an audit record.
+
+    Versions are never rewritten. 409 when the version is the latest, when the latest
+    already holds its content, or when later versions added actions or statements;
+    404 for another owner's dataset or a missing version."""
+    _limit(request, user)
+    reason = payload.reason if payload is not None else ""
+    return service.restore_version(db, account, dataset_id, number, reason)
+
+
 @router.get("/usage")
 def usage(account: str = Depends(owner), db: Session = Depends(get_session)):
     """Retained bytes against the quota, counts against their limits, ingestion caps."""

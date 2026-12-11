@@ -13,7 +13,6 @@ already uses.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import logging
 import os
@@ -33,6 +32,7 @@ from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 import quanta
+from quanta.contracts import ids
 from quanta.core.config import DATA_DIR
 from quanta.db.models import (
     DatasetVersion,
@@ -60,7 +60,7 @@ from quanta.domain.research.spec import (
 )
 from quanta.execution import control as job_control
 from quanta.execution import runner
-from quanta.services import artifacts, datasets, jobs, market_data, studies
+from quanta.services import artifacts, datasets, jobs, market_data, strategies, studies
 
 log = logging.getLogger("quanta.research")
 if not log.handlers:
@@ -106,6 +106,9 @@ class ExperimentCreate(BaseModel):
     hypothesis: str = Field(min_length=HYPOTHESIS_MIN, max_length=HYPOTHESIS_MAX)
     spec: ExperimentSpec = Field(default_factory=ExperimentSpec)
     run: bool = True
+    # Optional (revision 0010): one of the owner's strategy versions, whose name and code
+    # replace the specification's; the rest of the specification is the request's.
+    strategy_version_id: str | None = Field(None, max_length=64)
 
 
 class ExperimentFork(BaseModel):
@@ -130,6 +133,8 @@ class ExperimentUpdate(BaseModel):
     hypothesis: str | None = Field(None, min_length=HYPOTHESIS_MIN, max_length=HYPOTHESIS_MAX)
     spec: ExperimentSpec | None = None
     notebook: NotebookUpdate | None = None
+    # Optional (revision 0010): as in ExperimentCreate, applied after `spec`.
+    strategy_version_id: str | None = Field(None, max_length=64)
 
 
 def _now() -> str:
@@ -297,6 +302,11 @@ def _run_view(run: ResearchRun, full: bool = False, job: ResearchJob | None = No
         "summary": run.summary or {},
         "reproduction": run.reproduction,
         "strategy": run.spec["strategy"],
+        # Revision 0010 (contracts/ids.py); null for a run stored before it and not
+        # backfilled, and `environment_id` until the run has recorded its environment.
+        "strategy_version_id": run.strategy_version_id,
+        "execution_config_id": run.execution_config_id,
+        "environment_id": run.environment_id,
         "error": run.error,
         "created_at": run.created_at,
         "started_at": run.started_at,
@@ -318,6 +328,8 @@ def _summary(exp: ResearchExperiment, runs: list[ResearchRun]) -> dict:
         "number": exp.number,
         "title": exp.title,
         "strategy": exp.spec["strategy"]["name"],
+        # The registered version of the specification's code, or null (revision 0010).
+        "strategy_version_id": exp.strategy_version_id,
         "dataset": _dataset_label(exp.spec),
         "status": _lifecycle(exp, runs, current, reproduction)["status"],
         "risk": current.summary.get("risk") if current else None,
@@ -344,6 +356,7 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
     ).all()
     active = next((r for r in runs if r.status in ACTIVE), None)
     parent, children = _lineage(db, exp)
+    strategy_id = strategies.strategy_id_of(db, versions[0]) if versions else None
     return {
         **_summary(exp, runs),
         "hypothesis": exp.hypothesis,
@@ -359,8 +372,10 @@ def _detail(db: Session, exp: ResearchExperiment) -> dict:
         ),
         "spec_changed": bool(full)
         and provenance.digest(full.spec["experiment"]) != provenance.digest(exp.spec),
+        "strategy_id": strategy_id,
         "strategy_versions": [
-            {"version": v.version, "sha256": v.sha256, "created_at": v.created_at} for v in versions
+            {"id": v.id, "version": v.version, "sha256": v.sha256, "created_at": v.created_at}
+            for v in versions
         ],
         "runs": [_run_view(r, job=job_of.get(r.id)) for r in runs],
         "active_run": _run_view(active, job=job_of.get(active.id)) if active else None,
@@ -471,6 +486,7 @@ def create(db: Session, owner: str, payload: ExperimentCreate, key: str | None =
         raise HTTPException(
             409, f"Delete an experiment first: the registry holds {MAX_EXPERIMENTS}."
         )
+    spec = _with_version(db, owner, payload.spec, payload.strategy_version_id)
     if payload.run:
         _guard_active(db, owner)
     number = (
@@ -487,17 +503,18 @@ def create(db: Session, owner: str, payload: ExperimentCreate, key: str | None =
         title=payload.title,
         hypothesis=payload.hypothesis,
         hypothesis_registered_at=now,
-        spec=payload.spec.model_dump(mode="json"),
+        spec=spec.model_dump(mode="json"),
         notebook={},
         created_at=now,
         updated_at=now,
+        strategy_version_id=_registered(db, owner, spec),
     )
     db.add(exp)
     db.commit()
     db.refresh(exp)
     if payload.run:
         try:
-            run, _ = _enqueue(db, owner, exp, payload.spec, "run", key=key, same_experiment=False)
+            run, _ = _enqueue(db, owner, exp, spec, "run", key=key, same_experiment=False)
         except HTTPException:
             # The queue refused the run before inserting it (full, or another run won the
             # race): register nothing, so retrying the request cannot leave a duplicate.
@@ -515,6 +532,10 @@ def create(db: Session, owner: str, payload: ExperimentCreate, key: str | None =
 def update(db: Session, owner: str, experiment_id: str, payload: ExperimentUpdate) -> dict:
     exp = _owned(db, owner, experiment_id)
     data = payload.model_dump(exclude_unset=True)
+    pointed = payload.strategy_version_id
+    if pointed is not None:
+        # Checked before anything changes: another owner's version is a 404.
+        strategies.owned_version(db, owner, pointed)
     if data.get("hypothesis") is not None and data["hypothesis"] != exp.hypothesis:
         if _current(_runs(db, exp.id)) is not None:
             raise HTTPException(
@@ -526,8 +547,12 @@ def update(db: Session, owner: str, experiment_id: str, payload: ExperimentUpdat
         exp.hypothesis_registered_at = _now()
     if data.get("title") is not None:
         exp.title = data["title"]
-    if payload.spec is not None:
-        exp.spec = payload.spec.model_dump(mode="json")
+    if payload.spec is not None or pointed is not None:
+        spec = payload.spec or ExperimentSpec.model_validate(exp.spec)
+        spec = _with_version(db, owner, spec, pointed)
+        exp.spec = spec.model_dump(mode="json")
+        # Editing registers nothing: the reference is to an existing version or null.
+        exp.strategy_version_id = _registered(db, owner, spec)
     if payload.notebook is not None:
         exp.notebook = {**exp.notebook, **payload.notebook.model_dump(exclude_unset=True)}
     exp.updated_at = _now()
@@ -613,6 +638,7 @@ def fork(db: Session, owner: str, experiment_id: str, payload: ExperimentFork | 
         notebook={},
         created_at=now,
         updated_at=now,
+        strategy_version_id=_registered(db, owner, ExperimentSpec.model_validate(parent.spec)),
     )
     db.add(child)
     db.add(ExperimentLink(child_id=child.id, parent_id=parent.id, relation=FORK, created_at=now))
@@ -637,43 +663,22 @@ def _guard_active(db: Session, owner: str) -> None:
         raise HTTPException(409, "A research run is already in progress. Wait for it to finish.")
 
 
-def _strategy_version(db: Session, owner: str, name: str, code: str) -> StrategyVersion:
-    sha = hashlib.sha256(code.encode()).hexdigest()
-    query = select(StrategyVersion).where(
-        StrategyVersion.owner == owner, StrategyVersion.name == name, StrategyVersion.sha256 == sha
-    )
-    # The lock covers this process; the unique constraints cover several API processes,
-    # where a lost race on the version number is retried with the next number.
-    with _version_lock:
-        for _ in range(5):
-            found = db.exec(query).first()
-            if found:
-                return found
-            latest = (
-                db.exec(
-                    select(func.max(StrategyVersion.version)).where(
-                        StrategyVersion.owner == owner, StrategyVersion.name == name
-                    )
-                ).one()
-                or 0
-            )
-            row = StrategyVersion(
-                id=str(uuid.uuid4()),
-                owner=owner,
-                name=name,
-                version=latest + 1,
-                sha256=sha,
-                code=code,
-            )
-            db.add(row)
-            try:
-                db.commit()
-            except IntegrityError:
-                db.rollback()
-                continue
-            db.refresh(row)
-            return row
-    raise HTTPException(503, "Could not register the strategy version. Try again.")
+def _with_version(
+    db: Session, owner: str, spec: ExperimentSpec, version_id: str | None
+) -> ExperimentSpec:
+    """The specification with the name and code of the owner's strategy version, if one is
+    named (404 for another owner's); otherwise unchanged."""
+    if version_id is None:
+        return spec
+    version = strategies.owned_version(db, owner, version_id)
+    strategy = spec.strategy.model_copy(update={"name": version.name, "code": version.code})
+    return spec.model_copy(update={"strategy": strategy})
+
+
+def _registered(db: Session, owner: str, spec: ExperimentSpec) -> str | None:
+    """The id of the registered version of the specification's code, or None."""
+    found = strategies.find(db, owner, spec.strategy.name, spec.strategy.code)
+    return found.id if found else None
 
 
 def _replay(
@@ -727,7 +732,7 @@ def _enqueue(
     _guard_active(db, owner)
     if jobs.active_count(db) >= MAX_PENDING:
         raise HTTPException(503, "The research queue is full. Try again in a minute.")
-    strategy = _strategy_version(db, owner, spec.strategy.name, spec.strategy.code)
+    strategy = strategies.register(db, owner, spec.strategy.name, spec.strategy.code)
     # The trial count is history, not specification: freeze it with the run so
     # that a rerun repeats the original's multiple-testing context exactly.
     if kind in COPIES:
@@ -763,12 +768,22 @@ def _enqueue(
             **(extra or {}),
         },
         heartbeat_at=time.time(),
+        strategy_version_id=strategy.id,
     )
+    # Known now: it depends on the frozen specification only (contracts/ids.py).
+    run.execution_config_id = ids.execution_config_id(run.spec)
     job = jobs.new(owner, run.id, key)
     exp_id = exp.id
     db.add(run)
     db.add(job)
     exp.updated_at = _now()
+    current = exp.spec["strategy"]
+    if (
+        current["name"] == strategy.name
+        and strategies.code_sha256(current["code"]) == strategy.sha256
+    ):
+        # The run registered the experiment's own code (a rerun may freeze older code).
+        exp.strategy_version_id = strategy.id
     db.add(exp)
     try:
         db.commit()
@@ -1192,20 +1207,8 @@ def _relabelled(value):
 
 
 def _configuration(spec_json: dict) -> dict:
-    """What `config_sha256` covers: data, grid and base, costs and validation, not code.
-
-    Stored runs were fingerprinted with exactly this shape; changing it turns every
-    rerun of a stored run "different".
-    """
-    return {
-        "dataset": spec_json["dataset"],
-        "strategy": {
-            "parameters": spec_json["strategy"]["parameters"],
-            "base": spec_json["strategy"]["base"],
-        },
-        "costs": spec_json["costs"],
-        "validation": spec_json["validation"],
-    }
+    """What `config_sha256` covers (contracts/ids.py: the shape is frozen there)."""
+    return ids.configuration(spec_json)
 
 
 def _store_data(pin: dict | None) -> dict | None:
@@ -1545,6 +1548,7 @@ def _execute(run_id: str, held: jobs.Claim | None = None) -> None:
             stage="completed",
             results=results,
             provenance=prov,
+            environment_id=ids.environment_id(prov),
             reproduction=reproduction,
             summary=summary,
             finished_at=_now(),
