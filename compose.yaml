@@ -1,11 +1,11 @@
 name: quanta
 # What the API and the research worker share: a run's provenance records the sandbox
-# runtime and the commit of whichever process executes it, so both must agree.
+# runtime, image and commit of whichever process executes it, so both must agree. The
+# image and commit are baked in at build time (see the backend build arguments below).
 x-research-env: &research-env
   DATABASE_URL: postgresql+psycopg://quanta:${POSTGRES_PASSWORD:-quanta-local-change-me}@postgres:5432/quanta
   QUANTA_SANDBOX: guided
   QUANTA_RESEARCH_WORKERS: 2
-  QUANTA_GIT_COMMIT: ${QUANTA_GIT_COMMIT:-}
   QUANTA_STORAGE: /app/storage
   QUANTA_DATA_DIR: /app/data
   # Research runs execute in the worker service, never in the API process.
@@ -32,6 +32,11 @@ services:
     build: &backend-build
       context: .
       dockerfile: backend/Dockerfile
+      # Recorded in every run's provenance. The build context has no .git, so set the
+      # commit when building: QUANTA_GIT_COMMIT=$(git rev-parse HEAD) docker compose build
+      args:
+        QUANTA_IMAGE: ${QUANTA_IMAGE:-quanta-backend:local}
+        QUANTA_GIT_COMMIT: ${QUANTA_GIT_COMMIT:-}
     environment:
       <<: *research-env
       REDIS_URL: redis://redis:6379/0

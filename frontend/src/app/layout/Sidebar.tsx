@@ -1,13 +1,25 @@
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 
 import { ArrowUpRight, ChevronRight, LogOut, Search, X } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { nav, navGroups } from "./navigation";
+
+const under = (pathname: string, prefix: string) =>
+  pathname === prefix || pathname.startsWith(`${prefix}/`);
 
 /** Entries with a child entry below them in the sidebar. */
 const parents = new Set(
   nav.flatMap((item) => (item.parent ? [item.parent] : [])),
 );
+/** Parents whose child's path sits under their own, as /research/artifacts does. */
+const nested = new Set(
+  nav.flatMap((item) =>
+    item.parent && under(item.path, item.parent) ? [item.parent] : [],
+  ),
+);
+/** Whether `pathname` is one of `parent`'s child entries, or below one. */
+const onChildOf = (parent: string, pathname: string) =>
+  nav.some((item) => item.parent === parent && under(pathname, item.path));
 export default function Sidebar({
   open,
   collapsed,
@@ -22,6 +34,7 @@ export default function Sidebar({
   onAccount: () => void;
 }) {
   const { state, user, signOut, setError } = useWorkspace();
+  const { pathname } = useLocation();
   return (
     <aside
       id="workspace-sidebar"
@@ -80,7 +93,13 @@ export default function Sidebar({
                     aria-label={label}
                     title={collapsed ? label : undefined}
                     // A parent is not also highlighted on its child's page.
-                    end={path === "/" || parents.has(path)}
+                    // One whose child lives under its path stays highlighted
+                    // on its own pages below it (an experiment, for research).
+                    end={
+                      path === "/" ||
+                      (parents.has(path) &&
+                        (!nested.has(path) || onChildOf(path, pathname)))
+                    }
                     onClick={onClose}
                     className={({ isActive }) =>
                       `nav-item ${parent ? "nav-child" : ""} ${isActive ? "active" : ""}`

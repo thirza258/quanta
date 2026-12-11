@@ -370,7 +370,15 @@ export function runNotice(runs: RunSummary[]): RunNotice {
   return null;
 }
 
-export type ActionKind = "run" | "rerun" | "save" | "delete" | "export";
+export type ActionKind =
+  | "run"
+  | "rerun"
+  | "reproduce"
+  | "fork"
+  | "cancel"
+  | "save"
+  | "delete"
+  | "export";
 const GENERIC_ERROR = "The request could not be completed.";
 
 /** A readable message for a failed action, by HTTP status. */
@@ -382,7 +390,8 @@ export function describeActionError(
   const detail = message && message !== GENERIC_ERROR ? message : "";
   const withDetail = (text: string) =>
     detail && detail !== text ? `${text} ${detail}` : text;
-  const starting = action === "run" || action === "rerun";
+  const starting =
+    action === "run" || action === "rerun" || action === "reproduce";
   switch (status) {
     case 409:
       return (

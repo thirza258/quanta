@@ -14,7 +14,16 @@ import {
   RUN_STATUS,
   shortHash,
 } from "@/features/research/model/experiment";
-import { LoaderCircle, RotateCcw } from "lucide-react";
+import {
+  COPY_KIND,
+  copyActionState,
+  copyKindOf,
+  latestCopy,
+  verdictSummary,
+  type CopyKind,
+} from "@/features/research/model/runActions";
+import { FileCheck2, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
+import { Link } from "react-router-dom";
 import { RegisterModel } from "@/features/research/components/models/RegisterModel";
 import { RUN_KIND } from "@/features/research/model/optimization";
 import { HashValue, SectionHeading, StatusBadge } from "./ui";
@@ -116,8 +125,15 @@ export function RunHistory({
   );
 }
 
-function ReproductionPanel({ reproduction }: { reproduction: Reproduction }) {
-  const verdict = REPRODUCTION[reproduction.verdict];
+export function ReproductionPanel({
+  reproduction,
+  kind,
+}: {
+  reproduction: Reproduction;
+  kind: CopyKind;
+}) {
+  const verdict = verdictSummary(reproduction, kind);
+  const column = kind === "rerun" ? "Re-run" : "Reproduction";
   return (
     <>
       <div className="xd-repro-verdict">
@@ -136,14 +152,14 @@ function ReproductionPanel({ reproduction }: { reproduction: Reproduction }) {
       <div className="table-scroll xd-table xd-table-full">
         <table>
           <caption className="sr-only">
-            Pinned inputs of the original run and the rerun
+            Pinned inputs of the original run and the {column.toLowerCase()}
           </caption>
           <thead>
             <tr>
               <th scope="col">Input</th>
               <th scope="col">Status</th>
               <th scope="col">Original</th>
-              <th scope="col">Rerun</th>
+              <th scope="col">{column}</th>
             </tr>
           </thead>
           <tbody>
@@ -178,7 +194,7 @@ function ReproductionPanel({ reproduction }: { reproduction: Reproduction }) {
                     Original
                   </th>
                   <th scope="col" className="num">
-                    Rerun
+                    {column}
                   </th>
                 </tr>
               </thead>
@@ -205,15 +221,21 @@ export function ProvenanceSection({
   experiment,
   running,
   busy,
+  onReproduce,
   onRerun,
 }: {
   experiment: ExperimentDetail;
   running: boolean;
   busy: ActionKind | null;
+  /** Replay on the pinned dataset version. */
+  onReproduce: () => void;
+  /** Run again on the current data. */
   onRerun: () => void;
 }) {
   const run = experiment.current;
   const provenance = hasProvenance(run?.provenance) ? run.provenance : null;
+  const copy = copyActionState({ hasRun: !!run, running, busy });
+  const shown = latestCopy(experiment.runs, run?.id);
   return (
     <section
       id="provenance"
@@ -279,28 +301,69 @@ export function ProvenanceSection({
       <div className="xd-card">
         <div className="xd-card-head">
           <h3>Reproduction</h3>
-          <button
-            type="button"
-            className="button secondary small"
-            onClick={onRerun}
-            disabled={!run || running || busy !== null}
-            title={running ? "A run is in progress" : undefined}
-          >
-            {busy === "rerun" ? (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            ) : (
-              <RotateCcw size={14} aria-hidden="true" />
-            )}
-            Reproduce this run
-          </button>
+          <div className="xd-inline-actions">
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={onReproduce}
+              disabled={copy.disabled}
+              title={copy.title}
+            >
+              {busy === "reproduce" ? (
+                <LoaderCircle size={14} className="spin" aria-hidden="true" />
+              ) : (
+                <RotateCcw size={14} aria-hidden="true" />
+              )}
+              Reproduce on pinned data
+            </button>
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={onRerun}
+              disabled={copy.disabled}
+              title={copy.title}
+            >
+              {busy === "rerun" ? (
+                <LoaderCircle size={14} className="spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw size={14} aria-hidden="true" />
+              )}
+              {COPY_KIND.rerun.button}
+            </button>
+            {run ? (
+              <Link
+                className="button secondary small"
+                to={`/research/runs/${encodeURIComponent(run.id)}/report`}
+              >
+                <FileCheck2 size={14} aria-hidden="true" />
+                Reproducibility report
+              </Link>
+            ) : null}
+          </div>
         </div>
         {experiment.reproduction ? (
-          <ReproductionPanel reproduction={experiment.reproduction} />
+          <>
+            {shown ? (
+              <p className="xd-hint">
+                {RUN_KIND[shown.kind]} #{shown.number}
+                {shown.kind === "reproduce"
+                  ? " read the retained bytes of the dataset version run #" +
+                    (run?.number ?? "") +
+                    " used."
+                  : " read the data as it is now."}
+              </p>
+            ) : null}
+            <ReproductionPanel
+              reproduction={experiment.reproduction}
+              kind={copyKindOf(shown)}
+            />
+          </>
         ) : (
           <p className="xd-lede">
-            Not reproduced yet. A rerun repeats run{" "}
-            {run ? `#${run.number}` : ""} with the same pinned inputs and
-            compares every fingerprint and metric.
+            Not reproduced yet. Reproduce replays run{" "}
+            {run ? `#${run.number}` : ""} on the dataset version it read and
+            compares every fingerprint and metric. Re-run on current data
+            repeats it on the data as it is now, and names what changed.
           </p>
         )}
       </div>

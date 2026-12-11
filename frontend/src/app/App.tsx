@@ -31,6 +31,12 @@ const ExperimentDetail = lazy(
 const CompareExperiments = lazy(
   () => import("@/features/research/pages/Compare"),
 );
+const ArtifactExplorer = lazy(
+  () => import("@/features/research/pages/ArtifactExplorer"),
+);
+const ReproducibilityReport = lazy(
+  () => import("@/features/research/pages/ReproducibilityReport"),
+);
 const ModelRegistry = lazy(
   () => import("@/features/research/pages/ModelRegistry"),
 );
@@ -107,6 +113,11 @@ export default function App() {
               <Route path="research" element={<ResearchHome />} />
               <Route path="research/new" element={<NewExperiment />} />
               <Route path="research/compare" element={<CompareExperiments />} />
+              <Route path="research/artifacts" element={<ArtifactExplorer />} />
+              <Route
+                path="research/runs/:runId/report"
+                element={<ReproducibilityReport />}
+              />
               <Route
                 path="research/:experimentId"
                 element={<ExperimentDetail />}

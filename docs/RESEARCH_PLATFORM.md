@@ -598,7 +598,7 @@ The engine and environment digests are computed once, when the process that exec
 - the dataset key, label, source, version, bar count and date range;
 - the strategy version reference.
 
-The **git commit** comes from `QUANTA_GIT_COMMIT` when that variable is set, cut to 64 characters. Otherwise the API runs `git rev-parse HEAD` in the checkout (with a 2-second timeout) when a `.git` directory exists. When neither works, the note shows "not recorded". The Docker build context excludes `.git`, so a Compose deployment records a commit only when `QUANTA_GIT_COMMIT` is set in the shell or `.env` that runs Compose.
+The **git commit** comes from `QUANTA_GIT_COMMIT` when that variable is set, cut to 64 characters. Otherwise the API runs `git rev-parse HEAD` in the checkout (with a 2-second timeout) when a `.git` directory exists. When neither works, the note shows "not recorded". The Docker build context excludes `.git`, so the image bakes the commit in from its `QUANTA_GIT_COMMIT` build argument, which Compose passes from the shell or `.env` that builds it ([LABS_OPERATIONS.md](LABS_OPERATIONS.md#image-and-commit)). An image built without it records no commit.
 
 ### Versions
 
@@ -718,11 +718,11 @@ These keys are recorded but never compared:
 
 **Limits.**
 
-- No API field or screen shows the artifacts or the new keys yet. The keys appear in `GET /runs/{run_id}` under `provenance`.
+- The keys appear in `GET /runs/{run_id}` under `provenance`, and on the run's Reproducibility Report. The artifacts are served by the Artifact Explorer ([M14b](#m14b-reproducibility-in-the-web)).
 - A rerun still reads the current file. Reproducing a run from its retained bytes is a separate action since M2 (`POST /runs/{run_id}/reproduce`).
 - Bytes are kept only for imports that a run reads after M1. A version whose file changed before that run cannot be backfilled.
 - Retained bytes are never deleted. They are shared across experiments, as dataset versions are global.
-- Compose passes an empty `QUANTA_GIT_COMMIT` and no `QUANTA_IMAGE`. A Compose deployment therefore records neither the commit nor the image until both are set. The lockfile digest has not been tested inside the API image.
+- Compose bakes `QUANTA_IMAGE` (default `quanta-backend:local`) and `QUANTA_GIT_COMMIT` into the image as build arguments. The commit is empty unless it is set when building. The lockfile digest has not been tested inside the API image.
 
 **Point in time.** `quanta.domain.data.pit.as_of(records, key, at)` returns the latest revision of a fact that was knowable at instant `at`, or null.
 
@@ -901,7 +901,48 @@ The worker verifies the bytes again when it runs, because they can change after 
 - **Pre-M1 imports.** An import whose bytes were not retained, and whose file has changed since, cannot be reproduced. Only a rerun on the current data is possible.
 - **Engine and environment.** A reproduction pins the data, not the code. A run stored under another research engine or environment reports those inputs changed, as a rerun does (gap analysis §7, risk 3).
 - **Temporary copy.** The worker writes the retained bytes to the system temporary directory (`TMPDIR`; a 64 MB tmpfs under Compose) while it reads them. A larger import needs a larger tmpfs.
-- **Frontend.** The registry UI labels a reproduction in the run history and its progress, but offers no reproduce or fork action yet. Its contract types the run `kind` as `run | rerun | reproduce | study` (since M7).
+- **Frontend.** Since M14b the experiment page has Reproduce (pinned), Re-run on current data, Fork and Cancel buttons ([M14b](#m14b-reproducibility-in-the-web)). Its contract types the run `kind` as `run | rerun | reproduce | study` (since M7).
+
+## M14b reproducibility in the web
+
+Build-queue item 1 of `docs/ADVANCED_LABS_STATUS.md` puts M2's reproduction, M3's cancellation and M1's artifacts in the web app. It adds no table, column or migration.
+
+**Experiment page.**
+
+- **Reproduce** (header) and **Reproduce on pinned data** (Provenance section) call `POST /runs/{run_id}/reproduce`: the run is replayed on the dataset version it read.
+- **Re-run on current data** calls `POST /runs/{run_id}/rerun`, as the old Reproduce button did.
+- The verdict names the kind of copy that produced it and lists the changed inputs, or says that none changed.
+- **Fork** calls `POST /experiments/{experiment_id}/fork` and opens the new experiment. The header shows "Forked from" and the forks.
+- **Cancel run**, on the progress panel of a queued or running run, calls `POST /runs/{run_id}/cancel`. It reads "Cancelling…" until the poll sees the run end. No confirmation is asked: a cancelled run can be started again.
+
+**Reproducibility Report** (`/research/runs/:runId/report`). For one run it shows:
+
+- the Python version and implementation, NumPy, the lockfile digest, the image, the platform, the CPU count and the environment fingerprint;
+- the engine ABI and library digest, and the research engine and its source digest;
+- the git commit, the API version and the sandbox runtime;
+- the dataset version, its checksums and whether the data was pinned;
+- the seeds;
+- the configuration digest, with the frozen specification as JSON;
+- the run's reproductions and its artifacts.
+
+The environment, engine and code facts are compared with `GET /environment`, and each is marked Same, Changed or Not compared. A fact is not compared when the run did not record it (a run stored before M1) or it cannot be read now. "Export JSON" saves the report, the recorded provenance, the specification, the current environment and the drift as `quanta-run-<n>-reproducibility-report.json`.
+
+**Artifact Explorer** (`/research/artifacts`, under Research Registry in the sidebar). It lists the owner's artifacts of six kinds: run results, research notes, validation reports, risk reports, market simulations and model deletion records. Ingestion jobs keep their state in the artifact table, but they are job records, so they are not listed. The list filters by kind and run, held in the address bar as `?kind=…&run=…`. Filtered by run, the list is the run's lineage (`artifacts.linked_to_run`): what the run produced, and the research notes, validation reports and risk reports whose provenance names it. The report page's Artifacts panel shows the same lineage, so a risk report linked to a run appears there. Selecting an artifact shows its SHA-256, size, storage, producer links and provenance.
+
+A download is served only where the bytes are kept:
+
+- a run's results, as the canonical JSON of the stored results;
+- a model version's validation report;
+- a risk report, as the canonical JSON of its configuration, results and methodology;
+- a market simulation's content-addressed file.
+
+The bytes are digested again on every download and served only when they match the artifact's SHA-256. A research note and a deletion record are receipts, so their download is refused.
+
+**Limits.**
+
+- Drift compares the run with the API process. In external mode the worker that ran it may differ; Compose builds both from one image.
+- The explorer filters in the API process, not in SQL, and returns at most 500 artifacts per request (200 by default).
+- The export is built in the browser; no report file is registered as an artifact.
 
 ## M4 data lab
 
@@ -1182,6 +1223,10 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | POST | `/runs/{run_id}/reproduce` | 202 | Run a completed run again on the dataset version it read ([M2](#m2-reproduce-and-fork)). Returns 409 when it has not completed, another run is active, or the version's bytes cannot be read back and verified; 503 when the queue is full, and 429 |
 | POST | `/experiments/{experiment_id}/fork` | 201 | Copy the experiment's specification into a new experiment linked to it. Optional body `{title, hypothesis}`. Returns 409 at 200 experiments |
 | POST | `/runs/{run_id}/cancel` | 202 | Cancel a queued or running run ([Cancellation](#cancellation)). Idempotent: an ended run is returned as it is |
+| GET | `/artifacts?kind=…&run_id=…&experiment_id=…&limit=…` | 200 | The owner's artifacts, newest first, with counts per kind and the runs to filter by ([M14b](#m14b-reproducibility-in-the-web)). `run_id` gives the run's lineage, risk reports linked to it included. Returns 422 for an unknown kind or a limit outside 1 to 500 |
+| GET | `/artifacts/{artifact_id}` | 200 | One artifact with its provenance and links to its experiment, run or model. Another owner's artifact returns 404 |
+| GET | `/artifacts/{artifact_id}/download` | 200 | The artifact's bytes, verified against its SHA-256, as an attachment with `X-Content-SHA256`. Returns 404 for another owner's artifact, and 409 for a receipt, bytes that are gone or bytes that no longer verify |
+| GET | `/environment` | 200 | The environment, engine, runtime and commit this API process would record, in the shape of a run's provenance |
 | GET | `/experiments/{experiment_id}/report?format=markdown` or `html` | 200 | Download the research note. Returns 409 before the first completed run |
 | POST | `/experiments/{experiment_id}/studies` | 202 | Queue a hyperparameter study of the current specification ([M7](#m7-hyperparameter-studies-and-comparison)). Returns 422 for an invalid search space, constraint or algorithm, 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}/trials` | 200 | A study run with its frozen settings and every trial recorded so far, in trial order. Returns 404 for a run that is not a study |

@@ -449,26 +449,47 @@ export type Provenance = {
     numpy: string;
     platform: string;
     sha256: string;
+    // Lineage facts (M1), recorded beside the fingerprinted four. A run stored
+    // before M1 lacks them: read a missing key as "not recorded".
+    lockfile_sha256?: string | null;
+    engine_abi?: number | null;
+    engine_lib_sha256?: string | null;
+    image?: string | null;
+    cpu_count?: number | null;
   };
   runtime: string;
   git_commit: string | null;
+  code_revision_source?: "env" | "git" | "unknown";
   dataset: {
     kind: "synthetic" | "historical";
     key: string;
     label: string;
     source: string;
     version: number;
+    version_id?: string;
     version_sha256: string;
     sha256: string;
     bars: number;
     start: string;
     end: string;
+    // A reproduction read the version's retained bytes, not the current file.
+    pinned?: boolean;
   };
   strategy: StrategyRef;
   config_sha256: string;
   seeds: Record<string, number | number[] | null>;
   configurations: number;
+  prior_trials?: number;
   result_sha256: string;
+};
+
+/** What the API process would record now (`GET /environment`), for drift. */
+export type CurrentEnvironment = Pick<
+  Provenance,
+  "quanta_version" | "engine" | "environment" | "runtime" | "git_commit"
+> & {
+  code_revision_source: "env" | "git" | "unknown";
+  worker: "embedded" | "external";
 };
 
 export type Reproduction = {
@@ -523,6 +544,22 @@ export type RunSummary = {
   started_at: string | null;
   finished_at: string | null;
   duration_ms: number | null;
+  // How the run executes (M3); null for a run registered before jobs.
+  job?: RunJob | null;
+};
+
+export type RunJob = {
+  id: string;
+  state:
+    "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
+  attempts: number;
+  deadline_at: number | null;
+  heartbeat_at: number | null;
+  error: string | null;
+  usage: Record<string, unknown>;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
 };
 
 export type RunKind = "run" | "rerun" | "reproduce" | "study";
@@ -852,7 +889,19 @@ export type ExperimentDetail = ExperimentSummary & {
   active_run: RunSummary | null;
   current: RunDetail | null;
   reproduction: Reproduction | null;
+  // Lineage (M2): the experiment this one was forked from, and its forks.
+  parent?: ExperimentLink | null;
+  children?: ExperimentLink[];
 };
+
+export type ExperimentLink = {
+  id: string;
+  number: number;
+  title: string;
+  relation: "fork";
+};
+
+export type ExperimentFork = { title?: string; hypothesis?: string };
 
 export type ExperimentCreate = {
   title: string;
@@ -888,6 +937,17 @@ export const researchApi = {
   run: (id: string) => post<RunSummary>(`${base}/experiments/${id}/runs`, {}),
   getRun: (id: string) => api<RunDetail>(`${base}/runs/${id}`),
   rerun: (runId: string) => post<RunSummary>(`${base}/runs/${runId}/rerun`, {}),
+  // Replays the run on the dataset version it read (its retained bytes).
+  reproduce: (runId: string) =>
+    post<RunSummary>(`${base}/runs/${encodeURIComponent(runId)}/reproduce`, {}),
+  fork: (id: string, body: ExperimentFork = {}) =>
+    post<ExperimentDetail>(
+      `${base}/experiments/${encodeURIComponent(id)}/fork`,
+      body,
+    ),
+  cancel: (runId: string) =>
+    post<RunSummary>(`${base}/runs/${encodeURIComponent(runId)}/cancel`, {}),
+  environment: () => api<CurrentEnvironment>(`${base}/environment`),
   startStudy: (id: string, body: StudyRequest) =>
     post<RunSummary>(`${base}/experiments/${id}/studies`, body),
   trials: (runId: string) => api<TrialTable>(`${base}/runs/${runId}/trials`),

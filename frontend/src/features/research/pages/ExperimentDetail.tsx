@@ -67,6 +67,9 @@ export default function ExperimentDetail() {
   // Runs the poll has seen finish; a stale `active_run` is ignored for them.
   const [finished, setFinished] = useState<string[]>([]);
   const [pollError, setPollError] = useState("");
+  // Cancellation of the active run: asked for, and why it failed if it did.
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const [cancelError, setCancelError] = useState("");
   const [busy, setBusy] = useState<ActionKind | null>(null);
   const [actionError, setActionError] = useState("");
   const [exporting, setExporting] = useState<ReportFormat | null>(null);
@@ -107,6 +110,8 @@ export default function ExperimentDetail() {
     setFinished([]);
     setActionError("");
     setRefreshError("");
+    setCancelRequested(false);
+    setCancelError("");
     void load();
     return () => {
       request.current++;
@@ -122,6 +127,12 @@ export default function ExperimentDetail() {
   const tracked = launched ?? serverActive;
   const activeId =
     tracked && !finished.includes(tracked.id) ? tracked.id : null;
+
+  // A new active run starts with nothing asked of it.
+  useEffect(() => {
+    setCancelRequested(false);
+    setCancelError("");
+  }, [activeId]);
 
   // Poll the active run every second (chained, never overlapping) until it
   // stops, then refetch the experiment for the new results.
@@ -173,10 +184,10 @@ export default function ExperimentDetail() {
   }, [activeId, load]);
 
   const start = useCallback(
-    async (kind: "run" | "rerun") => {
+    async (kind: "run" | "rerun" | "reproduce") => {
       if (inFlight.current || !experiment) return;
       const runId = experiment.current?.id;
-      if (kind === "rerun" && !runId) return;
+      if (kind !== "run" && !runId) return;
       inFlight.current = true;
       setBusy(kind);
       setActionError("");
@@ -185,7 +196,10 @@ export default function ExperimentDetail() {
         const run =
           kind === "run"
             ? await researchApi.run(experiment.id)
-            : await researchApi.rerun(runId!);
+            : kind === "reproduce"
+              ? // Pinned: the dataset version the run read, not current data.
+                await researchApi.reproduce(runId!)
+              : await researchApi.rerun(runId!);
         if (isRunActive(run.status)) {
           setLive(run);
           setLaunched(run);
@@ -217,7 +231,43 @@ export default function ExperimentDetail() {
     },
     [load],
   );
-  const reproduce = useCallback(() => void start("rerun"), [start]);
+  const reproduce = useCallback(() => void start("reproduce"), [start]);
+  const rerunOnCurrentData = useCallback(() => void start("rerun"), [start]);
+
+  const fork = useCallback(async () => {
+    if (inFlight.current || !experiment) return;
+    inFlight.current = true;
+    setBusy("fork");
+    setActionError("");
+    try {
+      const child = await researchApi.fork(experiment.id);
+      navigate(`/research/${child.id}`);
+    } catch (e) {
+      const error = errorOf(e);
+      setActionError(describeActionError(error.status, error.message, "fork"));
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  }, [experiment, navigate]);
+
+  // Cancel the active run. It stays on screen, "Cancelling…", until the poll
+  // sees it end; a run that completes first completes normally.
+  const cancel = useCallback(async () => {
+    if (!activeId || cancelRequested) return;
+    setCancelRequested(true);
+    setCancelError("");
+    try {
+      const run = await researchApi.cancel(activeId);
+      setLive(run);
+    } catch (e) {
+      const error = errorOf(e);
+      setCancelRequested(false);
+      setCancelError(
+        describeActionError(error.status, error.message, "cancel"),
+      );
+    }
+  }, [activeId, cancelRequested]);
 
   const exportReport = useCallback(
     async (format: ReportFormat) => {
@@ -349,7 +399,8 @@ export default function ExperimentDetail() {
         busy={busy}
         exporting={exporting}
         onRun={runAgain}
-        onRerun={reproduce}
+        onReproduce={reproduce}
+        onFork={() => void fork()}
         onExport={exportReport}
         onDelete={() => {
           setDeleteError("");
@@ -420,6 +471,9 @@ export default function ExperimentDetail() {
           run={progressRun}
           pollError={pollError}
           hasResults={!!results}
+          cancelRequested={cancelRequested}
+          cancelError={cancelError}
+          onCancel={() => void cancel()}
         />
       ) : null}
       {results && current ? (
@@ -438,7 +492,8 @@ export default function ExperimentDetail() {
             experiment={exp}
             running={running}
             busy={busy}
-            onRerun={reproduce}
+            onReproduce={reproduce}
+            onRerun={rerunOnCurrentData}
           />
           <OptimizationSection
             experiment={exp}

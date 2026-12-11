@@ -30,8 +30,8 @@ The `QUANTA_` variables that M1 to M13 read. Variables not listed here (`DATABAS
 | `QUANTA_JOB_ATTEMPTS` | 2 | research | Claims before an expired lease fails the job |
 | `QUANTA_RUN_DEADLINE` | 900 | research | Seconds per run attempt |
 | `QUANTA_GUEST_RUN_DEADLINE` | 600 | research | Seconds per run attempt for a guest; the smaller of this and `QUANTA_RUN_DEADLINE` applies |
-| `QUANTA_GIT_COMMIT` | unset | research | Commit recorded in provenance; otherwise `git rev-parse HEAD` |
-| `QUANTA_IMAGE` | unset | research | Image name recorded in provenance |
+| `QUANTA_GIT_COMMIT` | unset; the Docker image bakes in its build argument | research | Commit recorded in provenance; otherwise `git rev-parse HEAD` ([Image and commit](#image-and-commit)) |
+| `QUANTA_IMAGE` | unset; the Docker image bakes in its build argument (`quanta-backend:local`) | research | Image name recorded in provenance ([Image and commit](#image-and-commit)) |
 | `QUANTA_MODEL_MIN_OOS_BARS` | 126 | models | Out-of-sample bars a version needs before Approved |
 | `QUANTA_DATA_QUOTA_BYTES` | 1 GiB | data, simulator | Bytes a signed-in owner may retain ([Caps and quotas](#caps-and-quotas)) |
 | `QUANTA_DATA_GUEST_QUOTA_BYTES` | 64 MiB | data, simulator | Bytes a guest may retain |
@@ -42,7 +42,18 @@ The `QUANTA_` variables that M1 to M13 read. Variables not listed here (`DATABAS
 | `QUANTA_TEST_POSTGRES_URL` | unset | tests only | Runs the migration tests on Postgres too |
 | `QUANTA_ENGINE_CORPUS` | unset | tests only | Writes the engine's differential-test corpus |
 
-The worker and the API must agree on `DATABASE_URL`, `QUANTA_STORAGE`, `QUANTA_DATA_DIR`, `QUANTA_SANDBOX` and `QUANTA_GIT_COMMIT`. Compose shares them through `x-research-env` in `compose.yaml`.
+The worker and the API must agree on `DATABASE_URL`, `QUANTA_STORAGE`, `QUANTA_DATA_DIR`, `QUANTA_SANDBOX`, `QUANTA_IMAGE` and `QUANTA_GIT_COMMIT`. Compose shares the first four through `x-research-env` in `compose.yaml`, and builds the API and the worker from one build definition, so they bake in the same image and commit.
+
+### Image and commit
+
+`backend/Dockerfile` declares two build arguments and copies them into the image's environment: `QUANTA_IMAGE` (default `quanta-backend:local`) and `QUANTA_GIT_COMMIT` (default empty). Compose passes both from the shell or `.env` that runs it (`build.args` in `compose.yaml`). The build context excludes `.git`, so the commit must be given when building:
+
+```bash
+QUANTA_GIT_COMMIT=$(git rev-parse HEAD) QUANTA_IMAGE=quanta-backend:$(git rev-parse --short HEAD) docker compose build
+docker compose up -d
+```
+
+They are build-time values: changing them needs a rebuild, not only a restart. A runtime `environment:` entry would override the baked value, so Compose sets none. An empty commit is recorded as "not recorded" (`code_revision_source` `unknown`). The Reproducibility Report (`/research/runs/:runId/report`) shows both, and compares them with `GET /api/v1/research/environment`, which reports the API process's own values.
 
 ## Running the worker
 

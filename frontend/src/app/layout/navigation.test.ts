@@ -224,6 +224,28 @@ describe("breadcrumbsFor", () => {
     });
   });
 
+  it("files the artifact explorer and the reproducibility report under the research registry", () => {
+    const explorer = nav.find((item) => item.path === "/research/artifacts");
+    expect(explorer?.label).toBe("Artifact Explorer");
+    expect(explorer?.parent).toBe("/research");
+    expect(breadcrumbsFor("/research/artifacts")).toEqual([
+      { label: "Research platform" },
+      { label: "Research Registry", path: "/research" },
+      { label: "Artifact Explorer", path: "/research/artifacts" },
+    ]);
+    // Title case, as a page name.
+    expect(breadcrumbsFor("/research/runs/r1/report")).toEqual([
+      { label: "Research platform" },
+      { label: "Research Registry", path: "/research" },
+      { label: "Reproducibility Report" },
+    ]);
+    expect(pageTitleFor("/research/runs/r1/report")).toBe(
+      "Reproducibility Report",
+    );
+    // An experiment is still an experiment.
+    expect(pageTitleFor("/research/abc123")).toBe("Experiment");
+  });
+
   it("files the model registry under research, apart from experiments", () => {
     expect(breadcrumbsFor("/models")).toEqual([
       { label: "Research platform" },

@@ -1,4 +1,5 @@
 import {
+  Archive,
   Award,
   BookOpen,
   Boxes,
@@ -158,6 +159,14 @@ export const nav: NavItem[] = [
     group: "platform",
   },
   {
+    // PRD §6.3: every output artifact, with its SHA-256 and provenance.
+    path: "/research/artifacts",
+    label: "Artifact Explorer",
+    icon: Archive,
+    group: "platform",
+    parent: "/research",
+  },
+  {
     path: "/models",
     label: "Model Registry",
     icon: Boxes,
@@ -269,6 +278,9 @@ function subPageFor(pathname: string, item: NavItem): string | null {
   if (pathname.startsWith("/curriculum/")) return "Track";
   if (pathname === "/research/new") return "New experiment";
   if (pathname === "/research/compare") return "Compare";
+  if (pathname === "/research/artifacts") return null;
+  if (/^\/research\/runs\/[^/]+\/report$/.test(pathname))
+    return "Reproducibility Report";
   if (pathname.startsWith("/research/")) return "Experiment";
   if (/^\/models\/[^/]+\/compare$/.test(pathname)) return "Compare versions";
   if (pathname.startsWith("/models/")) return "Model";

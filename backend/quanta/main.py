@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 import quanta
 from quanta.api.routes import (
     accounts,
+    artifacts,
     assistant,
     catalog,
     certificates,
@@ -47,6 +48,7 @@ for routes in (
     workspace,
     research,
     experiments,
+    artifacts,
     model_registry,
     datasets,
     risk,

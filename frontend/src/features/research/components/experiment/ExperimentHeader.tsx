@@ -1,3 +1,4 @@
+import "@/features/research/reproducibility.css";
 import type {
   ExperimentDetail,
   ReportFormat,
@@ -10,12 +11,14 @@ import {
   lifecycleSteps,
   riskTone,
 } from "@/features/research/model/experiment";
+import { copyActionState } from "@/features/research/model/runActions";
 import {
   ArrowLeft,
   Check,
   Database,
   Download,
   FlaskConical,
+  GitFork,
   LoaderCircle,
   PencilLine,
   Play,
@@ -41,7 +44,8 @@ export function ExperimentHeader({
   busy,
   exporting,
   onRun,
-  onRerun,
+  onReproduce,
+  onFork,
   onExport,
   onDelete,
 }: {
@@ -50,7 +54,9 @@ export function ExperimentHeader({
   busy: ActionKind | null;
   exporting: ReportFormat | null;
   onRun: () => void;
-  onRerun: () => void;
+  /** Replays the current run on the dataset version it read. */
+  onReproduce: () => void;
+  onFork: () => void;
   onExport: (format: ReportFormat) => void;
   onDelete: () => void;
 }) {
@@ -73,6 +79,9 @@ export function ExperimentHeader({
     : busy
       ? "Another action is in progress"
       : undefined;
+  const copy = copyActionState({ hasRun: !!current, running, busy });
+  const parent = experiment.parent ?? null;
+  const forks = experiment.children ?? [];
   return (
     <header className="xd-header">
       <Link to="/research" className="text-link xd-back">
@@ -102,6 +111,33 @@ export function ExperimentHeader({
               {experiment.run_count === 1 ? "run" : "runs"}
             </li>
           </ul>
+          {parent || forks.length ? (
+            <ul className="xd-meta xd-lineage" aria-label="Lineage">
+              {parent ? (
+                <li>
+                  <GitFork size={14} aria-hidden="true" />
+                  Forked from{" "}
+                  <Link className="text-link" to={`/research/${parent.id}`}>
+                    #{parent.number} {parent.title}
+                  </Link>
+                </li>
+              ) : null}
+              {forks.length ? (
+                <li>
+                  <GitFork size={14} aria-hidden="true" />
+                  {forks.length === 1 ? "Fork:" : "Forks:"}{" "}
+                  {forks.map((child, index) => (
+                    <span key={child.id}>
+                      {index ? ", " : null}
+                      <Link className="text-link" to={`/research/${child.id}`}>
+                        #{child.number}
+                      </Link>
+                    </span>
+                  ))}
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
         </div>
         <dl className="xd-verdict">
           <div>
@@ -171,16 +207,37 @@ export function ExperimentHeader({
         <button
           type="button"
           className="button secondary small"
-          onClick={onRerun}
-          disabled={blocked || !current}
-          title={!current ? "Complete a run first" : blockedTitle}
+          onClick={onReproduce}
+          disabled={copy.disabled}
+          title={
+            copy.title ??
+            "Replay the run on the dataset version it read, and compare"
+          }
         >
-          {busy === "rerun" ? (
+          {busy === "reproduce" ? (
             <LoaderCircle size={14} className="spin" aria-hidden="true" />
           ) : (
             <RotateCcw size={14} aria-hidden="true" />
           )}
           Reproduce
+        </button>
+        <button
+          type="button"
+          className="button secondary small"
+          onClick={onFork}
+          disabled={busy !== null}
+          title={
+            busy
+              ? "Another action is in progress"
+              : "Copy this specification into a new, linked experiment"
+          }
+        >
+          {busy === "fork" ? (
+            <LoaderCircle size={14} className="spin" aria-hidden="true" />
+          ) : (
+            <GitFork size={14} aria-hidden="true" />
+          )}
+          Fork
         </button>
         <Link
           className="button secondary small"

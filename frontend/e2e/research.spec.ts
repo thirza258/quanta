@@ -37,6 +37,11 @@ test("register a hypothesis, let the red team attack it, document and reproduce 
   await page.getByRole("button", { name: "Save notebook" }).click();
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
 
+  // "Reproduce" replays the run on the dataset version it read (pinned), not
+  // on the current data; re-running on current data is a separate action.
+  await expect(
+    page.getByRole("button", { name: "Re-run on current data" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Reproduce", exact: true }).click();
   await expect(
     page.getByText("Identical", { exact: true }).first(),
@@ -44,6 +49,38 @@ test("register a hypothesis, let the red team attack it, document and reproduce 
   await expect(
     page.getByText("Reproducible", { exact: true }).first(),
   ).toBeVisible();
+  await expect(page.locator("#provenance")).toContainText(
+    "read the retained bytes of the dataset version",
+  );
+  await expect(page.locator("#provenance")).toContainText(
+    "The reproduction on the pinned dataset version reproduced every output exactly.",
+  );
+
+  // The run's reproducibility report: environment, data, seeds and drift.
+  await page.getByRole("link", { name: "Reproducibility report" }).click();
+  await expect(page).toHaveURL(/\/research\/runs\/[0-9a-f-]{36}\/report$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Reproducibility Report" }),
+  ).toBeVisible();
+  for (const fact of [
+    "Python version",
+    "Dependency lockfile",
+    "Engine ABI",
+    "Container image",
+    "Logical CPUs",
+    "Git commit",
+    "Bars checksum",
+    "Dataset seed",
+    "Configuration snapshot",
+  ])
+    await expect(
+      page.getByRole("rowheader", { name: fact, exact: true }),
+    ).toBeVisible();
+  await expect(page.getByText("No drift", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Identical", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export JSON" })).toBeEnabled();
 
   await page.goto("/research");
   await expect(page.getByText("E2E trend crossover").first()).toBeVisible();

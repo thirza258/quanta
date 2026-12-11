@@ -37,6 +37,12 @@ COPY --chown=quanta:quanta content/projects/stock-ml/README.md content/projects/
 COPY --chown=quanta:quanta content/projects/strategy-lab/README.md ./content/projects/strategy-lab/
 COPY --chown=quanta:quanta content/projects/web3/README.md content/projects/web3/package.json ./content/projects/web3/
 COPY --chown=quanta:quanta backend/scripts/import_data.py ./backend/scripts/import_data.py
+# Recorded in every run's provenance (docs/LABS_OPERATIONS.md). Declared last, so a new
+# commit rebuilds only this layer. The build context has no .git, so the commit comes
+# from the build: QUANTA_GIT_COMMIT=$(git rev-parse HEAD) docker compose build.
+ARG QUANTA_IMAGE=quanta-backend:local
+ARG QUANTA_GIT_COMMIT=
+ENV QUANTA_IMAGE=${QUANTA_IMAGE} QUANTA_GIT_COMMIT=${QUANTA_GIT_COMMIT}
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)" || exit 1

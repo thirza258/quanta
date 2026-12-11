@@ -1,0 +1,99 @@
+/* Reproducibility Report (/research/runs/:runId/report), Artifact Explorer
+   (/research/artifacts) and the experiment's lineage line (labs M14b). Built on
+   the experiment page's `xd-` classes; these add only what they lack. */
+
+.rx-page .xd-card-head h2 {
+  font-size: var(--text-base);
+  letter-spacing: -0.2px;
+}
+.rx-page .xd-header + .xd-card,
+.rx-page .xd-notices + .xd-card {
+  margin-top: 24px;
+}
+.rx-back {
+  font-size: var(--text-xs);
+}
+
+/* Filters: label above control, wrapping on a narrow screen. */
+.rx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+.rx-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: min(260px, 100%);
+  font-size: var(--text-xs);
+  color: var(--secondary);
+}
+.rx-filters select {
+  min-height: 36px;
+  font-size: var(--text-xs);
+}
+
+/* A row's name opens its detail: a button that reads as a link. */
+.rx-row-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+.rx-row-link:hover,
+.rx-row-link[aria-current="true"] {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+
+.rx-sha {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.rx-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.rx-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.rx-link {
+  font-size: var(--text-xs);
+}
+
+.rx-details > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+.rx-json {
+  max-height: 420px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+/* The experiment header's "Forked from" and "Forks" line. */
+.xd-lineage {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+}
+.xd-lineage .text-link {
+  font-size: var(--text-xs);
+}

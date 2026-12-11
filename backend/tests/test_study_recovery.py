@@ -658,7 +658,9 @@ def test_a_study_whose_lease_expires_resumes_from_its_stored_trials(
         rows = trial_table(client, run_id)["trials"]
         assert [r["status"] for r in rows] == ["complete"] * 5 + ["running"]
         expire(job_id)
-        assert jobs.recover(engine)["requeued"] == 1
+        # Other tests in the suite may leave expired jobs behind: check this one.
+        assert jobs.recover(engine)["requeued"] >= 1
+        assert job_of(run_id).state == "queued"
     finally:
         sandbox.release.set()
         first.join(30)
