@@ -1,6 +1,6 @@
 # Advanced labs: requirement status
 
-Date: 2026-12-10. Commit: `bcc5ee2` (main). HEAD later moved to `c5310bf`, which changes only backend test setup and docs.
+Date: 2026-12-11. Re-audited against `1572103` (main). The first audit was on `bcc5ee2` (2026-12-10); milestones since then updated their own rows, and this pass checked every row still marked Partial or Missing against code and tests.
 
 Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, §7.2–7.5, §8.2–8.5, §9.2–9.3, §11.2–11.3, §12, §14 critical invariants, §16 and §17.
 
@@ -13,19 +13,25 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
   - **Partial**: a usable part exists. The note says what is missing.
   - **Missing**: nothing in code.
   - **Deferred by decision**: a recorded user decision covers it.
-- Recorded user decisions:
+- Recorded user decisions, numbered as in [ADVANCED_LABS.md](ADVANCED_LABS.md#decisions):
   1. data is labelled synthetic first, with no real historical data source;
-  2. per-owner ownership, with no projects or roles;
-  3. the desktop has read-only views only;
-  4. storage is a local capped volume;
-  5. Optuna runs behind Quanta's own optimizer interface.
+  2. Alembic owns schema migrations;
+  3. a database-polled worker runs lab jobs;
+  4. Optuna runs behind Quanta's own optimizer interface;
+  5. the desktop has read-only views only;
+  6. per-owner ownership, with no projects or roles;
+  7. storage is a local capped volume;
+  8. the Research Workbench is a hub page (`/workbench`);
+  9. Gaussian-process optimisation and ML metrics use scikit-learn;
+  10. the exchange model supports primary and midpoint pegs;
+  11. simulations stay batch runs with replay: no live, interactive session.
 - `docs/ADVANCED_LABS_GAP_ANALYSIS.md` was written before milestones M1–M13. This file replaces its verdicts.
-- Tests run for this audit, on `bcc5ee2`:
-  - C++ order-book test: 406 checks, 0 failed;
-  - 19 lab pytest files: 464 passed, 5 skipped (Postgres-only and checkout-dependent cases);
-  - lab Vitest suites: 164 passed.
+- Tests run for this audit:
+  - backend suite: 2256 passed, 7 skipped, at `1b53c0d` (no backend change since);
+  - Vitest: 601 passed, and Chromium Playwright (labs, accessibility, responsive, visual, simulator): 170 passed, at `fd58f41`;
+  - CI runs the engine, backend (SQLite and Postgres 17), frontend and a dependency audit on every push.
 
-  The full backend suite, Playwright and the desktop tests were not run.
+  Firefox, WebKit, the desktop client and Docker Compose were not run for this audit.
 - Paths:
   - `api/`, `services/`, `domain/`, `db/`, `execution/` and `core/` are under `backend/quanta/`;
   - `engine/` is `backend/engine/`;
@@ -37,26 +43,26 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
-| §5 Market Simulator | 69 | 19 | 3 | 0 | 91 |
-| §6 Research Workbench | 85 | 25 | 8 | 0 | 118 |
-| §7 Risk Lab | 89 | 7 | 6 | 6 | 108 |
-| §8 Data Engineering | 73 | 16 | 27 | 0 | 116 |
-| §9 Integration | 17 | 5 | 0 | 1 | 23 |
-| §11 UI/UX | 6 | 6 | 1 | 1 | 14 |
-| §12 Security, reliability, integrity | 20 | 5 | 1 | 2 | 28 |
+| §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
+| §6 Research Workbench | 108 | 10 | 0 | 0 | 118 |
+| §7 Risk Lab | 98 | 3 | 1 | 6 | 108 |
+| §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
+| §9 Integration | 22 | 0 | 0 | 1 | 23 |
+| §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
+| §12 Security, reliability, integrity | 22 | 4 | 0 | 2 | 28 |
 | §14 Invariants | 13 | 1 | 0 | 0 | 14 |
-| §16 Education | 1 | 8 | 0 | 0 | 9 |
-| §17 Definition of Done | 10 | 5 | 0 | 0 | 15 |
-| **Total** | **383** | **97** | **46** | **10** | **536** |
+| §16 Education | 3 | 6 | 0 | 0 | 9 |
+| §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
+| **Total** | **477** | **38** | **9** | **12** | **536** |
 
-Findings worth knowing first:
+Findings of the first audit (`bcc5ee2`), and what became of them:
 
-- The nav item "Research Workbench" (`/lab`) opens the older strategy sandbox (`frontend/src/features/research/pages/StrategyLab.tsx:16-22`). HPO and walk-forward exist only as sections of the experiment page. (Fixed by build-queue item 12: `/workbench`.)
-- The web "Reproduce" button calls `/rerun` on current data, not `/reproduce` on the pinned version (`ExperimentDetail.tsx:188`, `:220`). The web has no client for reproduce, fork or cancel.
-- The 29 lab exercises are served by `GET /api/v1/labs/exercises`, but no web or desktop page shows them.
-- The engine supports 9 order types, amend, pro-rata and L3 with queue position. The market-sim agents use only market, limit and IOC orders, and the web shows L2 only.
-- Ingested datasets cannot reach the research or risk labs: ingested stores have no universe membership (`backend/quanta/services/datasets.py:1048`, `:670`). Only the synthetic fixture can.
-- No CI runs the backend or frontend tests. `.github/workflows/` builds the desktop only.
+- The nav item "Research Workbench" (`/lab`) opened the older strategy sandbox. Fixed: `/workbench` is a hub, and `/lab` redirects to its Sandbox tab.
+- The web "Reproduce" button called `/rerun` on current data. Fixed: it calls `/reproduce` on the pinned version, and the page can fork and cancel (`ExperimentDetail.tsx:187-237`).
+- No page showed the 29 lab exercises. Fixed: `/labs/exercises`.
+- The market-sim agents used only market, limit and IOC orders, and the web showed L2 only. Fixed: every order type, pegs, and an L3 view with queue positions.
+- Ingested datasets could not reach the research or risk labs. Fixed: ingested stores get a universe (`test_a_store_run_and_a_risk_portfolio_read_ingested_data`).
+- No CI ran the backend or frontend tests. Fixed: `.github/workflows/ci.yml`.
 
 ## §5 Market Simulator
 
@@ -68,21 +74,21 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | --- | --- | --- | --- |
 | Level 1: best bid/ask, spread, last | Done | `engine/src/orderbook.cpp:500` (`Book::top`); C++ test `views()` (`test_orderbook.cpp:209`) | Web ladder shows best levels and last (`WorkspacePage.tsx:944-1001`). |
 | Level 2: aggregated depth | Done | `engine/src/orderbook.cpp:521` (`Book::depth`); web `WorkspacePage.tsx:515-518` | Stored simulations keep L2 snapshots. |
-| Level 3: order-level visibility | Partial | `engine/src/orderbook.cpp:548-558` (`Book::orders`) | Engine and Python wrapper only. The web says L3 is not shown (`WorkspacePage.tsx:1003-1006`). |
+| Level 3: order-level visibility | Done | `marketsim/l3.py`; `WorkspacePage.tsx:573-583` (L3 panel); `test_the_l3_view_rebuilt_from_the_log_is_the_book_at_each_snapshot`; `test_the_l3_view_keeps_hidden_quantity_private`; `labs.spec.ts` ("a scripted user order rests in the book and shows in the L3 queue") | Rebuilt from the stored event log at the replay cursor; hidden quantity stays private. |
 | Price-time and alternative priority | Done | `engine/src/orderbook.cpp:294-332`; `marketsim/config.py:190`; C++ tests `price_time()` (`test_orderbook.cpp:261`), `pro_rata()` (`:629`) | Pro-rata is the alternative. |
 | Lifecycle: submit, amend, cancel, partial, full fill | Done | `engine/src/orderbook.cpp:128` submit, `:186` amend, `:215` cancel; C++ test `amend_and_cancel()` (`test_orderbook.cpp:460`) | Simulation agents submit and cancel only; none amends (`marketsim/agents.py:28-40`). |
-| Queue position | Partial | `engine/src/orderbook.cpp:541-554` | Engine computes it. No web view shows it. |
+| Queue position | Done | `test_l3_queue_positions_follow_price_time_priority`; `WorkspacePage.tsx:573-583` | Shown per order in the L3 queues and for the user's own orders. |
 | Market depth visualisation | Done | `WorkspacePage.tsx:944` (`Ladder`); `model/book.ts:52` | Depth, imbalance. |
 | Trade tape | Done | `api/routes/market_sim.py:61`; `WorkspacePage.tsx:1012` | Replayed to the cursor. |
 | Market orders | Done | `engine/include/quanta_sim.h:134`; `marketsim/agents.py:375` | |
 | Limit orders | Done | `engine/include/quanta_sim.h:135`; `marketsim/agents.py:186` | |
-| Stop orders | Partial | `engine/include/quanta_sim.h:139`; C++ test `stops()` (`test_orderbook.cpp:551`) | Engine and tests only. No agent or web page submits one. |
-| Stop-limit orders | Partial | `engine/include/quanta_sim.h:140`; C++ test `stops()` (`test_orderbook.cpp:551`) | Engine only, as above. |
+| Stop orders | Done | `marketsim/config.py:49-70` (`ORDER_TYPES`); `test_every_order_type_reaches_the_book_and_its_invariants_hold`; `test_stops_and_pegs_leave_when_continuous_trading_stops` | Agents and the scripted user participant submit every order type (market model 2). |
+| Stop-limit orders | Done | `marketsim/config.py:49-70` (`ORDER_TYPES`); `test_every_order_type_reaches_the_book_and_its_invariants_hold`; `test_stops_and_pegs_leave_when_continuous_trading_stops` | Agents and the scripted user participant submit every order type (market model 2). |
 | IOC | Done | `engine/include/quanta_sim.h:136`; `marketsim/agents.py:20`; `marketsim/simulation.py:382` | |
-| FOK | Partial | `engine/src/orderbook.cpp:151-155`; C++ test `ioc_market_fok()` (`test_orderbook.cpp:385`) | Engine only. |
-| Post-only | Partial | `engine/src/orderbook.cpp:123`; C++ test `post_only()` (`test_orderbook.cpp:437`) | Engine only. |
-| Hidden and iceberg | Partial | `engine/src/orderbook.cpp:431-433`; C++ test `icebergs_and_hidden()` (`test_orderbook.cpp:306`) | Engine only. |
-| Pegged orders | Missing | No `PEG` in `engine/include/quanta_sim.h:134-142` | PRD makes pegged conditional on the exchange model. |
+| FOK | Done | `marketsim/config.py:49-70` (`ORDER_TYPES`); `test_every_order_type_reaches_the_book_and_its_invariants_hold`; `test_stops_and_pegs_leave_when_continuous_trading_stops` | Agents and the scripted user participant submit every order type (market model 2). |
+| Post-only | Done | `marketsim/config.py:49-70` (`ORDER_TYPES`); `test_every_order_type_reaches_the_book_and_its_invariants_hold`; `test_stops_and_pegs_leave_when_continuous_trading_stops` | Agents and the scripted user participant submit every order type (market model 2). |
+| Hidden and iceberg | Done | `marketsim/config.py:49-70` (`ORDER_TYPES`); `test_every_order_type_reaches_the_book_and_its_invariants_hold`; `test_stops_and_pegs_leave_when_continuous_trading_stops` | Agents and the scripted user participant submit every order type (market model 2). |
+| Pegged orders | Done | `marketsim/config.py:59-60`; `test_pegged_orders_keep_their_cap_never_display_and_reprice_deterministically`; `test_a_primary_peg_follows_the_reference_and_loses_priority_when_repriced` | Primary and midpoint pegs with an offset and limit cap, repriced in the C++ engine (decision 10). |
 
 ### §5.2B Matching engine
 
@@ -132,11 +138,11 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | Slippage | Done | `marketsim/analytics.py:106` | Against arrival mid. |
 | Depth consumption | Done | `engine/src/orderbook.cpp:273` (`run`); `marketsim/analytics.py:114` | Aggressors walk the book. |
 | Participation-rate constraints | Done | `marketsim/config.py:125-128` (POV); `marketsim/analytics.py:112` | |
-| Adverse selection | Missing | No adverse-selection or mark-out metric in `marketsim/analytics.py` | |
+| Adverse selection | Done | `marketsim/microstructure.py:284` (`analyse`); `test_mark_outs_and_the_spread_decomposition_on_a_known_mid_path`; `test_effective_equals_realized_plus_impact_for_every_participant`; `microstructure.tsx:290` | Mark-outs at event horizons and the effective = realized + impact spread decomposition per participant. |
 | Execution delay and latency | Done | `marketsim/config.py:73-74` | |
 | Almgren–Chriss | Done | `marketsim/models.py:129-196`; `test_almgren_chriss_holdings_equal_the_closed_form` | |
 | Square-root impact | Done | `marketsim/models.py:198-213`; `test_square_root_reference_curve` | Reference curve beside measured impact (`WorkspacePage.tsx:718`). |
-| Order-flow imbalance | Partial | `model/book.ts:52`; `marketsim/auction.py:44` | Depth imbalance and auction imbalance only. No OFI metric. |
+| Order-flow imbalance | Done | `marketsim/microstructure.py:77` (`event_ofi`), `:135` (`ofi_bars`); `test_event_ofi_matches_the_hand_computed_contributions`; `test_the_regression_recovers_a_known_slope`; `microstructure.tsx:98` | Event OFI, OFI per bar regressed on the mid change, and the imbalance-to-next-move table. |
 | Volume-sensitive impact | Done | `marketsim/models.py:198` | Square-root cost takes volume. |
 | Liquidity-dependent cost | Partial | `engine/src/orderbook.cpp:273` | Cost emerges from book depth. No explicit model or metric. |
 
@@ -171,25 +177,25 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Price chart | Partial | `WorkspacePage.tsx:503-513` | Mid line and trades. No candlesticks, volume or indicators. |
-| Order book | Partial | `WorkspacePage.tsx:515-518` | L2 only. No individual orders. |
+| Price chart | Done | `WorkspacePage.tsx:540` (mid and trades), `:564` (`Candles`); `components/charts.tsx:349` | Mid line with trades, and OHLC candles with volume from the tape. No indicator overlays. |
+| Order book | Done | `WorkspacePage.tsx:555` (L2), `:573` (L3 queues) | L2 depth and L3 individual orders. |
 | Trade tape | Done | `WorkspacePage.tsx:521-524` | |
-| Order entry | Missing | No submit route in `api/routes/market_sim.py:29-106` | The user configures agents and runs a batch. The user cannot place orders in the market simulator. |
+| Order entry | Deferred by decision | `marketsim/config.py:394` (`UserParticipant`); `test_the_scripted_user_submits_amends_and_cancels`; `test_the_scripted_user_is_refused_by_tick_lot_band_and_session_rules` | Decision 11 keeps batch runs with replay. The learner's orders are a script of timed submits, amends and cancels run with the simulation, not live entry. |
 | Participant monitor | Done | `WorkspacePage.tsx:527`, `:601` | |
-| Portfolio panel | Partial | `WorkspacePage.tsx:575-597` | Per-agent cash, inventory and P&L. No user account, because the user does not trade. |
+| Portfolio panel | Done | `WorkspacePage.tsx:586` (Your orders), `:612` (Participants), `:663`, `:675`; `test_fees_reconcile_cash_and_inventory_with_the_tape` | Cash, inventory, P&L and fees for every participant, including the scripted user. |
 | Execution analytics | Done | `WorkspacePage.tsx:661` | Slippage, fill rate, impact. |
-| Simulation controls | Partial | `WorkspacePage.tsx:375-430` | Play, pause, step and seek over a finished run's snapshots; server replay check. No live start/pause/resume/reset. |
+| Simulation controls | Deferred by decision | `WorkspacePage.tsx:403-490` (replay controls); `test_a_stored_configuration_replays_bit_for_bit` | Decision 11: play, pause, step and seek over a stored run, and a server re-run check. No live session to start, pause or reset. |
 
 ### §5.5 Acceptance
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| L1, L2, L3 structures correct | Done | C++ test `views()` (`test_orderbook.cpp:209`); `test_the_engine_and_the_reference_agree_after_every_event` | Engine level. Web lacks L3. |
+| L1, L2, L3 structures correct | Done | C++ test `views()` (`test_orderbook.cpp:209`); `test_the_engine_and_the_reference_agree_after_every_event`; `test_the_l3_view_rebuilt_from_the_log_is_the_book_at_each_snapshot` |  |
 | Deterministic unit and integration tests | Done | `engine/tests/test_orderbook.cpp`; `backend/tests/test_market_sim.py:122` | |
 | Partial fills and cancellations | Done | C++ test `amend_and_cancel()` (`test_orderbook.cpp:460`); Ledger `backend/tests/test_orderbook.py:287-332` | |
 | Multiple participants in one simulation | Done | `test_cash_and_inventory_reconcile_with_the_tape_for_every_participant` | |
 | Auction and circuit-breaker rules configurable | Done | `marketsim/config.py:193-224` | |
-| Execution reports include slippage and costs | Partial | `test_every_report_is_labelled_simulated_and_decomposes_cost` | Slippage, spread and impact. No fee or commission model. |
+| Execution reports include slippage and costs | Done | `marketsim/config.py:278` (`Fees`); `test_every_report_is_labelled_simulated_and_decomposes_cost`; `test_fees_reconcile_cash_and_inventory_with_the_tape` | Slippage, spread, impact, and maker/taker fees per fill and per order. |
 | State saved and replayed | Done | `test_a_stored_configuration_replays_bit_for_bit`; `test_the_api_runs_stores_pages_and_replays_a_simulation` | |
 | Python vs C++ differential tests | Done | `test_the_engine_and_the_reference_agree_after_every_event` (`backend/tests/test_orderbook.py:241`) | Independent Python oracle `backend/tests/reference/orderbook.py`. |
 
@@ -199,7 +205,7 @@ Short paths: `gp.py`, `optimizers.py`, `space.py`, `study.py` are in `backend/qu
 
 ### §6.2A Hyperparameter optimization
 
-Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per decision 5.
+Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per decision 4.
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
@@ -237,7 +243,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Embargo periods | Done | `nested.py:65-74`; `spec.py:168` | |
 | Purging overlapping labels | Done | `nested.py:65`; `test_nested_validation.py:200` | |
 | Time-aware cross-validation | Done | `validation.py:107`; `nested.py:86` | |
-| Multiple-testing diagnostics | Partial | `diagnostics.py:55` (DSR), `:99` (PBO); `pipeline.py:189-192` | Grid runs only. Studies of up to 200 trials get no DSR or PBO (`comparison.py:128`). |
+| Multiple-testing diagnostics | Done | `diagnostics.py:55` (DSR), `:99` (PBO); `test_the_deflated_sharpe_and_pbo_are_computed_over_the_study_trials`; `test_failed_trials_count_toward_n_and_repeated_configurations_once` | Grid runs and studies. Skipped with a stated reason when there are too few trials (`test_diagnostics_are_skipped_with_a_reason_when_trials_are_too_few`). |
 | No information leakage | Done | `test_selection_never_reads_the_test_window`; `test_perturbing_outer_test_bars_never_changes_an_inner_selection` | |
 | Outer loop out-of-sample evaluation | Done | `nested.py:77`, `:176` | |
 | Inner loop excludes the outer test window | Done | `nested.py:165-172`; `test_nested_validation.py:375` | |
@@ -253,11 +259,11 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Expected Improvement | Done | `gp.py:108`; `test_expected_improvement_matches_hand_computed_values` | Jones, Schonlau and Welch (1998); `xi` in standard deviations. |
 | Upper Confidence Bound | Done | `gp.py:127`; `test_upper_confidence_bound_matches_hand_computed_values` | Srinivas et al. (2010), with a constant `kappa`. |
 | Probability of Improvement | Done | `gp.py:118`; `test_probability_of_improvement_matches_hand_computed_values` | Kushner (1964). |
-| Multi-objective | Missing | `study.py:141`; `optimizers.py:226` | One objective, one direction. |
+| Multi-objective | Done | `test_nsga2_searches_two_objectives_reproducibly_and_its_front_is_non_dominated`; `test_a_multi_objective_study_stores_its_front_tested_once_each`; `test_a_multi_objective_study_through_the_api_and_its_registration` | NSGA-II over two objectives; the non-dominated front is stored and each member tested out of sample once. |
 | Parallel trials | Done | `studies.py:180-181`; `study.py:152`; `test_optimization.py:359` | `parallelism` is API only. |
 | Early stopping | Done | `optimizers.py:113`, `:271`; `test_optimization.py:395`, `:408` | Successive halving and Hyperband prune. TPE does not. |
 | Search-space visualisation | Partial | `OptimizationSection.tsx:450`, `:540` | Best-so-far and importance. No plot of trials over parameter values; `ParameterSurface` renders grid runs only. |
-| Objectives list | Partial | `study.py:64-70` | Sharpe, Sortino, drawdown, turnover, cost-adjusted CAGR. No prediction error, no explicit transaction-cost objective. |
+| Objectives list | Done | `test_the_new_objectives_measure_a_window_as_the_comparison_does`; `test_tpe_gp_and_nsga2_studies_search_the_new_objectives`; `test_costs_per_traded_notional_cannot_rank_trials_but_costs_per_year_can` | Sharpe, Sortino, drawdown, turnover, cost-adjusted CAGR, prediction (directional) error and transaction costs in bps of equity per year. |
 | Constraints against unrealistic results | Done | `study.py:96`; `test_optimization.py:488`; `OptimizationSection.tsx:229` | Infeasible trials are never best. |
 
 ### §6.2D Experiment lineage and comparison
@@ -276,16 +282,16 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Random seed | Done | `experiments.py:1502` | |
 | Environment metadata | Done | `experiments.py:1475`; `provenance.py:66`, `:137` | |
 | Start and completion timestamps | Done | `models.py:122-123` | |
-| Output artifact references | Partial | `artifacts.py:140`; `test_lineage.py:195` | Stored, but no experiment or run API returns them. |
+| Output artifact references | Done | `test_the_run_detail_returns_its_output_artifact_references`; `research/artifacts` routes (`api/routes/artifacts.py:42`) | The run detail returns its artifacts; the Artifact Explorer lists and downloads them. |
 | Compare: return | Done | `comparison.py:40-47` | |
 | Compare: risk | Done | `comparison.py:48-57` | |
-| Compare: drawdown | Partial | `comparison.py:58`, `:73-76` | Max drawdown only. Duration and recovery marked unavailable. |
+| Compare: drawdown | Done | `test_drawdown_duration_and_recovery_match_hand_computed_values`; `test_the_comparison_shows_drawdown_duration_costs_and_ml_with_their_reasons` | Maximum drawdown, duration and recovery; an unrecovered drawdown counts its bars underwater. |
 | Compare: trading | Done | `comparison.py:59-69` | |
-| Compare: execution | Partial | `comparison.py:78-81`, `:145-152` | Cost assumptions and break-even cost. No realized slippage or fill ratio. |
-| Compare: ML | Missing | `comparison.py:83-86` | Marked unavailable: rules, not fitted models. |
+| Compare: execution | Done | `test_costs_paid_match_hand_computed_commission_and_slippage`; `test_a_linked_simulation_gives_realized_slippage_and_fill_ratio` | Costs paid, and realized slippage and fill ratio from a linked market simulation. |
+| Compare: ML | Done | `test_auc_ranks_a_continuous_score`; `test_auc_and_calibration_are_not_applicable_to_long_cash_signals`; `labs.spec.ts` ("the workbench compares runs of two experiments with their prediction metrics…") | Accuracy, precision, recall, F1, AUC and calibration in and out of sample, each marked not applicable with its reason where a signal has no score. |
 | Compare: robustness | Done | `comparison.py:154-163` | None for studies. |
 | Two or more experiments | Done | `backend/quanta/api/routes/experiments.py:177`; `comparison.py:207` | 2 to 8. |
-| Strategy versions | Partial | `comparison.py:183` | API compares any runs. The UI picks current runs only. |
+| Strategy versions | Done | `test_runs_offered_for_comparison_can_be_compared_across_experiments`; `/workbench/comparisons` | The Workbench comparison picks any runs, of any experiment or strategy version. |
 | Model versions | Done | `model_registry.py:1057`; `test_model_registry.py:507` | |
 | Dataset versions | Partial | `comparison.py:184-190` | API only. |
 | Execution assumptions | Done | `comparison.py:120-121`, `:193` | |
@@ -297,13 +303,13 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Development | Done | `model_registry.py:788`, `:801` | |
 | Validation | Done | `model_registry.py:74-77`, `:550` | Frozen report at registration. |
-| Approved | Partial | `model_registry.py:225` | Gate checks OOS bars and look-ahead. No risk thresholds. |
+| Approved | Done | `test_the_gate_passes_a_version_within_every_threshold`; `test_each_threshold_refuses_with_its_own_reason`; `test_approval_records_its_thresholds_and_an_earlier_approval_stands` | OOS bars, look-ahead, and configurable risk thresholds (max drawdown 25%, DSR ≥ 0.95, PBO ≤ 0.2 by default), recorded with the approval. |
 | Staging | Partial | `model_registry.py:83`; `test_model_registry.py:350` | A label. No simulator loads a staging model. |
 | Production-ready | Done | `model_registry.py:79-83` | A label by design; PRD §4.2 excludes deployment. |
 | Archived | Done | `model_registry.py:82` | |
 | Store: artifacts | Done | `models.py:268`; `model_registry.py:782-789` | References only; rules have no binary. |
 | Store: architecture | Done | `model_registry.py:677-685` | |
-| Store: feature schema | Partial | `model_registry.py:623` | One shared constant. It names `sma_50`, but the column is SMA(window). |
+| Store: feature schema | Done | `model_registry.py:462` (`signature_view`) | New versions store their features with the SMA window; earlier versions show inferred features, marked as inferred. |
 | Store: training configuration | Done | `model_registry.py:676-685` | |
 | Store: evaluation reports | Done | `model_registry.py:701-702`; `artifacts.py:190` | |
 | Store: dataset references | Done | `models.py:260`; `model_registry.py:653-661` | |
@@ -320,7 +326,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Python version | Done | `provenance.py:68` | |
 | Dependency lockfile | Done | `backend/requirements.lock`; `provenance.py:148`; `test_lineage.py:261` | Digest only. Not shown in the UI. |
-| Container image | Partial | `provenance.py:146`, `:151` | Read from `QUANTA_IMAGE`, which nothing sets. |
+| Container image | Partial | `backend/Dockerfile:42-45`; `test_the_environment_reads_the_image_and_commit_variables` | The image sets `QUANTA_IMAGE` and takes `QUANTA_GIT_COMMIT` at build time; the commit is empty unless the build passes it. |
 | Native engine version | Done | `provenance.py:120-133`, `:149-150` | ABI and library SHA. |
 | Hardware metadata | Partial | `provenance.py:71`, `:152` | OS, arch, CPU count. No CPU model or memory. |
 | Random seeds | Done | `experiments.py:1502` | |
@@ -333,15 +339,15 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Research Overview | Partial | `frontend/src/app/App.tsx:100` (`ResearchHome`) | Doubles as the explorer. Counts experiments only; no studies, models or artifacts. |
+| Research Overview | Done | `workbench/OverviewPanel.tsx`; `test_the_overview_counts_every_experiment_and_lists_the_newest_runs` | `/workbench`: counts of experiments, runs, studies, walk-forward results, models and artifacts, and the newest runs. |
 | Experiment Explorer | Done | `App.tsx:100`, `:104`; `ResearchHome.tsx:73` | |
 | Experiment Configuration | Done | `App.tsx:101` (`NewExperiment`) | |
-| Hyperparameter Optimization | Partial | `OptimizationSection.tsx:41` | A section of the experiment page, not a page. Form omits parallelism, wall time, halving and cost multiplier. |
-| Walk-Forward Validation | Partial | `ValidationSection.tsx:50` | A section, not a page. |
+| Hyperparameter Optimization | Done | `/workbench/studies` (`StudiesPanel.tsx`); `test_studies_lists_every_study_with_its_settings_best_trial_and_diagnostics`; `OptimizationSection.tsx` | A Workbench tab across experiments; studies start from the experiment page. |
+| Walk-Forward Validation | Done | `/workbench/walk-forward` (`WalkForwardPanel.tsx`); `test_walk_forward_lists_completed_runs_with_their_out_of_sample_aggregate` | A Workbench tab across experiments. |
 | Experiment Comparison | Done | `App.tsx:102` | |
 | Model Registry | Done | `App.tsx:107-110` | |
-| Artifact Explorer | Missing | — | No route and no artifact API. |
-| Reproducibility Report | Partial | `ProvenanceSection.tsx:204`; `backend/quanta/api/routes/experiments.py:189` | A section plus a download. Lockfile, ABI, image and CPU count are not shown. |
+| Artifact Explorer | Done | `/research/artifacts` (`ArtifactExplorer.tsx`); `api/routes/artifacts.py`; `test_artifact_explorer.py` | Lists every output with its SHA-256 and provenance; downloads verify against the SHA-256. |
+| Reproducibility Report | Done | `/research/runs/:runId/report` (`ReproducibilityReport.tsx`) | One page per completed run. |
 
 ### §6.5 Acceptance
 
@@ -349,11 +355,11 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Multiple optimization algorithms | Done | `study.py:85` | Seven, GP included (labs M15A). |
 | Nested WFV without leakage | Done | `test_nested_validation.py:333`, `:375`; `test_optimization.py:604` | |
-| Complete lineage metadata | Partial | §6.2D | No feature config. Artifact refs not served. Image and commit empty under Compose. |
-| Compare across versions | Partial | `comparison.py:207` | API yes. UI covers model versions only. |
+| Complete lineage metadata | Partial | §6.2D; `test_the_run_detail_returns_its_output_artifact_references`; `contracts/ids.py` | Artifact references are served and runs carry stable configuration and environment IDs. No feature configuration object, and the commit is empty unless the image build passes `QUANTA_GIT_COMMIT`. |
+| Compare across versions | Done | `comparison.py:207`; `test_runs_offered_for_comparison_can_be_compared_across_experiments`; `/workbench/comparisons`; `ModelCompare.tsx` | Runs of any experiment or strategy version, and model versions side by side. |
 | Models registered and versioned | Done | `model_registry.py:805`, `:841`; `test_model_registry.py:139` | |
-| Environments reconstructed | Partial | `provenance.py:137` | Recorded, not rebuildable. |
-| Failed and interrupted trials recoverable | Partial | `jobs.py:315`; `studies.py:134` | A requeued study wipes its trials and restarts. Failed trials are not retried. Studies cannot be rerun (`experiments.py:850`). No test covers study recovery. |
+| Environments reconstructed | Partial | `provenance.py:137` | Recorded, not rebuildable. Rebuilding needs a container runtime: a user decision is pending. |
+| Failed and interrupted trials recoverable | Done | `test_a_failed_trial_is_retried_once_by_default_and_recovers`; `test_a_study_whose_lease_expires_resumes_from_its_stored_trials`; `test_a_released_study_reruns_its_cancelled_trials_on_resume`; `test_a_resumed_study_replays_its_stored_trials_and_matches_a_fresh_run` | Failed trials retry up to a cap; an interrupted study resumes from its stored trials and matches a fresh run. |
 | Resource limits and cancellation | Done | `study.py:147-148`; `studies.py:55-56`; `jobs.py:44`; `test_optimization.py:510`, `:525` | No cancel button in the web UI. |
 | Integrates with the Research Registry | Done | `studies.py:114-116`; `test_optimization.py:693` | A study is a `ResearchRun` of kind `study`. |
 
@@ -403,11 +409,11 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Historical bootstrap | Done | `montecarlo.py:150`; `test_the_bootstrap_draws_only_historical_rows` | |
 | Block bootstrap | Done | `montecarlo.py:134`; `test_the_block_bootstrap_draws_consecutive_rows` | Block length is API only. |
 | Multivariate Student t | Done | `montecarlo.py:146`; `test_the_student_t_model_keeps_the_sample_covariance` | |
-| GARCH | Missing | `montecarlo.py:48` (`MODELS`) | |
-| Regime switching | Missing | `montecarlo.py:48` | A single-asset generator exists in `backend/quanta/domain/analytics.py:14` for the strategy lab only. |
+| GARCH | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_garch_recovers_known_parameters`; `test_garch_respects_the_stationarity_constraint`; `labs.spec.ts` ("the risk lab fits a GARCH Monte Carlo…") | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
+| Regime switching | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_regime_switching_recovers_known_parameters`; `test_regime_paths_follow_the_transition_matrix` | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
 | Stochastic correlation | Missing | `montecarlo.py:63` | One fixed ρ override only. |
-| Copulas | Missing | `montecarlo.py:48` | |
-| Jump diffusion | Missing | `montecarlo.py:48` | Merton exists in `domain/analytics.py:14` only. |
+| Copulas | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_copula_kendalls_tau_is_two_over_pi_arcsin_rho`; `test_t_copula_recovers_its_degrees_of_freedom_and_correlation` | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
+| Jump diffusion | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_jump_diffusion_matches_its_closed_form_moments`; `test_the_threshold_estimator_recovers_known_jumps` | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
 | Return distributions | Done | `montecarlo.py:251`; `MonteCarloPage.tsx:105` | |
 | Loss probability | Done | `montecarlo.py:245` | |
 | VaR and ES | Done | `montecarlo.py:176` | |
@@ -417,7 +423,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Number of simulations | Done | `montecarlo.py:61` | 100 to 20 000. |
 | Time horizon | Done | `report.py:90` | |
 | Sampling method | Done | `montecarlo.py:60`; `frontend/src/features/risk/components/ReportComposer.tsx` | |
-| Correlation assumptions | Partial | `montecarlo.py:63`, `:127`, `:133` | One equicorrelation, normal and t only. No UI field. |
+| Correlation assumptions | Done | `montecarlo.py:67` (`CORRELATED_MODELS`); `test_the_correlation_override_reaches_the_advanced_models`; `test_the_correlation_setting_is_validated_and_stated` | Historical correlation or an equicorrelation override for every covariance-based model, validated and stated in the report. |
 | Random seed | Done | `report.py:97`; `test_every_monte_carlo_model_is_reproducible_for_a_seed` | |
 | Confidence level | Done | `report.py:87` | |
 
@@ -460,7 +466,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Expected liquidation cost | Done | `liquidity.py:355` | |
 | Time to liquidate | Done | `liquidity.py:134`, `:357` | |
 | Liquidation-adjusted loss | Done | `liquidity.py:425`; `test_liquidation_period_var_by_hand` | |
-| Use Market Simulator order-book data | Partial | `liquidity.py:154` (`book_levels`); `test_walking_a_hand_built_m9_book_gives_the_hand_computed_cost` | Only a test calls `book_levels`. No route or page reads a stored simulation's book. |
+| Use Market Simulator order-book data | Done | `test_lvar_takes_depth_and_spreads_from_a_stored_simulation`; `test_a_simulated_book_needs_volume_and_an_owned_simulation` | A report can take depth and spreads from one of the owner's stored simulations. |
 
 ### §7.2F Counterparty
 
@@ -475,7 +481,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Wrong-way risk scenarios | Done | `counterparty.py:124`; `test_wrong_way_scenario_and_concentration` | A scenario bound, not a dependence model. |
 | Counterparty concentration | Done | `counterparty.py:472` | |
 | CVA | Done | `counterparty.py:252`; `test_cva_matches_the_hand_summed_formula_over_three_periods` | Unilateral, flat hazard. |
-| FVA | Missing | `counterparty.py:61`, `:483` | Reported as "not modelled". |
+| FVA | Done | `test_fva_matches_a_hand_computed_case`; `test_expected_negative_exposure_matches_its_closed_form`; `test_fva_reaches_the_report_and_its_headline` | A simplified FVA from expected positive and negative exposure and a funding spread, shown beside CVA and labelled educational. |
 | PFE profiles | Done | `counterparty.py:365` | |
 | EE | Done | `counterparty.py:289`; `test_expected_exposure_matches_its_closed_form` | |
 | EPE | Done | `counterparty.py:360` | |
@@ -504,7 +510,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Metrics validated against references | Partial | `test_historical_var_and_es_on_ten_points_by_hand`; `test_normal_var_and_es_match_scipy`; `test_bangia_lvar_on_a_small_portfolio_by_hand` | Sharpe, Sortino, Calmar, CAGR and total return lack an independent reference. |
+| Metrics validated against references | Done | `test_historical_var_and_es_on_ten_points_by_hand`; `test_normal_var_and_es_match_scipy`; `test_bangia_lvar_on_a_small_portfolio_by_hand`; `test_performance_matches_independent_reference_values`; `test_the_reference_values_hold_in_a_stored_report` |  |
 | Historical and hypothetical stress | Deferred by decision | `scenarios.py:170` (refusal); `scenarios.py:335` (9 templates) | Hypothetical is done. Historical waits on real data. |
 | Monte Carlo reproducible by seed | Done | `test_every_monte_carlo_model_is_reproducible_for_a_seed`; `test_a_report_end_to_end` | |
 | Factor exposures and contributions inspectable | Done | `FactorsPage.tsx:85`, `:124`; `test_the_factor_decomposition_through_the_http_route` | |
@@ -512,7 +518,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Netting and collateral | Done | `counterparty.py:96`, `:106` | |
 | Scenario results comparable | Done | `backend/quanta/services/risk.py:596`, `:647`; `backend/quanta/api/routes/risk.py:163`; `ReportsPage.tsx:58` | 2 to 5 reports. |
 | Methodology and input provenance kept | Done | `backend/quanta/services/risk.py:490`, `:503`; `models.py:578` | |
-| Integrates with the Research Registry | Partial | `portfolio.py:123`; `backend/quanta/services/risk.py:209`; `test_a_portfolio_links_a_completed_run_of_its_owner` | Only an optional portfolio-to-run link, API only. Reports are not artifacts. No reverse link from the registry. |
+| Integrates with the Research Registry | Done | `test_a_report_is_an_artifact_with_its_provenance`; `test_a_report_links_a_completed_run_and_joins_its_lineage`; `test_a_risk_report_linked_to_a_run_joins_its_lineage` | Reports are artifacts with provenance and join a linked run's lineage. |
 
 ## §8 Data Engineering
 
@@ -529,7 +535,7 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | PIT financial statements | Done | `datasets.py:699`; `universe.py:114` | Synthetic fixture, EPS only. Statements cannot be ingested (§8.2D). |
 | Historical market data | Done | `datasets.py:625`; `corporate_actions.py:134`; `test_data_lab.py:435` | As-of reads return closed sessions only. Synthetic fixture. |
 | Historical index constituents | Done | `universe.py:85`; `datasets.py:674`; `test_data_lab.py:484` | Synthetic fixture. |
-| Historical sector classifications | Missing | `models.py:424-432` | `Security` has `asset_class` only. |
+| Historical sector classifications | Done | `test_property_no_sector_query_reveals_anything_published_later`; `test_the_fixture_sectors_are_point_in_time_over_http`; revision `0009` | Point-in-time sectors (fixture data, labelled synthetic). |
 | Earnings announcements | Done | `fixtures.py:402`; `test_data_lab.py:532` | The EPS observation's `published_at`. No announcement calendar. |
 | Corporate events | Done | `datasets.py:721`; `corporate_actions.py:71`; `test_data_ingestion.py:731` | Synthetic fixture. |
 | Revised financial data | Done | `pit.py:68`; `test_no_record_is_visible_before_its_publication` (`test_data_lab.py:532`) | A restatement applies from its own publication. |
@@ -542,11 +548,11 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Reverse splits | Done | same | |
 | Cash dividends | Done | `corporate_actions.py:172-181`; `test_data_lab.py:267` | |
 | Stock dividends | Done | `corporate_actions.py:27`; `test_data_lab.py:291` | |
-| Rights issues | Missing | `corporate_actions.py:29` (`DEFERRED`); refused at `datasets.py:411` | Code labels it deferred. No user decision covers it. |
-| Mergers | Missing | same | Same. |
-| Acquisitions | Missing | same | Same. |
+| Rights issues | Done | `data/corporate_actions.py:42` (`DISTRIBUTIONS`); `test_a_rights_issue_under_every_view_by_hand`; `test_a_spin_off_under_every_view_by_hand` | Adjusted under every price view. |
+| Mergers | Done | `data/corporate_actions.py:44` (`DEALS`); `test_a_merger_or_acquisition_ends_the_target_at_the_deal_value`; `test_every_merger_exit_equals_the_value_of_its_terms` | The target ends at the deal value (cash and stock terms). |
+| Acquisitions | Done | `data/corporate_actions.py:44` (`DEALS`); `test_a_merger_or_acquisition_ends_the_target_at_the_deal_value`; `test_every_merger_exit_equals_the_value_of_its_terms` | The target ends at the deal value (cash and stock terms). |
 | Delistings | Done | `corporate_actions.py:108`; `test_data_lab.py:463` | |
-| Spin-offs | Missing | `corporate_actions.py:29`; `datasets.py:411` | Same as rights issues. |
+| Spin-offs | Done | `data/corporate_actions.py:42` (`DISTRIBUTIONS`); `test_a_rights_issue_under_every_view_by_hand`; `test_a_spin_off_under_every_view_by_hand` | Adjusted under every price view. |
 | Symbol changes | Done | `universe.py:36-63`; `test_a_ticker_change_keeps_one_security_id` | |
 | Raw prices | Done | `corporate_actions.py:30` (`VIEWS`); `test_data_lab.py:351` | |
 | Split-adjusted | Done | `corporate_actions.py:170`; `test_data_lab.py:411` | |
@@ -562,7 +568,7 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Historical index membership | Done | `universe.py:85`; `test_data_lab.py:484` | Synthetic fixture. |
 | Historical ticker changes | Done | `universe.py:36-63`; `test_data_lab.py:499` | |
 | Bankruptcy and liquidation | Done | `corporate_actions.py:108`; `fixtures.py:331` | A delisting with reason and proceeds. No separate liquidation event. |
-| Historical sector classifications | Missing | `models.py:424-432` | No sector data. |
+| Historical sector classifications | Done | `test_the_fixture_sectors_are_point_in_time_over_http` | See §8.2A. |
 | Ticker-independent identifiers | Done | `models.py:424`; `universe.py:58`; `test_data_lab.py:499` | |
 | Universe as of a date | Done | `datasets.py:674`, `:789`; `test_data_lab.py:863` | Needs membership events, which only the fixture has. |
 
@@ -575,7 +581,7 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Trades | Missing | `ingest.py:39` | |
 | Quotes | Missing | `ingest.py:39` | |
 | Order-book snapshots | Missing | `ingest.py:39` | |
-| Corporate actions | Missing | `datasets.py:1046` (`actions: []`) | Ingestion writes none. Fixture only. |
+| Corporate actions | Done | `test_corporate_action_files_are_ingested_point_in_time` | Corporate-action files ingest point in time. |
 | Financial statements | Missing | `datasets.py:1047` | Ingestion writes no observations. |
 | Economic indicators | Missing | `ingest.py:39` | |
 | Interest-rate data | Missing | `ingest.py:39` | |
@@ -651,7 +657,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | --- | --- | --- | --- |
 | Create a version | Done | `datasets.py:1074`; `test_data_ingestion.py:429` | |
 | Compare versions | Done | `dataset_diff.py:69`; `api/routes/datasets.py:176`; `test_data_ingestion.py:462` | |
-| Restore an earlier version | Partial | `datasets.py:625` | Old versions stay readable. No restore. Re-uploading v1's content returns v1 as unchanged and v2 stays latest (`datasets.py:1100`). |
+| Restore an earlier version | Done | `test_a_restore_is_a_new_version_with_the_old_content_and_an_audit_record`; `test_the_restored_version_diffs_empty_and_a_reupload_is_unchanged`; `labs.spec.ts` ("an earlier dataset version is restored…") | A restore writes a new version with the old content and an audit record. |
 | Inspect changed records | Done | `dataset_diff.py:126-140`; `frontend/src/features/data/model/diff.test.ts:97` | |
 | Identify modified source data | Done | `dataset_diff.py:165`; `diff.test.ts:143` | |
 | Reproduce with original version | Done | `experiments.py:874`, `:1137`; `api/routes/experiments.py:117`; `test_reproduce.py:157` | |
@@ -684,7 +690,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Every dataset has versioned lineage | Done | `models.py:420`; `datasets.py:510`, `:882`, `:1158` | Data-lab datasets. Research `DatasetVersion` rows for trading bars keep `meta` only. |
 | Snapshots reproducible | Done | `datasets.py:789`; `test_lineage.py:129`; `test_data_lab.py:897` | |
 | Experiments reference immutable versions | Done | `experiments.py:825`, `:874`; `test_reproduce.py:157` | |
-| Pipelines integrate with the other labs | Partial | `experiments.py:825`; `risk.py:265`; `test_risk_lab.py:971` | Research and risk read snapshots. The market simulator reads no dataset. Ingested stores have no membership (`datasets.py:1048`), so universe reads 404 (`datasets.py:670`): only the fixture reaches other labs. |
+| Pipelines integrate with the other labs | Done | `test_an_ingested_store_has_a_default_universe_from_first_to_last_observation`; `test_a_store_run_and_a_risk_portfolio_read_ingested_data`; `services/streams.py` (simulator sink); `test_streams_api.py` | Ingested stores have a universe, so research and risk read them; stream pipelines feed the market simulator. |
 
 ## §9 Cross-lab integration
 
@@ -694,20 +700,20 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | --- | --- | --- | --- |
 | Dataset | Done | `backend/quanta/db/models.py:385` | |
 | DatasetVersion | Done | `models.py:333`; `DatasetVersionLink` `:407` | |
-| Strategy | Partial | `models.py:317` | No Strategy entity. The name is a string on `StrategyVersion`. |
+| Strategy | Done | `db/models.py:385` (`Strategy`), `:415` (`strategy_id`); revision `0010` | A Strategy entity, written once, that every version references. |
 | StrategyVersion | Done | `models.py:317` | Content-addressed, numbered per owner and name. |
 | Experiment | Done | `models.py:69`; `ExperimentLink` `:84` | |
 | ExperimentRun | Done | `models.py:99` (`ResearchRun`) | |
 | Model | Done | `models.py:219` | |
 | ModelVersion | Done | `models.py:230` | |
-| Simulation | Partial | `services/market_sim.py:8-13` (`Artifact` row); `models.py:56` (`TradingRun`) | Two simulators, two unrelated shapes. No shared Simulation schema. |
-| Order | Partial | `include/quanta_sim.h` (`qs_book_event`); `domain/simulator_models.py:48`; `domain/marketsim/agents.py:28` | Three order shapes. None is shared. |
-| Execution | Partial | `include/quanta_sim.h:218` (`qs_book_report`); market-sim tape rows | Paper-trading fills use another shape. |
+| Simulation | Done | `contracts/schemas.py` (`Simulation`); `contracts/adapters.py`; `test_contracts.py` | One versioned contract; the engine, the market simulator and paper trading are adapted to it. |
+| Order | Done | `contracts/schemas.py` (`Order`); `contracts/adapters.py`; `test_contracts.py` | One versioned contract; the engine, the market simulator and paper trading are adapted to it. |
+| Execution | Done | `contracts/schemas.py` (`Execution`); `contracts/adapters.py`; `test_contracts.py` | One versioned contract; the engine, the market simulator and paper trading are adapted to it. |
 | Portfolio | Done | `models.py:528` | Can link a research run and a dataset version (`models.py:550-552`). |
 | RiskReport | Done | `models.py:578` | |
 | Scenario | Done | `models.py:557` | |
 | Artifact | Done | `models.py:347` | |
-| Example contract fields (§9.2 JSON) | Partial | `models.py:99-126`; `backend/quanta/services/experiments.py:1475-1502` | Dataset version, code revision, seed and status exist. No stable `execution_config_id`, `risk_config_id` or `environment_id`: those settings sit inline in the spec or provenance. |
+| Example contract fields (§9.2 JSON) | Done | `contracts/ids.py:58` (`execution_config_id`), `:72` (`environment_id`); `test_contracts.py` | Dataset version, code revision, seed and status, plus stable execution-configuration and environment IDs as SHA-256 digests. |
 
 ### §9.3 Integration requirements
 
@@ -762,7 +768,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Secure credential storage | Partial | `backend/quanta/core/auth.py:15-26` (0600 JWT secret) | No store for data-source credentials. The REST adapter takes a URL only (`services/adapters.py:99-101`). |
 | Dataset access controls | Done | `test_another_owner_gets_404` (`backend/tests/test_data_lab.py:818`, `test_data_ingestion.py:667`) | Per owner. |
 | Audit logs | Partial | `models.py:273` (`ModelStageEvent`) | Model stage changes only. No general audit log of lab writes or reads. |
-| Dependency vulnerability scanning | Missing | `.github/workflows/` holds `desktop-ci.yml`, `release.yml` only | No pip-audit, npm audit or Dependabot. No backend or frontend CI at all. |
+| Dependency vulnerability scanning | Done | `.github/workflows/ci.yml` (Dependency audit: `pip-audit --strict`, `npm audit`) | Runs on every push. No Dependabot. |
 | Input validation | Done | Pydantic models, e.g. `marketsim/config.py:60-266`; `test_the_api_refuses_over_limit_configurations_with_their_codes` | |
 | Artifact access authorization | Done | `test_another_owner_cannot_see_a_simulation`; `test_models_are_private_to_their_owner` | No artifact route exists. Artifacts are reached only through their owner-checked producers. |
 
@@ -822,9 +828,9 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Research Workbench ↔ QIA, financial ML, econometrics | Partial | `exercises.json` lab `research-workbench`: `statistical-foundations`, `stock-machine-learning`, `econometrics`, `strategy-lab` | Metadata only. |
 | Risk ↔ portfolio theory, derivatives, QRM | Partial | `exercises.json` lab `risk-lab`: `portfolio-optimization`, `derivatives-risk`, `fixed-income`, `statistical-foundations` | Metadata only. |
 | Data Engineering ↔ data analysis, research, econometrics | Partial | `exercises.json` lab `data-lab`: `data-hygiene`, `statistical-foundations`, `strategy-lab` | Metadata only. |
-| Guided Lab mode | Partial | `services/lab_exercises.py:32`; 11 guided exercises; `test_each_lab_has_a_guided_exercise_this_module_runs_end_to_end` | Content and API only. No web page presents it. |
-| Research Mode | Partial | 12 research exercises in `exercises.json` | Labs allow free experimentation, but no page presents the exercises. |
-| Challenge Mode | Partial | 6 challenge exercises in `exercises.json` | No evaluation of a learner's submission against the criteria. |
+| Guided Lab mode | Done | `/labs/exercises` (`ExercisesPage.tsx`, `ExerciseDetail.tsx`); `test_each_lab_has_a_guided_exercise_this_module_runs_end_to_end`; `labs.spec.ts` ("the lab exercises filter, open a guided exercise…") | 11 guided exercises with steps, shown on the web. |
+| Research Mode | Done | `/labs/exercises`; 12 research exercises in `exercises.json` | Shown on the web. |
+| Challenge Mode | Partial | `/labs/exercises`; 6 challenge exercises in `exercises.json` | Shown on the web with criteria the learner ticks. No automatic evaluation of a submission. |
 | Every exercise has the 8 required fields | Done | `services/lab_exercises.py:101-108`; `test_an_incomplete_exercise_is_refused` | Objectives, prerequisites, datasets, steps, outputs, criteria, failure modes, references. |
 
 ## §17 Definition of Done
@@ -837,14 +843,14 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Financial data point-in-time aware | Done | `domain/data/pit.py:56`; `test_pit.py:33` | Synthetic fixture only reaches the other labs (§8.5). |
 | Nested walk-forward validation | Done | `domain/research/nested.py:136`; `test_nested_validation.py:333` | |
 | HPO integrated with experiment tracking | Done | `services/studies.py:114-116`; `test_optimization.py:693` | |
-| Simulator supports L2/L3 mechanics | Partial | `engine/src/orderbook.cpp:521`, `:548`; `WorkspacePage.tsx:1003-1006` | L3 and queue position exist in the engine, not in the lab or web. |
-| Market impact and transaction costs modelled | Partial | `domain/marketsim/analytics.py:106-114` | No fee model. No adverse selection. |
+| Simulator supports L2/L3 mechanics | Done | `WorkspacePage.tsx:555`, `:573`; `test_the_l3_view_rebuilt_from_the_log_is_the_book_at_each_snapshot` |  |
+| Market impact and transaction costs modelled | Done | `marketsim/config.py:278` (`Fees`); `microstructure.py:284`; `test_fees_reconcile_cash_and_inventory_with_the_tape` | Impact, spread, slippage, fees and adverse selection. |
 | Risk supports stress testing and Monte Carlo | Done | `domain/risk/scenarios.py:335`; `domain/risk/montecarlo.py:48` | Hypothetical stress only (decision 1). |
-| Cross-lab identifiers and contracts | Partial | `models.py:317`; `services/market_sim.py:8-13` | No shared Strategy, Simulation, Order or Execution contracts. |
+| Cross-lab identifiers and contracts | Done | `db/models.py:385`; `contracts/`; `test_contracts.py` |  |
 | Experiments reproducible from stored configurations | Done | `test_reproduce.py:157` | Data is pinned; the environment is not rebuilt (§6.2F). The web button calls rerun, not reproduce (`ExperimentDetail.tsx:188`, `:220`). |
-| Desktop and web workflows integrated | Done | `desktop/src/ui/LabsPage.cpp`; `desktop/tests/unit/test_labs.cpp` | Read-only desktop views, per decision 3. Desktop tests not run in this audit. |
-| Security, reliability and correctness tests pass | Partial | This audit: C++ order-book test 406 checks, 0 failed; 19 lab pytest files 464 passed, 5 skipped; lab Vitest 164 passed | Full backend suite, Playwright and desktop tests not run. No CI runs backend or frontend tests (§12.1). |
-| Practical exercises for each lab | Partial | `content/labs/exercises.json` (29 exercises); `GET /api/v1/labs/exercises` (`backend/quanta/api/routes/labs.py:16`) | No web or desktop page shows them. |
+| Desktop and web workflows integrated | Done | `desktop/src/ui/LabsPage.cpp`; `desktop/tests/unit/test_labs.cpp` | Read-only desktop views, per decision 5. Desktop tests not run in this audit. |
+| Security, reliability and correctness tests pass | Done | Backend 2256 passed, 7 skipped at `1b53c0d` (backend unchanged since); Vitest 601 and Chromium Playwright 170 (labs, accessibility, responsive, visual, simulator) at `fd58f41`; CI on push | Firefox, WebKit, desktop and Docker were not run for this audit. |
+| Practical exercises for each lab | Done | `content/labs/exercises.json` (29); `/labs/exercises`; `labs.spec.ts` |  |
 | Documentation of assumptions, methods, limits | Done | `docs/ORDER_BOOK.md`, `MARKET_SIMULATOR.md`, `RISK_LAB.md`, `DATA_LAB.md`, `RESEARCH_PLATFORM.md`, `LABS_OPERATIONS.md` | Docs are the deliverable here. |
 
 
@@ -872,6 +878,6 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 - **Historical stress scenarios and real data** (§7.2B, §7.5, §8.2A). GFC, euro crisis, COVID-19 and 2022 need validated historical data and a licence. This revisits decision 1.
 - **Environment reconstruction and full-Python isolation** (§6.2F, §6.5, §12.1). Recreating an experiment without the latest dependencies needs a container runtime and image store for lab jobs.
 - **Data-source credentials** (§12.1). A secrets store is needed only once authenticated providers are allowed, which follows decision 1.
-- **Projects and roles, desktop write workflows, object storage**. These are deferred by decisions 2, 3 and 4. They change only if those decisions change.
+- **Projects and roles, desktop write workflows, object storage**. These are deferred by decisions 6, 5 and 7. They change only if those decisions change.
 
 Decided on 2026-12-10: scikit-learn for GP optimisation and ML metrics (item 7, item 10); primary and midpoint pegs (item 5); batch runs with replay, no live sessions (§5.3, documented in `docs/MARKET_SIMULATOR.md`); a workbench hub for `/lab` (item 12).
