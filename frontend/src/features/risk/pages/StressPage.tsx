@@ -18,7 +18,11 @@ import {
   type Bound,
   type ScenarioForm,
 } from "@/features/risk/model/scenario";
-import type { Scenario, ScenarioResult } from "@/features/risk/model/types";
+import type {
+  Scenario,
+  ScenarioMonteCarlo,
+  ScenarioResult,
+} from "@/features/risk/model/types";
 import { useState } from "react";
 
 const FACTOR_LABELS: Record<string, string> = {
@@ -509,6 +513,9 @@ function Impact({
             </p>
           )}
         </section>
+        {scenario.monte_carlo ? (
+          <ScenarioMonteCarloPanel mc={scenario.monte_carlo} />
+        ) : null}
         <section className="dl-panel">
           <h2>Not modelled, liquidity and notes</h2>
           <ul className="rl-list">
@@ -544,5 +551,64 @@ function Impact({
         </section>
       </div>
     </>
+  );
+}
+
+/** The Monte Carlo rerun under the scenario's shocks (engine m22 on). */
+function ScenarioMonteCarloPanel({ mc }: { mc: ScenarioMonteCarlo }) {
+  return (
+    <section className="dl-panel" aria-labelledby="scenario-mc">
+      <h2 id="scenario-mc">Monte Carlo under the scenario</h2>
+      {mc.status !== "computed" ? (
+        <p className="dl-muted">
+          {mc.status}
+          {mc.reason ? `: ${mc.reason}` : ""}
+        </p>
+      ) : (
+        <>
+          <table className="rl-matrix">
+            <thead>
+              <tr>
+                <th scope="col">Confidence</th>
+                <th scope="col">Base VaR</th>
+                <th scope="col">Stressed VaR</th>
+                <th scope="col">Stressed ES</th>
+                <th scope="col">VaR with the instant shock</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(mc.risk ?? []).map((row) => (
+                <tr key={row.confidence}>
+                  <td>{pct(row.confidence, 1)}</td>
+                  <td>
+                    <VarFigure value={row.base_var} />
+                  </td>
+                  <td>
+                    <VarFigure value={row.var} />
+                  </td>
+                  <td>
+                    <VarFigure value={row.es} />
+                  </td>
+                  <td>
+                    <VarFigure value={row.var_with_shock} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="dl-muted">
+            Model {mc.model}. Applied:{" "}
+            {Object.entries(mc.applied ?? {})
+              .map(([key, value]) => `${key} ${value}`)
+              .join(", ") || "none"}
+            .{" "}
+            {(mc.not_applied ?? [])
+              .map((item) => `${item.shock} not applied: ${item.reason}`)
+              .join(" ")}{" "}
+            {mc.method}
+          </p>
+        </>
+      )}
+    </section>
   );
 }

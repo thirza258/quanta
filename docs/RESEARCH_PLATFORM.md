@@ -117,6 +117,14 @@ The options endpoint returns four templates. The first is also the default speci
 | `reversion` · Z-score mean reversion | `zscore(close, window) < −entry` | window ∈ {10, 20, 40, 60} × entry ∈ {0.5, 1, 1.5, 2} (16) | window 20, entry 1 |
 | `channel` · Donchian channel midline | `close > (highest(high, lookback) + lowest(low, lookback)) / 2` | lookback ∈ {20, 40, 60, 100, 150} (5) | lookback 60 |
 
+### Declared features
+
+An experiment may declare feature columns in `spec.features` (`backend/quanta/domain/features.py`). Each is `{name, kind, window, source}`: `kind` is one of `sma`, `ema`, `momentum`, `volatility`, `zscore`, `rsi` or `lag`, `source` is `close` (the default), `volume` or `returns`, and `window` is 1 to 504 bars. Quanta computes each column from the bars and adds it to the `data` the strategy receives, beside the standard columns, so `data["mom_20"]` reads it. At most 16 features; names are lower-case identifiers that must not reuse a standard column.
+
+Every feature is causal: its value at bar t uses bars 0 to t only. Before a window fills it uses the bars it has, or a stated neutral value (0 for momentum, volatility and z-score, 50 for RSI, the first value for a lag); it never reads ahead. `test_features.py` checks every kind against an independent pandas calculation and checks causality by dropping later bars.
+
+The declaration is part of the configuration: it is in `config_sha256` and the execution configuration id, so two runs that saw different features are different configurations. Unset, it is left out of the specification and of the digest, so every stored specification keeps its fingerprint. The composer keeps a declared list when an experiment is edited; declaring new features is done in the API body for now.
+
 ## Experiment specification
 
 An experiment's specification has four parts. The API validates every field.

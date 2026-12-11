@@ -611,3 +611,146 @@ def methodology(config: CounterpartyConfig) -> dict:
         "fva": FVA if config.funding is not None else FVA_NOT_REQUESTED,
         "grid": f"t_i = i / {config.steps_per_year} years up to the longest maturity",
     }
+
+
+# ---------------------------------------------------------------- under a scenario
+
+SCENARIO_APPLIED = {
+    "credit_spreads_bps": "Added to every counterparty's credit spread (floored at 0 bp).",
+    "volatility": "Multiplies every trade's value volatility.",
+    "correlation": "Sets the correlation shared by the trades' risk factors.",
+    "interest_rates_bps": "Added to the flat discount rate (within -5 % to 20 %).",
+}
+SCENARIO_NOT_APPLIED = (
+    "Trade values are stated, not priced from market factors, so equity, commodity, FX "
+    "and liquidity shocks do not move them."
+)
+
+
+def stressed_config(config: CounterpartyConfig, shocks: dict):
+    """The configuration under a scenario's shocks, which shocks moved it and which not.
+
+    The counterparties and netting sets are materialised (the fixture's too), so the
+    stressed configuration is self-contained."""
+    counterparties, sets = config.resolved()
+    applied, not_applied = {}, []
+    spread = shocks.get("credit_spreads_bps")
+    if spread is not None:
+        counterparties = [
+            c.model_copy(
+                update={"credit_spread_bps": min(10_000.0, max(0.0, c.credit_spread_bps + spread))}
+            )
+            for c in counterparties
+        ]
+        applied["credit_spreads_bps"] = spread
+    multiplier = shocks.get("volatility")
+    if multiplier is not None:
+        sets = [
+            s.model_copy(
+                update={
+                    "trades": [
+                        t.model_copy(update={"volatility": t.volatility * multiplier})
+                        for t in s.trades
+                    ]
+                }
+            )
+            for s in sets
+        ]
+        applied["volatility"] = multiplier
+    update = {
+        "fixture": False,
+        "counterparties": counterparties,
+        "netting_sets": sets,
+    }
+    rho = shocks.get("correlation")
+    factors = {t.factor for s in sets for t in s.trades}
+    if rho is not None:
+        if len(factors) < 2:
+            not_applied.append(
+                {"shock": "correlation", "reason": "The trades share one risk factor."}
+            )
+        elif rho < -1 / (len(factors) - 1) - 1e-12:
+            not_applied.append(
+                {
+                    "shock": "correlation",
+                    "reason": f"Impossible for {len(factors)} factors (at least "
+                    f"{-1 / (len(factors) - 1):.4f}).",
+                }
+            )
+        else:
+            update["factor_correlation"] = rho
+            applied["correlation"] = rho
+    rates = shocks.get("interest_rates_bps")
+    if rates is not None:
+        moved = config.discount_rate + rates / 10_000
+        if -0.05 <= moved <= 0.2:
+            update["discount_rate"] = moved
+            applied["interest_rates_bps"] = rates
+        else:
+            not_applied.append(
+                {
+                    "shock": "interest_rates_bps",
+                    "reason": f"The discount rate would be {moved:.2%}, outside -5 % to 20 %.",
+                }
+            )
+    for key in ("equity_market", "commodity", "fx", "market_liquidity"):
+        if shocks.get(key) is not None:
+            not_applied.append({"shock": key, "reason": SCENARIO_NOT_APPLIED})
+    stressed = CounterpartyConfig.model_validate(
+        {**config.model_dump(), **{k: v for k, v in update.items()}}
+        | {
+            "counterparties": [c.model_dump() for c in update["counterparties"]],
+            "netting_sets": [s.model_dump() for s in update["netting_sets"]],
+        }
+    )
+    return stressed, applied, not_applied
+
+
+def under_scenario(config: CounterpartyConfig, scenario: dict, seed: int, base: dict) -> dict:
+    """The counterparty section recomputed under a scenario, beside the base figures.
+
+    The same seed draws the same Brownian paths, so the change is the shocks' alone."""
+    shocks = scenario["shocks"]
+    stressed, applied, not_applied = stressed_config(config, shocks)
+    if not applied:
+        return {
+            "status": "not applied",
+            "reason": "None of the scenario's shocks moves the counterparty model.",
+            "not_applied": not_applied,
+        }
+    result = analyse(stressed, seed)
+    before = {r["id"]: r for r in base["counterparties"]}
+    rows = [
+        {
+            "id": r["id"],
+            "credit_spread_bps": r["credit_spread_bps"],
+            "epe": r["epe"],
+            "peak_pfe": r["peak_pfe"],
+            "cva": r["cva"]["cva"],
+            "epe_change": r["epe"] - before[r["id"]]["epe"],
+            "cva_change": r["cva"]["cva"] - before[r["id"]]["cva"]["cva"],
+        }
+        for r in result["counterparties"]
+    ]
+    return {
+        "status": "computed",
+        "scenario": scenario.get("name"),
+        "applied": applied,
+        "how": {k: SCENARIO_APPLIED[k] for k in applied},
+        "not_applied": not_applied,
+        "parameters": {
+            "factor_correlation": stressed.factor_correlation,
+            "discount_rate": stressed.discount_rate,
+        },
+        "counterparties": rows,
+        "totals": result["totals"],
+        "change": {
+            key: result["totals"][key] - base["totals"][key]
+            for key in result["totals"]
+            if key in base["totals"]
+        },
+        "note": (
+            "Recomputed with the same seed, so the paths are the same and the change is "
+            "the shocks' alone. " + MODEL
+        ),
+    }

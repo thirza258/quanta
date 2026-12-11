@@ -20,6 +20,7 @@ export const MC_MODELS = [
   ["bootstrap", "Bootstrap"],
   ["block_bootstrap", "Block bootstrap"],
   ["garch", "GARCH(1,1), constant correlation"],
+  ["dcc_garch", "GARCH(1,1), dynamic correlation (DCC)"],
   ["regime_switching", "Regime switching (two states)"],
   ["jump_diffusion", "Jump diffusion (Merton)"],
   ["gaussian_copula", "Gaussian copula, empirical marginals"],
@@ -32,6 +33,7 @@ export const MC_MODELS = [
  */
 export const FITTED_MODELS: Record<string, number> = {
   garch: 250,
+  dcc_garch: 250,
   regime_switching: 250,
   jump_diffusion: 250,
   gaussian_copula: 100,
@@ -70,6 +72,8 @@ export type ReportForm = {
   jumpThreshold: string;
   /** A flat funding spread in basis points for the simplified FVA; blank for none. */
   fundingSpread: string;
+  /** Commission in basis points of |MV| for liquidity costs; blank for none. */
+  commission: string;
   /** Where the liquidity section's depth and spreads come from. */
   bookSource: "fixture" | "simulation";
   simulationId: string;
@@ -97,6 +101,7 @@ export function defaultReportForm(): ReportForm {
     rho: "0.5",
     jumpThreshold: "",
     fundingSpread: "",
+    commission: "",
     bookSource: "fixture",
     simulationId: "",
     snapshot: "",
@@ -188,6 +193,12 @@ export function reportBody(
       errors.fundingSpread =
         "From 0 to 2,000 basis points, or blank for no FVA.";
   }
+  let commission: number | null = null;
+  if (form.liquidity && form.commission.trim()) {
+    commission = Number(form.commission);
+    if (!(commission >= 0 && commission <= 500))
+      errors.commission = "From 0 to 500 basis points, or blank for none.";
+  }
   const simulated = form.liquidity && form.bookSource === "simulation";
   let snapshot: number | null = null;
   if (simulated) {
@@ -218,16 +229,19 @@ export function reportBody(
   };
   if (form.factors) config.factors = {};
   if (form.liquidity)
-    config.liquidity = simulated
-      ? {
-          fixture: true,
-          simulation: {
-            simulation_id: form.simulationId,
-            positions: [...form.bookPositions],
-            ...(snapshot !== null ? { snapshot } : {}),
-          },
-        }
-      : { fixture: true };
+    config.liquidity = {
+      fixture: true,
+      ...(commission !== null ? { commission_bps: commission } : {}),
+      ...(simulated
+        ? {
+            simulation: {
+              simulation_id: form.simulationId,
+              positions: [...form.bookPositions],
+              ...(snapshot !== null ? { snapshot } : {}),
+            },
+          }
+        : {}),
+    };
   if (form.counterparty)
     config.counterparty =
       fundingSpread !== null

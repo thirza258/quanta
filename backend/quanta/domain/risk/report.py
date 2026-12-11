@@ -30,13 +30,18 @@ from quanta.domain.risk.counterparty import CounterpartyConfig
 from quanta.domain.risk.factors import FactorConfig
 from quanta.domain.risk.liquidity import LiquidityConfig
 
-ENGINE = "quanta-risk/m17.1"
+# m22: a scenario now also drives the Monte Carlo and counterparty sections.
+ENGINE = "quanta-risk/m22"
 # The M12 sections. Each is computed only when the configuration has it, and is left
 # out of the stored configuration when absent, so an M11 configuration keeps its digest.
 SECTIONS = ("factors", "liquidity", "counterparty")
 # Settings added after M12, left out of the stored configuration while unset so that
 # an older configuration keeps its digest.
-OPTIONAL = {"monte_carlo": ("jump_threshold",), "counterparty": ("funding",)}
+OPTIONAL = {
+    "monte_carlo": ("jump_threshold",),
+    "counterparty": ("funding",),
+    "liquidity": ("commission_bps",),
+}
 METHODS = ("historical", "parametric", "cornish_fisher", "student_t", "monte_carlo")
 NATURE = "simulated_hypothetical"
 DISCLAIMER = (
@@ -469,6 +474,94 @@ def _sections(
         results["counterparty"] = not_requested
     else:
         results["counterparty"] = counterparty.analyse(config.counterparty, config.seed)
+        if scenario is not None:
+            results["counterparty"]["scenario"] = counterparty.under_scenario(
+                config.counterparty, scenario, config.seed, results["counterparty"]
+            )
+    if scenario is not None:
+        results["scenario"]["monte_carlo"] = _scenario_monte_carlo(
+            book, history, scenario, config, results
+        )
+
+
+SCENARIO_MC = (
+    "The scenario's volatility shock m scales every simulated return's deviation from "
+    "the sample mean, r' = mu + m (r - mu), before the model is estimated, which "
+    "multiplies the covariance by m^2; its correlation shock is the Monte Carlo "
+    "correlation override (parametric and fitted models only). The same seed and paths "
+    "are used. `with_shock` adds the instantaneous scenario loss to every path's loss: "
+    "the horizon returns then act on the pre-shock weights, a first-order approximation."
+)
+
+
+def _scenario_monte_carlo(book, history, scenario, config: RiskConfig, results) -> dict:
+    """Monte Carlo VaR and ES under the scenario, beside the base run (`SCENARIO_MC`)."""
+    if "monte_carlo" not in config.methods:
+        return {"status": "not requested"}
+    if history is None:
+        return {"status": "unavailable", "reason": NO_HISTORY}
+    shocks = scenario["shocks"]
+    mc = config.monte_carlo
+    applied, not_applied = {}, []
+    data = np.asarray(history, dtype=float)
+    multiplier = shocks.get("volatility")
+    if multiplier is not None:
+        mean = data.mean(axis=0)
+        data = mean + multiplier * (data - mean)
+        applied["volatility"] = multiplier
+    rho = shocks.get("correlation")
+    if rho is not None:
+        if mc.model in montecarlo.CORRELATED_MODELS:
+            mc = mc.model_copy(update={"correlation": rho})
+            applied["correlation"] = rho
+        else:
+            not_applied.append(
+                {
+                    "shock": "correlation",
+                    "reason": f"The {mc.model} model resamples whole rows: no override applies.",
+                }
+            )
+    instantaneous = results["scenario"]["loss"] / book["nav"]
+    try:
+        run = montecarlo.run(
+            data,
+            portfolio.weights(book),
+            book["nav"],
+            mc,
+            config.confidence,
+            config.horizon_days,
+            config.seed,
+            config.dof,
+            config.limits.model_dump(),
+            [p["id"] for p in book["positions"]],
+        )
+    except ValueError as exc:
+        return {"status": "unavailable", "reason": str(exc)}
+    base = {row["confidence"]: row for row in (results.get("monte_carlo") or {}).get("risk") or []}
+    rows = []
+    for row in run["risk"]:
+        before = base.get(row["confidence"]) or {}
+        rows.append(
+            {
+                "confidence": row["confidence"],
+                "var": row["var"],
+                "es": row["es"],
+                "base_var": before.get("var"),
+                "base_es": before.get("es"),
+                "var_with_shock": row["var"] + instantaneous,
+                "es_with_shock": row["es"] + instantaneous,
+                "var_amount_with_shock": (row["var"] + instantaneous) * book["nav"],
+            }
+        )
+    return {
+        "status": "computed",
+        "model": mc.model,
+        "applied": applied,
+        "not_applied": not_applied,
+        "instantaneous_loss": instantaneous,
+        "risk": rows,
+        "method": SCENARIO_MC,
+    }
 
 
 def _monte_carlo_model(mc: montecarlo.MonteCarloConfig) -> str:

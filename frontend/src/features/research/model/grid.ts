@@ -4,6 +4,7 @@
 // and domain/research/validation.py), so a form that passes here is accepted.
 import type {
   ExperimentSpec,
+  Feature,
   GridParameter,
   NestedSpec,
   ResearchOptions,
@@ -335,6 +336,8 @@ export type ComposerForm = {
   grid: GridDraft[];
   costs: ExperimentSpec["costs"];
   validation: ExperimentSpec["validation"];
+  /** Declared feature columns; empty for none. */
+  features: Feature[];
 };
 
 export function formFromSpec(
@@ -358,6 +361,7 @@ export function formFromSpec(
         ? { nested: { ...spec.validation.nested } }
         : {}),
     },
+    features: (spec.features?.columns ?? []).map((f) => ({ ...f })),
   };
 }
 
@@ -588,6 +592,9 @@ export function specFromForm(
     },
     costs: { ...form.costs },
     validation,
+    ...(form.features.length
+      ? { features: { columns: form.features.map((f) => ({ ...f })) } }
+      : {}),
   };
 }
 

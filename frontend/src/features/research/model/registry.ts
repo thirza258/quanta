@@ -47,7 +47,21 @@ export type ExperimentSpec = {
     seed_paths: number;
     nested?: NestedSpec;
   };
+  /** Declared feature columns the strategy receives (domain/features.py). */
+  features?: FeatureSpec;
 };
+
+export type FeatureKind =
+  "sma" | "ema" | "momentum" | "volatility" | "zscore" | "rsi" | "lag";
+
+export type Feature = {
+  name: string;
+  kind: FeatureKind;
+  window: number;
+  source: "close" | "volume" | "returns";
+};
+
+export type FeatureSpec = { columns: Feature[] };
 
 export type StrategyTemplate = {
   id: string;
@@ -666,6 +680,8 @@ export type StudyRequest = {
   steps?: number;
   parallelism?: number;
   cost_multiplier?: number;
+  /** Successive halving and Hyperband: the rung growth and the first rung. */
+  halving?: { reduction_factor: number; min_steps: number };
   /** NSGA-II (labs M14): two or three objectives; `objective` is the first. */
   objectives?: StudyObjective[];
   population_size?: number;

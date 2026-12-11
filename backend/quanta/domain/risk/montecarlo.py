@@ -61,7 +61,14 @@ from quanta.core import cancel
 from quanta.domain.risk import tail
 
 # The fitted models (mcmodels.py): PRD 7.2 C's advanced extensions.
-FITTED_MODELS = ("garch", "regime_switching", "jump_diffusion", "gaussian_copula", "t_copula")
+FITTED_MODELS = (
+    "garch",
+    "dcc_garch",
+    "regime_switching",
+    "jump_diffusion",
+    "gaussian_copula",
+    "t_copula",
+)
 MODELS = ("normal", "bootstrap", "block_bootstrap", "student_t", *FITTED_MODELS)
 # The models that draw from a covariance matrix, so a correlation override can apply.
 CORRELATED_MODELS = ("normal", "student_t", *FITTED_MODELS)
@@ -83,6 +90,7 @@ class MonteCarloConfig(BaseModel):
         "block_bootstrap",
         "student_t",
         "garch",
+        "dcc_garch",
         "regime_switching",
         "jump_diffusion",
         "gaussian_copula",

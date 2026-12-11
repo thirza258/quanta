@@ -34,9 +34,13 @@ are trading days; amounts in the portfolio's base currency.
   participation cap: on day t it still holds max(0, 1 - (t - 1) / D_i) of its value.
   Over the schedule the P&L is normal with mean sum_t x_t' mu and variance
   sum_t x_t' Sigma x_t (independent days), from the history's daily mean and covariance.
-- **Expected liquidation cost** = sum_i (1/2 |MV_i| mu_s,i + impact_i), or the book walk.
-  **Liquidation-adjusted loss** at alpha = liquidation-period VaR + sum_i (COL_i +
-  impact_i), or the book walk in place of COL_i + impact_i.
+- **Commission.** With `commission_bps` c, each position pays c / 10,000 x |MV_i| to
+  trade out, on top of the spread and impact (or the book walk). Unset, no commission
+  is charged and the configuration is stored as it was before the setting existed.
+- **Expected liquidation cost** = sum_i (1/2 |MV_i| mu_s,i + impact_i + commission_i),
+  or the book walk plus commission. **Liquidation-adjusted loss** at alpha =
+  liquidation-period VaR + sum_i (COL_i + impact_i + commission_i), or the book walk in
+  place of COL_i + impact_i.
 
 Positions without inputs are listed as not assessed: their cost is unknown, not zero.
 """
@@ -153,6 +157,9 @@ class LiquidityConfig(BaseModel):
     participation: float = Field(0.1, gt=0, le=1, allow_inf_nan=False)
     spread_multiple: float = Field(3.0, ge=0, le=10, allow_inf_nan=False)
     impact_coefficient: float = Field(1.0, ge=0, le=10, allow_inf_nan=False)
+    # Explicit trading fee in basis points of |MV|; unset is none (and left out of the
+    # stored configuration, so older digests hold).
+    commission_bps: float | None = Field(None, ge=0, le=500, allow_inf_nan=False)
     use_book: bool = True
     simulation: SimulatedBook | None = None
 
@@ -475,12 +482,14 @@ def _assess(
                         f"{p['id']}: the book's visible depth covers {walked['filled']:g} of "
                         f"{walked['quantity']:g} units; the parametric model is used instead."
                     )
+        commission = abs(value) * (config.commission_bps or 0.0) / 10_000
+        row["commission_cost"] = commission
         if row["cost_model"] == "book":
-            row["expected_cost"] = row["book"]["cost_base"]
-            row["adjusted_cost"] = row["book"]["cost_base"]
+            row["expected_cost"] = row["book"]["cost_base"] + commission
+            row["adjusted_cost"] = row["book"]["cost_base"] + commission
         elif row["impact_cost"] is not None:
-            row["expected_cost"] = row["expected_spread_cost"] + row["impact_cost"]
-            row["adjusted_cost"] = row["spread_cost"] + row["impact_cost"]
+            row["expected_cost"] = row["expected_spread_cost"] + row["impact_cost"] + commission
+            row["adjusted_cost"] = row["spread_cost"] + row["impact_cost"] + commission
         else:
             row["expected_cost"] = None
             row["adjusted_cost"] = None
@@ -494,6 +503,7 @@ def _assess(
         "spread_cost": math.fsum(r["spread_cost"] for r in rows),
         "expected_spread_cost": math.fsum(r["expected_spread_cost"] for r in rows),
         "impact_cost": math.fsum(r["impact_cost"] or 0.0 for r in complete),
+        "commission_cost": math.fsum(r["commission_cost"] for r in complete),
         "expected_cost": math.fsum(r["expected_cost"] for r in complete),
         "adjusted_cost": math.fsum(r["adjusted_cost"] for r in complete),
         "max_days_to_liquidate": max(days) if days else None,
@@ -736,6 +746,7 @@ def analyse(
             "participation": config.participation,
             "spread_multiple": config.spread_multiple,
             "impact_coefficient": config.impact_coefficient,
+            "commission_bps": config.commission_bps,
             "use_book": config.use_book,
         },
         **base,
@@ -794,7 +805,15 @@ def methodology(config: LiquidityConfig) -> dict:
             "sum_t x_t' mu, variance sum_t x_t' Sigma x_t. It follows the liquidation "
             "schedule, not the report's horizon_days."
         ),
-        "expected_cost": "sum_i (1/2 |MV_i| mu_s,i + impact_i), or the book walk.",
+        "expected_cost": (
+            "sum_i (1/2 |MV_i| mu_s,i + impact_i + commission_i), or the book walk plus commission."
+        ),
+        "commission": (
+            "None charged: no commission_bps given."
+            if not config.commission_bps
+            else f"commission_i = {config.commission_bps:g} / 10,000 x |MV_i|, every "
+            "assessed position, on top of the spread and impact or the book walk."
+        ),
         "simulation": None
         if config.simulation is None
         else (
@@ -812,8 +831,8 @@ def methodology(config: LiquidityConfig) -> dict:
             "simulation."
         ),
         "adjusted_loss": (
-            "Liquidation-period VaR + sum_i (COL_i + impact_i), or the book walk in place "
-            "of COL_i + impact_i."
+            "Liquidation-period VaR + sum_i (COL_i + impact_i + commission_i), or the book "
+            "walk in place of COL_i + impact_i."
         ),
         "scenario": (
             "spread_multiplier scales mu_s and sigma_s; ADV is multiplied by "

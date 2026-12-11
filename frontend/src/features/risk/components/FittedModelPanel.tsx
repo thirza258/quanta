@@ -97,11 +97,34 @@ function Parameters({ fit }: { fit: FittedModel }) {
             ))}
           </tbody>
         </table>
+        {garch.correlation.a !== undefined ? (
+          <p className="rl-caption">
+            Dynamic conditional correlation: Qₜ = (1 − a − b) Q̄ + a zₜ₋₁ zₜ₋₁′ +
+            b Qₜ₋₁, with a = {num(garch.correlation.a, 4)}, b ={" "}
+            {num(garch.correlation.b ?? null, 4)} and a half-life of{" "}
+            {num(garch.correlation.half_life ?? null, 1)} periods
+            {garch.correlation.no_dynamics
+              ? " (a = 0: no correlation dynamics)"
+              : ""}
+            .
+          </p>
+        ) : null}
         {names.length > 1 ? (
           <Matrix
-            caption="Constant correlation of the standardized residuals"
+            caption={
+              garch.correlation.a !== undefined
+                ? "Long-run correlation Q̄ the dynamics revert to"
+                : "Constant correlation of the standardized residuals"
+            }
             names={names}
             values={garch.correlation.matrix}
+          />
+        ) : null}
+        {names.length > 1 && garch.correlation.start ? (
+          <Matrix
+            caption="Correlation at the start of every path (from Q at the end of the history)"
+            names={names}
+            values={garch.correlation.start}
           />
         ) : null}
       </>

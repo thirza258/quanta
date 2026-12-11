@@ -61,7 +61,7 @@ def execute(
     configs = expand_grid(spec.strategy.parameters)
     base_index = configs.index(spec.strategy.base)
     code_seed = int(digest(spec.model_dump(mode="json"))[:8], 16)
-    data = strategy_data(bars, window)
+    data = strategy_data(bars, window, spec.features)
     cuts = diagnostics.cut_points(n)
     alternates = []
     if spec.dataset.kind == "synthetic":
@@ -96,10 +96,12 @@ def execute(
             "strategy(data) ignores the parameter grid. Declare strategy(data, params) and read "
             'values such as params["fast"].'
         )
-    jobs = [(strategy_data(bars[:k], window), spec.strategy.base) for k in cuts]
+    jobs = [(strategy_data(bars[:k], window, spec.features), spec.strategy.base) for k in cuts]
     others = [i for i in range(len(configs)) if i != base_index]
     jobs += [(data, configs[i]) for i in others]
-    jobs += [(strategy_data(path, window), spec.strategy.base) for _, path in alternates]
+    jobs += [
+        (strategy_data(path, window, spec.features), spec.strategy.base) for _, path in alternates
+    ]
     outputs = run_many(jobs, tick("strategies"))
     truncated = [
         {"bars": k, **({"error": o["error"]} if "error" in o else {"signals": o["signals"]})}

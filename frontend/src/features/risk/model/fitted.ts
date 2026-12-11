@@ -11,7 +11,9 @@ import type {
 } from "./types";
 
 export function garchOf(fit: FittedModel): GarchParameters | null {
-  return fit.model === "garch" ? (fit.parameters as GarchParameters) : null;
+  return fit.model === "garch" || fit.model === "dcc_garch"
+    ? (fit.parameters as GarchParameters)
+    : null;
 }
 
 export function regimesOf(fit: FittedModel): RegimeParameters | null {
@@ -52,9 +54,14 @@ export function fitHeadline(fit: FittedModel | null | undefined): string {
       low === high
         ? `α + β = ${num(low, 3)}`
         : `α + β from ${num(low, 3)} to ${num(high, 3)}`;
+    const dcc = garch.correlation.a ?? null;
+    const dynamics =
+      dcc === null
+        ? ""
+        : ` · DCC a = ${num(dcc, 3)}, b = ${num(garch.correlation.b ?? 0, 3)}`;
     return constant.length
-      ? `${range} · ${constant.length} constant-variance`
-      : range;
+      ? `${range} · ${constant.length} constant-variance${dynamics}`
+      : `${range}${dynamics}`;
   }
   const regimes = regimesOf(fit);
   if (regimes) {

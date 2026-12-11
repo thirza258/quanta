@@ -256,6 +256,31 @@ describe("composer validation", () => {
     expect(spec.strategy.parameters).toEqual(defaults.strategy.parameters);
     expect(spec.strategy.base).toEqual(defaults.strategy.base);
     expect(spec.validation).toEqual(defaults.validation);
+    expect(spec.features).toBeUndefined();
+  });
+
+  it("keeps declared features and leaves them out when there are none", () => {
+    const declared = {
+      ...defaults,
+      features: {
+        columns: [
+          {
+            name: "mom",
+            kind: "momentum" as const,
+            window: 20,
+            source: "close" as const,
+          },
+        ],
+      },
+    };
+    const value = formFromSpec(
+      declared,
+      "Momentum",
+      "Momentum beats cash out of sample.",
+    );
+    expect(value.features).toHaveLength(1);
+    const spec = specFromForm(value, resolveGrid(value.grid), defaults);
+    expect(spec.features).toEqual(declared.features);
   });
 
   it("requires a hypothesis long enough to be falsifiable", () => {

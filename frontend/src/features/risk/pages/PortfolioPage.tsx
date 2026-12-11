@@ -27,6 +27,7 @@ const GROUPINGS = [
   ["by_asset_class", "Asset class"],
   ["by_currency", "Currency"],
   ["by_sector", "Sector"],
+  ["by_industry", "Industry"],
 ] as const;
 
 /** Portfolio overview (PRD §7.3): what is held, how it is allocated, the exposures. */
@@ -347,9 +348,9 @@ function PortfolioDetail({ portfolio }: { portfolio: Portfolio }) {
   const ccy = portfolio.base_currency;
   const e = portfolio.exposures;
   const c = portfolio.concentration;
-  const groups = Object.entries(e[grouping] as Record<string, Grouping>).sort(
-    (a, b) => b[1].gross - a[1].gross,
-  );
+  const groups = Object.entries(
+    (e[grouping] ?? {}) as Record<string, Grouping>,
+  ).sort((a, b) => b[1].gross - a[1].gross);
   const columns: Column<Position>[] = [
     {
       key: "id",
@@ -566,15 +567,18 @@ function PortfolioDetail({ portfolio }: { portfolio: Portfolio }) {
                   ["Positions", c.positions],
                   ["Asset class", c.by_asset_class],
                   ["Sector", c.by_sector],
+                  ["Industry", c.by_industry],
                   ["Currency", c.by_currency],
                 ] as const
-              ).map(([label, h]) => (
-                <tr key={label}>
-                  <td>{label}</td>
-                  <td>{num(h.hhi, 3)}</td>
-                  <td>{num(h.effective_number, 2)}</td>
-                </tr>
-              ))}
+              ).map(([label, h]) =>
+                h ? (
+                  <tr key={label}>
+                    <td>{label}</td>
+                    <td>{num(h.hhi, 3)}</td>
+                    <td>{num(h.effective_number, 2)}</td>
+                  </tr>
+                ) : null,
+              )}
             </tbody>
           </table>
           <dl className="dl-kv" style={{ marginTop: "var(--space-3)" }}>

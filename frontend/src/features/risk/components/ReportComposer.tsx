@@ -343,6 +343,23 @@ export function ReportComposer({
             </label>
           ) : null}
           {form.liquidity ? (
+            <label className="rl-funding">
+              Commission on liquidation{" "}
+              <span className="rl-unit">(bp of |MV|; blank for none)</span>
+              <input
+                type="number"
+                min={0}
+                max={500}
+                step={0.5}
+                placeholder="none"
+                value={form.commission}
+                onChange={(e) => set("commission", e.target.value)}
+                aria-invalid={!!errors.commission}
+              />
+              {error("commission")}
+            </label>
+          ) : null}
+          {form.liquidity ? (
             <div className="rl-book-source">
               <span className="dl-muted">Liquidity depth and spreads</span>
               <div className="rl-checks">

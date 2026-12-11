@@ -111,6 +111,21 @@ export const ACQUISITIONS: {
 ];
 
 /** The gp algorithm's bounds and defaults (StudySpec and hpo/gp.py). */
+/** Successive halving and Hyperband settings (hpo/study.py `Halving`). */
+export const HALVING_LIMITS = {
+  defaultReduction: 3,
+  minReduction: 2,
+  maxReduction: 6,
+  defaultMinSteps: 1,
+  maxMinSteps: 12,
+} as const;
+export const HALVING_ALGORITHMS: readonly string[] = [
+  "successive_halving",
+  "hyperband",
+];
+/** The cost multiplier scales commission and slippage in cost_adjusted_return. */
+export const COST_LIMITS = { min: 1, max: 10, default: 1 } as const;
+
 export const GP_LIMITS = {
   defaultXi: 0.01,
   maxXi: 1,

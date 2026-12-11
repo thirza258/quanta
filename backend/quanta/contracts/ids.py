@@ -35,8 +35,9 @@ def configuration(experiment: dict) -> dict:
     """What `config_sha256` covers: data, grid and base, costs and validation, not code.
 
     Stored runs were fingerprinted with exactly this shape; changing it turns every
-    rerun of a stored run "different"."""
-    return {
+    rerun of a stored run "different". Declared features join it only when present,
+    for the same reason."""
+    document = {
         "dataset": experiment["dataset"],
         "strategy": {
             "parameters": experiment["strategy"]["parameters"],
@@ -45,6 +46,9 @@ def configuration(experiment: dict) -> dict:
         "costs": experiment["costs"],
         "validation": experiment["validation"],
     }
+    if experiment.get("features") is not None:
+        document["features"] = experiment["features"]
+    return document
 
 
 def execution_config(run_spec: dict) -> dict:

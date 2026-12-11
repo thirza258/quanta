@@ -902,7 +902,7 @@ def execute(
     space, constraints = prepare(spec, study)
     window = selection(spec, study, bars)
     objective = Objective(study.objective, spec.costs, study.cost_multiplier)
-    data = strategy_data(bars[: window.data_end], spec.dataset.params.window)
+    data = strategy_data(bars[: window.data_end], spec.dataset.params.window, spec.features)
     ctx = Context(
         study,
         window,
@@ -992,7 +992,7 @@ def execute(
 def _full_history(spec, bars, params_list, hooks: Hooks) -> list[dict]:
     if not params_list:
         return []
-    data = strategy_data(bars, spec.dataset.params.window)
+    data = strategy_data(bars, spec.dataset.params.window, spec.features)
     outputs = hooks.run_batch([(data, params) for params in params_list])
     for output in outputs:
         if "stopped" in output:

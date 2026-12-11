@@ -32,6 +32,15 @@ which compounds them exactly as for the other models.
   is a jump; lambda is the share of flagged periods, mu_J and sigma_J the mean and
   standard deviation (ddof = 0) of the flagged returns less the diffusion mean, and mu
   and Sigma the sample moments of the periods where no position jumped.
+- `dcc_garch`: per-position GARCH(1,1) as `garch`, joined by a dynamic conditional
+  correlation (Engle, 2002): Q_t = (1 - a - b) Qbar + a z_(t-1) z_(t-1)' + b Q_(t-1),
+  R_t = diag(Q_t)^(-1/2) Q_t diag(Q_t)^(-1/2), with z the standardized GARCH residuals
+  and Qbar their sample correlation. a and b maximize the correlation part of the
+  Gaussian quasi-likelihood (the second stage of Engle's two-step estimator) under a,
+  b >= 0 and a + b <= 1 - STATIONARITY_MARGIN, by L-BFGS-B in (p = a + b, s = a / p)
+  from fixed starting points. Each path carries its own variances and Q from the
+  one-step-ahead values at the end of the history, so the correlation of the
+  simulated returns changes along the path: the PRD's stochastic correlation.
 - `gaussian_copula`, `t_copula`: empirical marginals joined by an elliptical copula
   whose correlation is rho_ij = sin(pi tau_ij / 2) from Kendall's tau (Lindskog,
   McNeil and Schmock, 2001), projected to a correlation matrix when it is not
@@ -58,6 +67,7 @@ from quanta.domain.risk.montecarlo import equicorrelated, square_root
 
 MIN_OBSERVATIONS = {
     "garch": 250,
+    "dcc_garch": 250,
     "regime_switching": 250,
     "jump_diffusion": 250,
     "gaussian_copula": 100,
@@ -65,6 +75,7 @@ MIN_OBSERVATIONS = {
 }
 LABELS = {
     "garch": "GARCH(1,1) volatility with constant conditional correlation",
+    "dcc_garch": "GARCH(1,1) volatility with dynamic conditional correlation (DCC)",
     "regime_switching": "Two-state Markov-switching Gaussian",
     "jump_diffusion": "Merton jump diffusion",
     "gaussian_copula": "Gaussian copula with empirical marginals",
@@ -76,6 +87,8 @@ STATIONARITY_MARGIN = 1e-4
 ALPHA_ZERO = 1e-8
 GARCH_MAX_ITERATIONS = 300
 GARCH_STARTS = ((0.05, 0.90), (0.10, 0.80), (0.02, 0.97))
+DCC_STARTS = ((0.02, 0.95), (0.05, 0.90), (0.01, 0.98), (0.10, 0.80))
+DCC_MAX_ITERATIONS = 300
 EM_MAX_ITERATIONS = 1000
 EM_TOLERANCE = 1e-9
 INIT_WINDOW = 20
@@ -93,7 +106,17 @@ LINDSKOG = (
     "distributions. RiskLab preprint, ETH Zurich; cited as published in 2003 in Credit "
     "Risk: Measurement, Evaluation and Management, Physica-Verlag (book details not checked)."
 )
+ENGLE_2002 = (
+    "Engle, R. (2002). Dynamic conditional correlation: a simple class of multivariate "
+    "generalized autoregressive conditional heteroskedasticity models. Journal of "
+    "Business & Economic Statistics, 20(3), 339-350."
+)
 REFERENCES = {
+    "dcc_garch": [
+        "Bollerslev, T. (1986). Generalized autoregressive conditional heteroskedasticity. "
+        "Journal of Econometrics, 31(3), 307-327.",
+        ENGLE_2002,
+    ],
     "garch": [
         "Bollerslev, T. (1986). Generalized autoregressive conditional heteroskedasticity. "
         "Journal of Econometrics, 31(3), 307-327.",
@@ -349,6 +372,170 @@ class Garch:
             },
             "stationarity_margin": STATIONARITY_MARGIN,
             "starting_points": [list(p) for p in GARCH_STARTS],
+        }
+
+
+# ---------------------------------------------------------------- DCC-GARCH
+
+
+def _dcc_path(z: np.ndarray, qbar: np.ndarray, a: float, b: float):
+    """Q_(T+1) and half the correlation part of the negative quasi-likelihood.
+
+    Each element of Q follows the linear recursion Q_t = (1 - a - b) Qbar
+    + a z_(t-1) z_(t-1)' + b Q_(t-1) with Q_1 = Qbar, so all of them are filtered at
+    once; R_t, its log-determinant and z_t' R_t^-1 z_t are then batched."""
+    periods, assets = z.shape
+    zz = z[:, :, None] * z[:, None, :]
+    constant = (1.0 - a - b) * qbar
+    drive = (constant + a * zz[:-1]).reshape(periods - 1, assets * assets)
+    rest, _ = signal.lfilter(
+        [1.0], [1.0, -b], drive, axis=0, zi=(b * qbar).reshape(1, assets * assets)
+    )
+    q = np.concatenate((qbar[None], rest.reshape(periods - 1, assets, assets)))
+    d = np.sqrt(np.einsum("tii->ti", q))
+    if not np.all(d > 0):
+        return None, math.inf
+    r = q / (d[:, :, None] * d[:, None, :])
+    sign, logdet = np.linalg.slogdet(r)
+    if not np.all(sign > 0):
+        return None, math.inf
+    quad = np.einsum("ti,ti->t", z, np.linalg.solve(r, z[:, :, None])[:, :, 0])
+    loss = 0.5 * float(np.sum(logdet + quad - np.einsum("ti,ti->t", z, z)))
+    q_next = constant + a * zz[-1] + b * q[-1]
+    return q_next, loss
+
+
+def _dcc_nll(params, z: np.ndarray, qbar: np.ndarray) -> float:
+    persistence, share = (float(v) for v in params)
+    a, b = persistence * share, persistence * (1.0 - share)
+    _, loss = _dcc_path(z, qbar, a, b)
+    return loss if np.isfinite(loss) else 1e300
+
+
+def fit_dcc(z: np.ndarray) -> dict:
+    """Second-stage DCC(1,1) estimates of a and b from standardized residuals z (T x n)."""
+    qbar = np.atleast_2d(np.corrcoef(z, rowvar=False))
+    bound = 1.0 - STATIONARITY_MARGIN
+    best, failures = None, []
+    for a0, b0 in DCC_STARTS:
+        result = optimize.minimize(
+            _dcc_nll,
+            np.array([a0 + b0, a0 / (a0 + b0)]),
+            args=(z, qbar),
+            method="L-BFGS-B",
+            bounds=[(0.0, bound), (0.0, 1.0)],
+            options={"maxiter": DCC_MAX_ITERATIONS, "ftol": 1e-12},
+        )
+        if not np.isfinite(result.fun) or result.fun >= 1e299:
+            failures.append(str(result.message))
+            continue
+        if best is None or result.fun < best.fun:
+            best = result
+    if best is None:
+        raise ValueError(
+            "DCC estimation did not converge from any of its "
+            f"{len(DCC_STARTS)} starting points ({failures[0] if failures else 'no fit'})."
+        )
+    persistence, share = (float(v) for v in best.x)
+    a, b = persistence * share, persistence * (1.0 - share)
+    q_next, loss = _dcc_path(z, qbar, a, b)
+    return {
+        "a": a,
+        "b": b,
+        "persistence": a + b,
+        "qbar": qbar,
+        "q_next": q_next,
+        "loglik": -loss,
+        "iterations": int(best.nit),
+        "at_stationarity_bound": a + b >= bound - 1e-6,
+        "no_dynamics": a < ALPHA_ZERO,
+    }
+
+
+class DccGarch:
+    name = "dcc_garch"
+
+    def __init__(self, garch: Garch, a, b, qbar, q_start, dcc=None, rho=None):
+        self.garch = garch
+        self.a, self.b = float(a), float(b)
+        self.qbar = np.atleast_2d(np.asarray(qbar, dtype=float))
+        self.q_start = np.atleast_2d(np.asarray(q_start, dtype=float))
+        self.dcc = dcc or {}
+        self.rho = rho
+
+    @classmethod
+    def fit(cls, data: np.ndarray, names: list[str], rho=None) -> DccGarch:
+        if data.shape[1] < 2:
+            raise ValueError(
+                "The DCC model needs at least two positions: a correlation needs a pair."
+            )
+        fits = [fit_garch_series(data[:, j], f"position {n}") for j, n in enumerate(names)]
+        z = np.column_stack([f.pop("standardized") for f in fits])
+        dcc = fit_dcc(z)
+        garch = Garch(
+            [f["mu"] for f in fits],
+            [f["omega"] for f in fits],
+            [f["alpha"] for f in fits],
+            [f["beta"] for f in fits],
+            dcc["qbar"],
+            [f["sigma2_next"] for f in fits],
+            fits,
+        )
+        return cls(garch, dcc["a"], dcc["b"], dcc["qbar"], dcc["q_next"], dcc, rho)
+
+    def target(self) -> np.ndarray:
+        """Qbar, the long-run correlation the dynamics revert to; with an override,
+        every pair's long-run correlation is rho."""
+        return _override(self.qbar, self.rho)
+
+    def sampler(self, n: int):
+        g = self.garch
+        assets = len(g.mu)
+        qbar = self.target()
+        constant = (1.0 - self.a - self.b) * qbar
+        start = self.q_start if self.rho is None else qbar
+        q = np.tile(start, (n, 1, 1))
+        variance = np.tile(g.sigma2_start, (n, 1))
+        a, b = self.a, self.b
+        eye = np.eye(assets) * 1e-12
+
+        def step(rng: np.random.Generator) -> np.ndarray:
+            nonlocal q, variance
+            d = np.sqrt(np.einsum("nii->ni", q))
+            r = q / (d[:, :, None] * d[:, None, :])
+            root = np.linalg.cholesky(r + eye)
+            z = np.einsum("nij,nj->ni", root, rng.standard_normal((n, assets)))
+            shock = np.sqrt(variance) * z
+            variance = g.omega + g.alpha * shock * shock + g.beta * variance
+            q = constant + a * (z[:, :, None] * z[:, None, :]) + b * q
+            return g.mu + shock
+
+        return step
+
+    def describe(self, names) -> dict:
+        positions = self.garch.describe(names)["positions"]
+        d = np.sqrt(np.diag(self.q_start))
+        return {
+            "positions": positions,
+            "correlation": {
+                "kind": "dynamic conditional correlation (DCC(1,1)) of the standardized residuals",
+                "a": self.a,
+                "b": self.b,
+                "persistence": self.a + self.b,
+                "half_life": (
+                    math.log(0.5) / math.log(self.a + self.b) if self.a + self.b > 0 else None
+                ),
+                # `matrix` is the long-run target, so a reader of the GARCH shape shows it.
+                "matrix": _matrix(self.target()),
+                "long_run": _matrix(self.target()),
+                "start": _matrix(self.q_start / np.outer(d, d)),
+                "at_stationarity_bound": self.dcc.get("at_stationarity_bound"),
+                "no_dynamics": self.dcc.get("no_dynamics"),
+                "loglik": self.dcc.get("loglik"),
+                "iterations": self.dcc.get("iterations"),
+            },
+            "stationarity_margin": STATIONARITY_MARGIN,
+            "starting_points": [list(p) for p in DCC_STARTS],
         }
 
 
@@ -899,6 +1086,8 @@ def fit(model: str, data, names=None, correlation: float | None = None, jump_thr
     _check(model, data, names)
     if model == "garch":
         return Garch.fit(data, names, correlation)
+    if model == "dcc_garch":
+        return DccGarch.fit(data, names, correlation)
     if model == "regime_switching":
         return RegimeSwitching.fit(data, names, correlation)
     if model == "jump_diffusion":
@@ -911,6 +1100,13 @@ def fit(model: str, data, names=None, correlation: float | None = None, jump_thr
 
 
 ESTIMATORS = {
+    "dcc_garch": (
+        "Engle's two-step estimator. Step 1, per position: GARCH(1,1) by Gaussian maximum "
+        "likelihood, as for the GARCH model. Step 2: Qbar = the sample correlation of the "
+        "standardized residuals z; a and b maximize -1/2 sum_t (log|R_t| + z_t' R_t^-1 z_t "
+        "- z_t' z_t) by L-BFGS-B in p = a + b and s = a / p from fixed starting points, "
+        f"subject to a, b >= 0 and a + b <= 1 - {STATIONARITY_MARGIN:g}."
+    ),
     "garch": (
         "Per position: mu = sample mean; omega, alpha, beta by Gaussian maximum likelihood "
         "(L-BFGS-B with an analytic gradient from three fixed starting points, on the "
@@ -945,6 +1141,13 @@ ESTIMATORS = {
     ),
 }
 SIMULATION = {
+    "dcc_garch": (
+        "Each path starts at each position's one-step-ahead variance and at Q_(T+1); per "
+        "period R = diag(Q)^-1/2 Q diag(Q)^-1/2, z = L e with L L' = R and e ~ N(0, I), "
+        "eps = sigma z; then the variances follow their GARCH recursions and Q = "
+        "(1 - a - b) Qbar + a z z' + b Q. With a correlation override, Qbar has every "
+        "pair at rho and each path starts from it."
+    ),
     "garch": (
         "Each path starts at the one-step-ahead variance sigma2_(T+1) of each position; "
         "eps = sigma z with z ~ N(0, C); the variance then follows the fitted recursion."
@@ -967,6 +1170,12 @@ SIMULATION = {
     ),
 }
 ASSUMPTIONS = {
+    "dcc_garch": [
+        "Each position's conditional variance follows its own GARCH(1,1).",
+        "Conditional correlations follow one DCC(1,1) recursion shared by every pair, "
+        "reverting to the sample correlation of the standardized residuals.",
+        "Innovations are jointly normal given the correlation; the mean return is constant.",
+    ],
     "garch": [
         "Each position's conditional variance follows its own GARCH(1,1); innovations are "
         "jointly normal with a constant correlation.",
@@ -993,6 +1202,15 @@ ASSUMPTIONS = {
     ],
 }
 LIMITATIONS = {
+    "dcc_garch": [
+        "Two-step estimation: the correlation stage treats the GARCH estimates as known, "
+        "so its standard errors understate the uncertainty.",
+        "One pair of (a, b) drives every correlation; pairs that move at different speeds "
+        "are not modelled, and correlations do not respond asymmetrically to falls.",
+        "A fit with a near 0 has no correlation dynamics and is flagged; one at the "
+        "stationarity bound is flagged too.",
+        "Gaussian quasi-likelihood: fat-tailed innovations are not modelled.",
+    ],
     "garch": [
         "Gaussian quasi-likelihood: fat-tailed innovations are not modelled, so the tails "
         "come from volatility clustering alone.",

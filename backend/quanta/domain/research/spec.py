@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from quanta.domain.analytics import DatasetParams
+from quanta.domain.features import FeatureSpec
 
 MAX_PARAMETERS = 3
 MAX_VALUES = 12
@@ -215,6 +216,16 @@ class ExperimentSpec(BaseModel):
     strategy: StrategySpec = Field(default_factory=StrategySpec)
     costs: CostSpec = Field(default_factory=CostSpec)
     validation: ValidationSpec = Field(default_factory=ValidationSpec)
+    # Declared feature columns (domain/features.py). Opt-in and left out of every dump
+    # while unset, so stored specifications keep their digests.
+    features: FeatureSpec | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_unset_features(self, handler):
+        data = handler(self)
+        if self.features is None:
+            data.pop("features", None)
+        return data
 
 
 def configuration_count(parameters: list[GridParameter]) -> int:

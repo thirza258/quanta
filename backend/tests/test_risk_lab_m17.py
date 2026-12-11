@@ -24,7 +24,14 @@ from scipy import stats
 from scipy.stats import norm
 
 RISK = "/api/v1/risk"
-ADVANCED = ("garch", "regime_switching", "jump_diffusion", "gaussian_copula", "t_copula")
+ADVANCED = (
+    "garch",
+    "dcc_garch",
+    "regime_switching",
+    "jump_diffusion",
+    "gaussian_copula",
+    "t_copula",
+)
 M11_DEFAULT_CONFIG_SHA256 = "18467004d64ab685fe641847d9f0a90e451012cda6440d4768045bcc0aeb0711"
 
 

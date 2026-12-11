@@ -72,6 +72,9 @@ class Position(BaseModel):
     spread_duration: float | None = _number(-50, 100)
     commodity_beta: float | None = _number(-10, 10)
     sector: str | None = Field(None, min_length=1, max_length=80)
+    # Finer than the sector (e.g. GICS industry). Kept out of the stored book while unset,
+    # so a portfolio saved before it existed keeps its digest.
+    industry: str | None = Field(None, min_length=1, max_length=80)
     security_id: str | None = Field(None, min_length=1, max_length=80)
 
     @model_validator(mode="after")
@@ -212,6 +215,8 @@ def normalize(payload: PortfolioCreate) -> dict:
             "security_id": p.security_id,
             "given": given,
         }
+        if p.industry is not None:
+            position["industry"] = p.industry
         position["sensitivities"], position["defaulted"] = sensitivities(position)
         positions.append(position)
     history = None
@@ -288,6 +293,7 @@ def exposures(book: dict) -> dict:
         "by_asset_class": _group(positions, "asset_class", nav),
         "by_currency": by_currency,
         "by_sector": _group(positions, "sector", nav),
+        "by_industry": _group(positions, "industry", nav),
         "fx": {
             currency: entry["net"]
             for currency, entry in by_currency.items()
@@ -310,13 +316,13 @@ def concentration(book: dict, top: tuple[int, ...] = (1, 3, 5)) -> dict:
 
     Gross share s_i = |MV_i| / sum_j |MV_j|; HHI = sum_i s_i^2; effective number = 1 / HHI.
     Top-n weights are the n largest |w_i| (of NAV), summed. The same index is given by
-    asset class, sector and currency, from their gross exposures."""
+    asset class, sector, industry and currency, from their gross exposures."""
     positions = book["positions"]
     gross = [abs(p["market_value"]) for p in positions]
     order = sorted(range(len(positions)), key=lambda i: (-gross[i], positions[i]["id"]))
     nav, total = book["nav"], math.fsum(gross)
     groups = {}
-    for key in ("asset_class", "sector", "currency"):
+    for key in ("asset_class", "sector", "industry", "currency"):
         grouped = _group(positions, key, nav)
         groups[key] = _hhi([g["gross"] for g in grouped.values()])
     return {

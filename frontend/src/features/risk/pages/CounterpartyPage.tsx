@@ -289,6 +289,48 @@ export default function CounterpartyPage() {
           {c.wrong_way_note} {c.fva?.reason}
         </p>
       </section>
+      {c.scenario ? (
+        <section className="dl-panel" aria-labelledby="cp-scenario">
+          <h2 id="cp-scenario">Under the scenario</h2>
+          {c.scenario.status !== "computed" ? (
+            <p className="dl-muted">{c.scenario.reason}</p>
+          ) : (
+            <>
+              <table className="rl-matrix">
+                <thead>
+                  <tr>
+                    <th scope="col">Counterparty</th>
+                    <th scope="col">Spread (bp)</th>
+                    <th scope="col">EPE</th>
+                    <th scope="col">EPE change</th>
+                    <th scope="col">CVA</th>
+                    <th scope="col">CVA change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(c.scenario.counterparties ?? []).map((row) => (
+                    <tr key={row.id}>
+                      <th scope="row">{row.id}</th>
+                      <td>{num(row.credit_spread_bps, 0)}</td>
+                      <td>{amount(row.epe, ccy)}</td>
+                      <td>{amount(row.epe_change, ccy)}</td>
+                      <td>{amount(row.cva, ccy)}</td>
+                      <td>{amount(row.cva_change, ccy)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="dl-muted">
+                {Object.values(c.scenario.how ?? {}).join(" ")}{" "}
+                {(c.scenario.not_applied ?? [])
+                  .map((item) => `${item.shock}: ${item.reason}`)
+                  .join(" ")}{" "}
+                {c.scenario.note}
+              </p>
+            </>
+          )}
+        </section>
+      ) : null}
       <div className="rl-grid-2">
         <Notes title="Assumptions" items={c.assumptions} />
         <Notes title="Limitations" items={c.limitations} />

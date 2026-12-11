@@ -115,7 +115,11 @@ def generate(params: DatasetParams) -> list[dict]:
     return bars
 
 
-def strategy_data(bars: list[dict], window: int) -> dict:
+def strategy_data(bars: list[dict], window: int, features=None) -> dict:
+    """The columns a strategy receives; `features`, an experiment's declared feature
+    columns (domain/features.py), adds one causal column each."""
+    from quanta.domain import features as declared
+
     closes = np.array([b["close"] for b in bars])
 
     def sma(size):
@@ -135,6 +139,7 @@ def strategy_data(bars: list[dict], window: int) -> dict:
         "sma_50": sma(window),
         "sma_200": sma(200),
         "returns": np.r_[0, np.diff(closes) / closes[:-1]].tolist(),
+        **declared.columns(features, bars),
     }
 
 

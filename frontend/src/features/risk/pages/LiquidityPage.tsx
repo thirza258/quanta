@@ -231,6 +231,13 @@ export default function LiquidityPage() {
           value={amount(totals.impact_cost, ccy)}
           hint="square-root law"
         />
+        {totals.commission_cost ? (
+          <Kpi
+            label="Commission"
+            value={amount(totals.commission_cost, ccy)}
+            hint={`${num(Number(l.parameters?.commission_bps ?? NaN), 1)} bp of |MV|`}
+          />
+        ) : null}
         <Kpi
           label="Expected cost"
           value={amount(totals.expected_cost, ccy)}

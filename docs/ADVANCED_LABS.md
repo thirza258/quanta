@@ -1,6 +1,6 @@
 # Advanced Practical Laboratories
 
-The Advanced Practical Laboratories are four connected labs for quantitative research: a financial data lab, a research workbench, a market simulator and a risk lab. They share one set of identifiers, one artifact store, one job queue and one migration history. The requirements are in [ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md). The requirement-by-requirement status is in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md).
+The Advanced Practical Laboratories are four connected labs for quantitative research: a financial data lab, a research workbench, a market simulator and a risk lab. They share one set of identifiers, one artifact store, one job queue and one migration history. The requirements are in [ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md). The requirement-by-requirement status is in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). What is still partly done or missing is collected in [ADVANCED_LABS_REMAINING.md](ADVANCED_LABS_REMAINING.md).
 
 This document is the index. It says what each lab does, where it lives, how the labs connect, which decisions shaped them, what landed when, how they are tested and what is still open. Each lab's own document has the detail.
 
@@ -192,6 +192,8 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `c1bcbbc` | 2026-12-11 | Item 11     | Pinned lab pages and lab keyboard shortcuts | |
 | `fd58f41` | 2026-12-11 | Item 11     | Table filters kept in the URL; JSON downloads of simulations and stream runs | |
 | `41c7765` | 2026-12-11 | Item 13     | Finished runs refuse changes; audited experiment edits after the first result; hardware and installed packages in run provenance and the Reproducibility Report | `0012` |
+| `86dc42a` | 2026-12-11 | Item 13     | `GET /environment` owner-scoped; packages by count and digest, differences computed per owned run | |
+| pending | 2026-12-11 | Item 14, 17 | DCC-GARCH stochastic correlation; scenario drives the Monte Carlo and counterparty sections; liquidation commission; industry concentration; declared feature columns; halving and cost multiplier in the study form | |
 
 ## Verification
 
@@ -213,7 +215,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 
 ## Requirement status
 
-[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 479 done, 36 partial, 9 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
+[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 486 done, 30 partial, 8 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
 
 ## Known limitations
 

@@ -78,7 +78,7 @@ Cash, positive or borrowed, is in the base currency and earns nothing in M11. NA
 - **Gross share** of a position: s_i = |MV_i| / Σ |MV_j|.
 - **Herfindahl–Hirschman index**: HHI = Σ s_i². The **effective number** of positions is 1 / HHI.
 - **Top-n weight**: the sum of the n largest |w_i|, of NAV, with the position ids. Given for n = 1, 3 and 5.
-- **Groupings**: the same index by asset class, sector and currency, from their gross exposures.
+- **Groupings**: the same index by asset class, sector, industry and currency, from their gross exposures. `industry` is an optional position field, finer than `sector` (for example a GICS industry); positions without one group as `unassigned`. It is stored in the book only when given, so a portfolio saved before the field existed keeps its digest.
 
 ### Return history
 
@@ -272,6 +272,16 @@ Fitted values are **estimates from the stated history, not observed values**, an
 - **Simulation.** Each path starts at the one-step-ahead variance σ²_(T+1) = ω + α ε²_T + β σ²_T, then follows the recursion.
 - **Limitations.** A Gaussian quasi-likelihood, so fat-tailed innovations are not modelled. No leverage effect. Correlations do not move with volatility. A fit at the bound has a large, imprecise unconditional variance. Most of the fixture's positions have no volatility clustering (their returns are i.i.d. by construction), so they come out as the constant-variance case.
 
+#### GARCH(1,1) with dynamic conditional correlation (`dcc_garch`)
+
+- **Model.** Each position's variance follows its own GARCH(1,1), as for `garch`. The standardized residuals z_t are jointly normal with a correlation R_t that moves over time (Engle, 2002): Q_t = (1 − a − b) Q̄ + a z_(t−1) z_(t−1)′ + b Q_(t−1) and R_t = diag(Q_t)^(−½) Q_t diag(Q_t)^(−½). Q̄ is the sample correlation of the residuals. This is the PRD's stochastic correlation: every path carries its own Q, so the correlation of simulated returns changes along the path.
+- **Estimator.** Engle's two-step estimator. Step 1 fits each position's GARCH(1,1) exactly as for `garch`. Step 2 maximizes the correlation part of the Gaussian quasi-likelihood, −½ Σ_t (log |R_t| + z_t′ R_t⁻¹ z_t − z_t′ z_t), over a and b by L-BFGS-B in (p = a + b, s = a / p), from (a, b) = (0.02, 0.95), (0.05, 0.90), (0.01, 0.98) and (0.10, 0.80). The box bounds are exactly **a ≥ 0, b ≥ 0 and a + b ≤ 1 − 10⁻⁴**. The recursion is filtered for every element of Q at once, so a fit on 3,000 periods takes about a second.
+- **Reported.** The per-position GARCH table, a, b, a + b, the correlation half-life ln 0.5 / ln(a + b), the long-run correlation Q̄, the correlation each path starts from (R at T + 1), the log-likelihood and flags when a is 0 (no dynamics) or a + b sits at the bound.
+- **Simulation.** Each path starts at each position's one-step-ahead variance and at Q_(T+1); each period draws z = L e with L L′ = R_t, sets ε = σ z, then updates the variances and Q. With a correlation override ρ, Q̄ has every pair at ρ and each path starts from it.
+- **Needs** at least two positions and 250 periods.
+- **Validation** (`test_risk_dcc.py`). From 3,000 periods of a simulated DCC process with a = 0.05, b = 0.90 and ρ = 0.5, the estimates fall within 0.025 of a, 0.06 of b and 0.08 of ρ. The per-period correlation across paths varies along a path; a fixed seed reproduces the paths; an override of 0.9 moves the pooled simulated correlation above 0.8.
+- **Limitations.** Two-step estimation understates the uncertainty of a and b. One (a, b) drives every pair, and correlations do not respond more to falls than to rises. Gaussian quasi-likelihood.
+
 #### Two-state regime switching (`regime_switching`)
 
 - **Model.** An unobserved state s_t ∈ {calm, turbulent} follows a Markov chain with transition matrix P; r_t ~ N(μ_s, Σ_s) given the state, with full covariances (Hamilton, 1989).
@@ -395,6 +405,16 @@ When a scenario has `volatility` or `correlation`, the report adds the parametri
 - every volatility is multiplied by the multiplier;
 - every pairwise correlation is set to ρ, which needs ρ ≥ −1/(n − 1), else 422;
 - the means are unchanged.
+
+### Monte Carlo under the scenario
+
+When a report has both a scenario and the Monte Carlo method, `results.scenario.monte_carlo` reruns the Monte Carlo under the scenario's shocks, with the same model and seed:
+
+- **Volatility** m scales every return's deviation from the sample mean, r′ = μ + m (r − μ), before the model is estimated. For the normal model this multiplies the covariance by m² exactly; the fitted models are estimated on the scaled history.
+- **Correlation** ρ is the Monte Carlo correlation override, for the parametric and fitted models. The bootstrap models resample whole historical rows, so it is recorded as not applied.
+- **With the instant shock.** `var_with_shock` and `es_with_shock` add the scenario's instantaneous loss (as a fraction of NAV) to the stressed VaR and ES. The horizon returns then act on the pre-shock weights: a first-order approximation, stated in the result's `method`.
+
+Each row also gives the base run's VaR and ES at the same confidence. Engine `quanta-risk/m22` adds this, and the counterparty rerun below; reports from earlier engines do not have them.
 
 ### What each scenario result records
 
@@ -531,7 +551,9 @@ Worked example (`test_bangia_lvar_on_a_small_portfolio_by_hand`):
 | A | 1,000,000 | 0.002 | 0.001 | ½ × 1,000,000 × 0.005 = 2,500 |
 | B (short) | −500,000 | 0.004 | 0.002 | ½ × 500,000 × 0.010 = 2,500 |
 
-With a VaR of 30,000, LVaR = 35,000. A also has ADV 200,000 and volatility 2 %, so at ρ = 0.1 it needs 10,000 / 20,000 = 0.5 days, and its impact is 0.02 × √0.05 × 1,000,000 ≈ 4,472.
+With a VaR of 30,000, LVaR = 35,000.
+
+**Commission.** `liquidity.commission_bps` c charges c / 10,000 × |MV_i| per assessed position on top of the spread and impact cost, or the book walk. It adds to the expected cost and the liquidation-adjusted loss, not to the Bangia LVaR, which is the spread term alone. Unset, no commission is charged and the configuration is stored without the key, so earlier digests hold. A also has ADV 200,000 and volatility 2 %, so at ρ = 0.1 it needs 10,000 / 20,000 = 0.5 days, and its impact is 0.02 × √0.05 × 1,000,000 ≈ 4,472.
 
 ### From a stored market simulation
 
@@ -626,6 +648,19 @@ A counterparty's exposure is the sum over its netting sets, path by path: separa
 **Wrong-way risk: a scenario, not a model.** It assumes the counterparty defaults only in the paths where its exposure is in the worst `tail` share at each date (EE becomes the mean of the k = ⌈n × tail⌉ largest exposures), with its spread × `spread_multiplier`. It bounds how much adverse dependence could matter; it does not estimate it.
 
 **Concentration.** Shares of total EPE and of current exposure by counterparty, with the Herfindahl–Hirschman index, the effective number and the largest counterparty.
+
+### Under the scenario
+
+When a report has a scenario, `results.counterparty.scenario` recomputes the section with the same seed, so the Brownian paths are the same and the change is the shocks' alone:
+
+| Shock | Applied as |
+| --- | --- |
+| `credit_spreads_bps` | added to every counterparty's credit spread, floored at 0 bp |
+| `volatility` | multiplies every trade's value volatility |
+| `correlation` | the factors' shared correlation (refused, and recorded, when impossible for the number of factors or when there is one factor) |
+| `interest_rates_bps` | added to the flat discount rate, when it stays within −5 % to 20 % |
+
+Equity, commodity, FX and liquidity shocks are recorded as not applied: trade values are stated, not priced from market factors. The result gives each counterparty's spread, EPE, peak PFE and CVA with their changes, and the totals and their changes. A scenario that moves nothing in this model is reported as not applied.
 
 ### FVA (simplified)
 

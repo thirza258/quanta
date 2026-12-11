@@ -25,6 +25,7 @@ export type Position = {
   market_value: number;
   weight: number;
   sector?: string | null;
+  industry?: string | null;
   security_id?: string | null;
   sensitivities?: Sensitivities;
   defaulted?: string[];
@@ -51,6 +52,8 @@ export type Exposures = {
   by_asset_class: Record<string, Grouping>;
   by_currency: Record<string, Grouping>;
   by_sector: Record<string, Grouping>;
+  /** Present on reports computed after the industry field existed. */
+  by_industry?: Record<string, Grouping>;
   fx: Record<string, number>;
 };
 
@@ -60,6 +63,7 @@ export type Concentration = {
   positions: Hhi;
   by_asset_class: Hhi;
   by_sector: Hhi;
+  by_industry?: Hhi;
   by_currency: Hhi;
   top: Record<
     string,
@@ -226,7 +230,18 @@ export type GarchParameters = {
     constant_variance: boolean | null;
     loglik: number | null;
   }[];
-  correlation: { kind: string; matrix: number[][] };
+  correlation: {
+    kind: string;
+    /** The constant correlation, or under DCC its long-run target. */
+    matrix: number[][];
+    /** DCC(1,1) only: Q_t = (1 - a - b) Q̄ + a z z' + b Q_(t-1). */
+    a?: number;
+    b?: number;
+    persistence?: number;
+    half_life?: number | null;
+    start?: number[][];
+    no_dynamics?: boolean | null;
+  };
   stationarity_margin: number;
 };
 
@@ -393,6 +408,51 @@ export type ScenarioResult = {
   not_modelled: { item: string; value?: unknown; reason: string }[];
   liquidity?: { item: string; value?: unknown; reason: string }[];
   notes: string[];
+  /** Reports from engine m22 on: the Monte Carlo under the scenario's shocks. */
+  monte_carlo?: ScenarioMonteCarlo;
+};
+
+export type ShockNotApplied = { shock: string; reason: string };
+
+export type ScenarioMonteCarlo = {
+  status: string;
+  reason?: string;
+  model?: string;
+  applied?: Record<string, number>;
+  not_applied?: ShockNotApplied[];
+  instantaneous_loss?: number;
+  risk?: {
+    confidence: number;
+    var: number;
+    es: number;
+    base_var: number | null;
+    base_es: number | null;
+    var_with_shock: number;
+    es_with_shock: number;
+    var_amount_with_shock: number;
+  }[];
+  method?: string;
+};
+
+export type CounterpartyUnderScenario = {
+  status: string;
+  reason?: string;
+  scenario?: string;
+  applied?: Record<string, number>;
+  how?: Record<string, string>;
+  not_applied?: ShockNotApplied[];
+  counterparties?: {
+    id: string;
+    credit_spread_bps: number;
+    epe: number;
+    peak_pfe: number;
+    cva: number;
+    epe_change: number;
+    cva_change: number;
+  }[];
+  totals?: Record<string, number>;
+  change?: Record<string, number>;
+  note?: string;
 };
 
 export type FactorEstimate = {
@@ -480,6 +540,7 @@ export type LiquidityPosition = {
   spread_cost: number | null;
   days_to_liquidate: number | null;
   impact_cost: number | null;
+  commission_cost?: number;
   expected_cost: number | null;
   cost_model: string;
   liquidatable: boolean;
@@ -542,6 +603,7 @@ export type Liquidation = {
 export type LiquidityTotals = {
   spread_cost: number;
   impact_cost: number;
+  commission_cost?: number;
   expected_cost: number;
   adjusted_cost: number;
   max_days_to_liquidate: number | null;
@@ -664,6 +726,8 @@ export type CounterpartySection = {
   };
   concentration?: { by_epe: Share; by_current_exposure: Share };
   wrong_way_note?: string;
+  /** Present when the report has a scenario (engine m22 on). */
+  scenario?: CounterpartyUnderScenario;
   fva?: {
     status: string;
     reason?: string;

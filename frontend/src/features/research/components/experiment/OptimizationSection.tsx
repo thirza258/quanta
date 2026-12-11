@@ -24,7 +24,10 @@ import {
   describeAcquisition,
   formatTrialParams,
   frontLine,
+  COST_LIMITS,
   GP_LIMITS,
+  HALVING_ALGORITHMS,
+  HALVING_LIMITS,
   gpRequest,
   historyNote,
   isStudy,
@@ -154,6 +157,15 @@ function StudyForm({
     STUDY_LIMITS.defaultWallSeconds,
   );
   const [retries, setRetries] = useState<number>(STUDY_LIMITS.defaultRetries);
+  const [reduction, setReduction] = useState<number>(
+    HALVING_LIMITS.defaultReduction,
+  );
+  const [minSteps, setMinSteps] = useState<number>(
+    HALVING_LIMITS.defaultMinSteps,
+  );
+  const [costMultiplier, setCostMultiplier] = useState<number>(
+    COST_LIMITS.default,
+  );
   const [acquisition, setAcquisition] = useState<StudyAcquisition>("ei");
   const [xi, setXi] = useState<number>(GP_LIMITS.defaultXi);
   const [kappa, setKappa] = useState<number>(GP_LIMITS.defaultKappa);
@@ -175,6 +187,8 @@ function StudyForm({
   const distinct = new Set(objectives).size === objectives.length;
   const parallel = PARALLEL_ALGORITHMS.includes(algorithm);
   const gaussian = algorithm === "gp";
+  const halving = HALVING_ALGORITHMS.includes(algorithm);
+  const costed = objectives.includes("cost_adjusted_return");
   const acquired = ACQUISITIONS.find((a) => a.id === acquisition);
 
   const submit = async () => {
@@ -205,6 +219,13 @@ function StudyForm({
         retries,
       };
       if (several) request.objectives = objectives;
+      if (halving)
+        request.halving = {
+          reduction_factor: reduction,
+          min_steps: minSteps,
+        };
+      if (costed && costMultiplier !== COST_LIMITS.default)
+        request.cost_multiplier = costMultiplier;
       if (gaussian)
         Object.assign(
           request,
@@ -444,6 +465,71 @@ function StudyForm({
             }
           />
         </label>
+        {halving ? (
+          <>
+            <label title="Each rung keeps the best 1/η of its trials and gives them η times the steps.">
+              Halving rate η
+              <input
+                type="number"
+                min={HALVING_LIMITS.minReduction}
+                max={HALVING_LIMITS.maxReduction}
+                value={reduction}
+                onChange={(event) =>
+                  setReduction(
+                    clampInteger(
+                      Number(event.target.value),
+                      HALVING_LIMITS.minReduction,
+                      HALVING_LIMITS.maxReduction,
+                      HALVING_LIMITS.defaultReduction,
+                    ),
+                  )
+                }
+              />
+            </label>
+            <label title="The walk-forward steps a trial is evaluated on at the first rung.">
+              Steps at the first rung
+              <input
+                type="number"
+                min={1}
+                max={HALVING_LIMITS.maxMinSteps}
+                value={minSteps}
+                onChange={(event) =>
+                  setMinSteps(
+                    clampInteger(
+                      Number(event.target.value),
+                      1,
+                      HALVING_LIMITS.maxMinSteps,
+                      HALVING_LIMITS.defaultMinSteps,
+                    ),
+                  )
+                }
+              />
+            </label>
+          </>
+        ) : null}
+        {costed ? (
+          <label title="Multiplies commission and slippage in the cost-adjusted return, so a study can select under harsher costs than the experiment's.">
+            Cost multiplier
+            <input
+              type="number"
+              min={COST_LIMITS.min}
+              max={COST_LIMITS.max}
+              step={0.5}
+              value={costMultiplier}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                setCostMultiplier(
+                  Number.isFinite(value)
+                    ? Math.min(
+                        COST_LIMITS.max,
+                        Math.max(COST_LIMITS.min, value),
+                      )
+                    : COST_LIMITS.default,
+                );
+              }}
+            />
+          </label>
+        ) : null}
         <label>
           Seed
           <input

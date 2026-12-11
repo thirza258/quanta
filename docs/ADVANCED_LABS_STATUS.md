@@ -44,8 +44,8 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
 | §5 Market Simulator | 82 | 7 | 0 | 2 | 91 |
-| §6 Research Workbench | 110 | 8 | 0 | 0 | 118 |
-| §7 Risk Lab | 98 | 3 | 1 | 6 | 108 |
+| §6 Research Workbench | 113 | 5 | 0 | 0 | 118 |
+| §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
 | §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
@@ -53,7 +53,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **479** | **36** | **9** | **12** | **536** |
+| **Total** | **486** | **30** | **8** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -262,7 +262,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Multi-objective | Done | `test_nsga2_searches_two_objectives_reproducibly_and_its_front_is_non_dominated`; `test_a_multi_objective_study_stores_its_front_tested_once_each`; `test_a_multi_objective_study_through_the_api_and_its_registration` | NSGA-II over two objectives; the non-dominated front is stored and each member tested out of sample once. |
 | Parallel trials | Done | `studies.py:180-181`; `study.py:152`; `test_optimization.py:359` | `parallelism` is API only. |
 | Early stopping | Done | `optimizers.py:113`, `:271`; `test_optimization.py:395`, `:408` | Successive halving and Hyperband prune. TPE does not. |
-| Search-space visualisation | Partial | `OptimizationSection.tsx:450`, `:540` | Best-so-far and importance. No plot of trials over parameter values; `ParameterSurface` renders grid runs only. |
+| Search-space visualisation | Done | `OptimizationSection.tsx:1122` (`ParameterPlots`), best-so-far and importance | Objective by parameter value for every searched parameter, best objective after each trial, and parameter importance. The earlier note predated `ParameterPlots` (`2e31459`). |
 | Objectives list | Done | `test_the_new_objectives_measure_a_window_as_the_comparison_does`; `test_tpe_gp_and_nsga2_studies_search_the_new_objectives`; `test_costs_per_traded_notional_cannot_rank_trials_but_costs_per_year_can` | Sharpe, Sortino, drawdown, turnover, cost-adjusted CAGR, prediction (directional) error and transaction costs in bps of equity per year. |
 | Constraints against unrealistic results | Done | `study.py:96`; `test_optimization.py:488`; `OptimizationSection.tsx:229` | Infeasible trials are never best. |
 
@@ -276,7 +276,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Dataset version | Done | `experiments.py:1484-1487` | Normal runs read current data and record its version. |
 | Code revision | Done | `provenance.py:82`; `experiments.py:1477` | Empty under Compose unless `QUANTA_GIT_COMMIT` is set. |
 | Model configuration | Done | `spec.py:107` | |
-| Feature configuration | Partial | `backend/quanta/domain/analytics.py:32`, `:135` | Only the moving-average window. No feature config object. |
+| Feature configuration | Done | `features.py:59`, `:156`; `spec.py:221`; `contracts/ids.py` `configuration`; `test_features.py` | Declared feature columns (sma, ema, momentum, volatility, z-score, RSI, lag on close, volume or returns), causal, in `config_sha256` when set. Declared through the API; the composer keeps a declared list but has no editor for new ones. |
 | Execution configuration | Done | `spec.py:154` | |
 | Evaluation configuration | Done | `spec.py:182` | |
 | Random seed | Done | `experiments.py:1502` | |
@@ -342,7 +342,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Research Overview | Done | `workbench/OverviewPanel.tsx`; `test_the_overview_counts_every_experiment_and_lists_the_newest_runs` | `/workbench`: counts of experiments, runs, studies, walk-forward results, models and artifacts, and the newest runs. |
 | Experiment Explorer | Done | `App.tsx:100`, `:104`; `ResearchHome.tsx:73` | |
 | Experiment Configuration | Done | `App.tsx:101` (`NewExperiment`) | |
-| Hyperparameter Optimization | Partial | `/workbench/studies` (`StudiesPanel.tsx`); `test_studies_lists_every_study_with_its_settings_best_trial_and_diagnostics`; `OptimizationSection.tsx:152-204` | A Workbench tab across experiments; studies start from the experiment page. The form sets parallelism and wall time; halving settings and the cost multiplier are API-only. |
+| Hyperparameter Optimization | Done | `/workbench/studies` (`StudiesPanel.tsx`); `OptimizationSection.tsx:471`, `:512` | A Workbench tab across experiments; studies start from the experiment page. The form sets parallelism, wall time, retries, GP settings, halving rate and first rung (halving, Hyperband) and the cost multiplier (cost-adjusted return). |
 | Walk-Forward Validation | Done | `/workbench/walk-forward` (`WalkForwardPanel.tsx`); `test_walk_forward_lists_completed_runs_with_their_out_of_sample_aggregate` | A Workbench tab across experiments. |
 | Experiment Comparison | Done | `App.tsx:102` | |
 | Model Registry | Done | `App.tsx:107-110` | |
@@ -355,7 +355,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Multiple optimization algorithms | Done | `study.py:85` | Seven, GP included (labs M15A). |
 | Nested WFV without leakage | Done | `test_nested_validation.py:333`, `:375`; `test_optimization.py:604` | |
-| Complete lineage metadata | Partial | §6.2D; `test_the_run_detail_returns_its_output_artifact_references`; `contracts/ids.py` | Artifact references are served and runs carry stable configuration and environment IDs. No feature configuration object, and the commit is empty unless the image build passes `QUANTA_GIT_COMMIT`. |
+| Complete lineage metadata | Partial | §6.2D; `test_the_run_detail_returns_its_output_artifact_references`; `contracts/ids.py` | Artifact references are served; runs carry stable configuration (features included) and environment IDs. The commit is empty unless the image build passes `QUANTA_GIT_COMMIT`. |
 | Compare across versions | Done | `comparison.py:207`; `test_runs_offered_for_comparison_can_be_compared_across_experiments`; `/workbench/comparisons`; `ModelCompare.tsx` | Runs of any experiment or strategy version, and model versions side by side. |
 | Models registered and versioned | Done | `model_registry.py:805`, `:841`; `test_model_registry.py:139` | |
 | Environments reconstructed | Partial | `provenance.py:137` | Recorded, not rebuildable. Rebuilding needs a container runtime: a user decision is pending. |
@@ -377,7 +377,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Max drawdown, recovery time | Done | `performance.py:25`; `test_drawdown_and_recovery_by_hand` | |
 | VaR, ES | Done | `tail.py:70`, `:110`, `:120`, `:159`; `test_normal_var_and_es_match_scipy` | Historical, normal, Cornish-Fisher, Student t, Monte Carlo. |
 | Gross, net exposure, leverage | Done | `portfolio.py:263`, `:280-284`; `test_weights_and_exposures_reconcile_by_hand` | |
-| Concentration: asset, sector, industry, factor | Partial | `portfolio.py:308`, `:323-324`; `econometrics.py:222` | No industry field. Factor HHI only in the factor section. |
+| Concentration: asset, sector, industry, factor | Done | `portfolio.py:77`, `:218`; `test_risk_dcc.py:116`; factor HHI in the factor section | HHI and effective number by position, asset class, sector, industry and currency; factor concentration in the factor section. `industry` is stored only when given, so old portfolio digests hold. |
 | Days to liquidate, liquidity-adjusted loss | Done | `liquidity.py:134`, `:425` | |
 | Portfolio and asset level | Done | `report.py:153`, `:189`, `:241`; `factors.py:292`; `scenarios.py:236` | |
 
@@ -411,7 +411,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Multivariate Student t | Done | `montecarlo.py:146`; `test_the_student_t_model_keeps_the_sample_covariance` | |
 | GARCH | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_garch_recovers_known_parameters`; `test_garch_respects_the_stationarity_constraint`; `labs.spec.ts` ("the risk lab fits a GARCH Monte Carlo…") | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
 | Regime switching | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_regime_switching_recovers_known_parameters`; `test_regime_paths_follow_the_transition_matrix` | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
-| Stochastic correlation | Missing | `montecarlo.py:63` | One fixed ρ override only. |
+| Stochastic correlation | Done | `mcmodels.py:415`, `:455`; `test_risk_dcc.py:41-101` | DCC-GARCH (`dcc_garch`, Engle 2002): each path carries its own Q_t, so the simulated correlation changes along the path. Parameter recovery from a simulated DCC process; correlation override sets the long-run target. |
 | Copulas | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_copula_kendalls_tau_is_two_over_pi_arcsin_rho`; `test_t_copula_recovers_its_degrees_of_freedom_and_correlation` | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
 | Jump diffusion | Done | `risk/montecarlo.py:64` (`FITTED_MODELS`); `test_jump_diffusion_matches_its_closed_form_moments`; `test_the_threshold_estimator_recovers_known_jumps` | Fitted to the portfolio's history; the fit is recorded in the report's methodology. |
 | Return distributions | Done | `montecarlo.py:251`; `MonteCarloPage.tsx:105` | |
@@ -459,7 +459,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 | Participation-rate constraints | Done | `liquidity.py:119`, `:454` | |
 | Expected liquidation duration | Done | `liquidity.py:134`, `:202` | |
 | Market impact | Done | `liquidity.py:141`; `test_days_to_liquidate_and_square_root_impact_match_their_formulas` | Uncalibrated coefficient. |
-| Transaction costs | Partial | `liquidity.py:141`, `:149` | Half-spread and impact. No commission or fee input. |
+| Transaction costs | Done | `liquidity.py:162`, `:485`; `test_risk_dcc.py:105` | Half-spread, square-root impact and an optional `commission_bps` on |MV| per assessed position. Unset commission is left out of the stored configuration. |
 | Liquidity deterioration scenarios | Done | `liquidity.py:438`; `test_liquidity_deterioration_through_the_scenario_constraints` | |
 | Conventional VaR | Done | `report.py:401`; `liquidity.py:490` | |
 | Liquidity-adjusted VaR | Done | `liquidity.py:384`; `test_bangia_lvar_on_a_small_portfolio_by_hand` | |
@@ -491,7 +491,7 @@ Short paths: `performance.py`, `tail.py`, `portfolio.py`, `montecarlo.py`, `scen
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| One engine, defined units and dependencies | Partial | `scenarios.py:84`, `:107`, `:124`, `:194`, `:378`; `report.py:413` | The PRD example ships as a template. One scenario drives repricing, stressed VaR and liquidity. Monte Carlo (`report.py:384`) and counterparty (`report.py:444`) ignore it. Dependencies are recorded, not applied. One scenario per report. |
+| One engine, defined units and dependencies | Done | `scenarios.py:84`, `:378`; `report.py:497`; `counterparty.py:630`, `:709`; `test_risk_dcc.py:174-210` | One scenario drives repricing, stressed VaR, liquidity, the Monte Carlo (volatility scaling, correlation override, instant shock) and the counterparty section (spreads, volatility, factor correlation, discount rate). Units are fixed per shock; dependencies are recorded and, by stated rule, never derived. Several conditions are evaluated as several reports and compared. |
 
 ### §7.3 Panels
 
