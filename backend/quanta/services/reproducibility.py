@@ -50,6 +50,8 @@ KINDS: dict[str, str] = {
     # a model version's approval with the thresholds the gate applied.
     artifacts.SIMULATED_EXECUTION: "Simulated execution",
     "model_approval": "Model approval record",
+    # Labs item 11: a stream pipeline run, its document kept by content (services/streams.py).
+    datasets.STREAM_RUN: "Stream pipeline run",
 }
 Kind = Literal[
     "run_results",
@@ -60,6 +62,7 @@ Kind = Literal[
     "model_deletion",
     "simulated_execution",
     "model_approval",
+    "stream_run",
 ]
 assert set(get_args(Kind)) == set(KINDS), "Kind and KINDS name the same kinds"
 LIST_LIMIT, LIST_MAX = 200, 500
@@ -68,7 +71,7 @@ LIST_LIMIT, LIST_MAX = 200, 500
 RUN_REF = re.compile(r"researchrun:([0-9a-f-]{36})#results")
 MODEL_REF = re.compile(r"modelversion:([0-9a-f-]{36})#evaluation")
 RISK_REF = re.compile(r"riskreport:([0-9a-f-]{36})")
-FILE_REF = re.compile(r"simulations/([0-9a-f]{2})/([0-9a-f]{64})")
+FILE_REF = re.compile(r"(simulations|streams)/([0-9a-f]{2})/([0-9a-f]{64})")
 
 RECEIPT = (
     "This artifact's bytes are not kept: its SHA-256 is a receipt that proves what left "
@@ -282,10 +285,11 @@ def _bytes(db: Session, owner: str, row: Artifact) -> bytes:
             {"config": report.config, "results": report.results, "methodology": report.methodology}
         )
     if match := FILE_REF.fullmatch(ref):
-        if match.group(2) != row.sha256:
+        folder, prefix, sha256 = match.groups()
+        if sha256 != row.sha256:
             raise HTTPException(409, MISMATCH)
         try:
-            return (STORAGE / "simulations" / match.group(1) / match.group(2)).read_bytes()
+            return (STORAGE / folder / prefix / sha256).read_bytes()
         except OSError:
             raise HTTPException(409, GONE) from None
     raise HTTPException(409, RECEIPT)

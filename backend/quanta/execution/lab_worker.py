@@ -47,6 +47,10 @@ def runner(kind: str):
         from quanta.services import ingestion
 
         return ingestion.run_job
+    if kind == labjobs.STREAM:
+        from quanta.services import streams
+
+        return streams.run_job
     raise ValueError(f"unknown lab job kind {kind!r}")
 
 

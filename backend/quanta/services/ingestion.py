@@ -807,20 +807,22 @@ def delete(db: Session, owner: str, job_id: str) -> None:
 
 
 def usage(db: Session, owner: str) -> dict:
-    """What an owner keeps and may keep: bytes (stored market simulations included),
-    counts and ingestion limits."""
+    """What an owner keeps and may keep: bytes (stored market simulations and stream runs
+    included), counts and ingestion limits."""
     found = datasets.usage(db, owner)
     caps = limits(owner)
     return {
         "guest": caps["guest"],
         "bytes": {
-            k: found[k] for k in ("datasets", "staging", "simulations", "used", "cap", "free")
+            k: found[k]
+            for k in ("datasets", "staging", "simulations", "streams", "used", "cap", "free")
         },
         "counts": {
             "stores": found["stores"],
             "snapshots": found["snapshots"],
             "blobs": found["blobs"],
             "simulations": found["simulation_count"],
+            "stream_runs": found["stream_run_count"],
             "max_stores": datasets.LIMITS[datasets.STORE],
             "max_snapshots": datasets.LIMITS[datasets.SNAPSHOT],
             "max_simulations": market_sim.limits(owner)["simulations"],

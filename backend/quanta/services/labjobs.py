@@ -60,16 +60,18 @@ from quanta.services import jobs
 log = logging.getLogger("quanta.labs")
 
 SIMULATION, RISK_REPORT, INGESTION = "simulation", "risk_report", "ingestion"
+STREAM = "stream"  # a stream pipeline run (services/streams.py)
 RESEARCH_RUN = "research_run"
-KINDS = (SIMULATION, RISK_REPORT, INGESTION)
+KINDS = (SIMULATION, RISK_REPORT, INGESTION, STREAM)
 ALL_KINDS = (RESEARCH_RUN, *KINDS)
 NOUN = {
     SIMULATION: ("simulation", "simulations"),
     RISK_REPORT: ("risk report", "risk reports"),
     INGESTION: ("ingestion", "ingestions"),
+    STREAM: ("stream run", "stream runs"),
     RESEARCH_RUN: ("research run", "research runs"),
 }
-PREFIX = {SIMULATION: "SIM", RISK_REPORT: "RISK", INGESTION: "INGEST"}
+PREFIX = {SIMULATION: "SIM", RISK_REPORT: "RISK", INGESTION: "INGEST", STREAM: "STREAM"}
 
 QUEUED, RUNNING, CANCELLING = jobs.QUEUED, jobs.RUNNING, jobs.CANCELLING
 COMPLETED, FAILED, CANCELLED = "completed", "failed", "cancelled"
@@ -149,6 +151,8 @@ POLICIES: dict[str, Policy] = {
     RISK_REPORT: _policy(RISK_REPORT, 300, 120, 2, 2),
     # An attempt that dies resumes from the ingestion's last saved page.
     INGESTION: _policy(INGESTION, 900, 120, 3, 2),
+    # A run is bounded by its own event and wall-clock limits well inside this.
+    STREAM: _policy(STREAM, 120, 60, 2, 2),
 }
 
 
@@ -233,6 +237,7 @@ def result_link(kind: str, subject_id: str) -> str:
         SIMULATION: f"/api/v1/simulator/markets/{subject_id}",
         RISK_REPORT: f"/api/v1/risk/reports/{subject_id}",
         INGESTION: f"/api/v1/data/jobs/{subject_id}",
+        STREAM: f"/api/v1/data/streams/runs/{subject_id}",
         RESEARCH_RUN: f"/api/v1/research/runs/{subject_id}",
     }[kind]
 

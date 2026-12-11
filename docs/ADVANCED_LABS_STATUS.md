@@ -585,27 +585,27 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Parquet | Done | `adapters.py:302`; `test_data_ingestion.py:379` | |
 | REST APIs | Done | `adapters.py:363`; `test_data_ingestion.py:191` | API only, off unless `QUANTA_INGEST_REST_HOSTS` is set. No UI form. |
 | Database connections | Missing | `adapters.py:55` | |
-| Streaming interfaces | Missing | `adapters.py:55` | |
+| Streaming interfaces | Partial | `services/streams.py`; `streaming/sources.py`; `test_streams_api.py` | Stream pipelines read simulated, replayed and hand-written events and can write a dataset version ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). No adapter for an external live stream. |
 | User-defined providers | Partial | `adapters.py:150` (`SourceAdapter`); `market_data.py:38` | Extensible in code. Users cannot register a provider. |
 | No single hard-coded provider | Done | `market_data.py:122`; `adapters.py:438` | |
 
 ### §8.2E Streaming pipelines
 
-No streaming pipeline exists. Batch ingestion has some of the same checks.
+Pipelines are JSON graphs of one source, stages and sinks, run on a virtual clock as queued lab jobs ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). Sources are simulated, replayed or hand-written; there is no live external connection.
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Event ingestion | Missing | `ingestion.py:262` reads paged batches | No stream, subscription or event bus. |
-| Timestamp normalisation | Partial | `ingest.py:172`; `test_data_ingestion.py:315` | Batch only. |
-| Schema validation | Done | `quality.py:1064`; `test_data_quality.py:655`, `:826` | Enforced on write, and stored as the `schema` rule at every write with the schema version and the ingestion's `validate_schema` step. |
-| Duplicate detection | Partial | `ingest.py:293`; `test_data_ingestion.py:315` | Batch only. |
-| Out-of-order handling | Partial | `ingest.py:323-327` | Batch rows are counted and sorted. No watermark. |
-| Retry policies | Partial | `adapters.py:116`, `:134`; `test_data_ingestion.py:191` | Batch REST fetch only. |
-| Backpressure | Missing | `ingestion.py:320` | A time-budget pause is not backpressure. |
-| Dead-letter handling | Partial | `ingest.py:247`; `ingestion.py:450`; `api/routes/datasets.py:357` | Batch-job dead letters. |
-| Consumer monitoring | Missing | `ingestion.py:145` | Batch-job status only. |
-| Integrate with Market Simulator | Missing | `backend/quanta/domain/marketsim/config.py` has no data input | The simulator uses its own event heap. |
-| Simulated streams and historical replay first | Missing | — | Market-sim `replay` re-runs a stored simulation; nothing streams. |
+| Event ingestion | Done | `streaming/sources.py`; `services/streams.py`; `test_streaming.py`; `test_streams_api.py` | Simulated, replayed and inline sources. No live subscription (PRD allows simulated and replay first). |
+| Timestamp normalisation | Done | `streaming/events.py`; `runner.py` (`NormalizeTime`); `test_streaming.py` | ISO-8601 or epoch seconds to UTC ms; naive times read in a configured zone or dead-lettered. |
+| Schema validation | Done | `streaming/events.py` (`market_events_v1`); `test_streaming.py`; `test_streams_api.py` | Rejections are dead letters with a reason; a dataset sink records the stage as its write-time schema check. |
+| Duplicate detection | Done | `runner.py` (`Dedup`); `test_streaming.py` | By id or content within an event-time window; conflicting repeats dead-lettered. |
+| Out-of-order handling | Done | `runner.py` (`Watermark`); `test_streaming.py` | Watermark reordering, allowed lateness, a `late` side output. |
+| Retry policies | Done | `spec.py` (`RetrySpec`); `runner.py`; `test_streaming.py` | Bounded attempts with exponential backoff on the virtual clock. |
+| Backpressure | Done | `spec.py` (`QueueSpec`); `runner.py`; `test_streaming.py` | Bounded queues with block, shed-newest and shed-oldest policies; blocked ticks and lag measured. |
+| Dead-letter handling | Done | `streaming/events.py` (`REASONS`); `runner.py`; `test_streaming.py` | 15 reasons; counts exact, 500 kept per run. |
+| Consumer monitoring | Done | `runner.py` (stage metrics, timeline); `GET /data/streams/runs/{id}` | Per-stage throughput, queue depth, lag, shed, retries, watermarks; timeline of 200 points. |
+| Integrate with Market Simulator | Done | `streaming/market.py`; `marketsim/config.py` (`ExternalStream`); `simulation.py`; `test_streaming_market.py`; `test_streams_api.py` | A simulator sink makes an external participant's flow; the simulation records the run as its origin. Configurations without a stream keep their digests. |
+| Simulated streams and historical replay first | Done | `streaming/sources.py` | Simulated streams labelled synthetic; replays keep the replayed version's label. |
 
 ### §8.2F Data quality
 
@@ -864,7 +864,7 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 8. **Done (`6e48eb9`). Corporate actions and sectors** (P1; §8.2B, §8.2C). Rights issues, mergers, acquisitions and spin-offs on the synthetic corporate-events fixture; point-in-time sectors.
 9. **Definition-of-Done gates** (§17, §16, §12). Done: the exercises web page (`b6d1f22`) and CI with `pip-audit` and `npm audit` (`0d7903d`). Done (`22efb6b`): simulations, risk reports and ingestion run as lab jobs (`labjob`, migration 0011) with deadlines, cancellation, idempotency and their own slots, so they do not block research runs; the web app shows their progress and a Cancel job button.
 10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Done (`ee6acc1`): GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Done (`9ed8796`): adverse-selection and order-flow-imbalance metrics. Done (`0242cb4`): approval thresholds on drawdown, DSR and PBO; the `sma_{window}` feature schema; drawdown duration and recovery, transaction costs and directional ML metrics in the comparison; comparison of any run or dataset version in the UI; prediction-error and transaction-cost objectives; output artifacts on runs; simulated executions linked to runs. Done (`48b49bb`): opt-in quality rules (robust outliers, KS and PSI distribution drift with a sample-size bound, historical revisions, cross-asset consistency, market calendar, trading session, schema), versioned per-dataset rule configuration, the rule catalog and the drift view. Done (`f469123`): the rule editor and drift panel on the Quality page.
-11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). A simulated and replay event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, feeding the market simulator, plus the Streaming Monitor and Pipeline Designer pages. A simplified FVA (done, `ee6acc1`). Resizable panels, persisted layouts, shortcuts and exports on lab pages.
+11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). Done (commit pending): a simulated, replayed and hand-written event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, run as a lab job, writing a dataset version or feeding the market simulator. To do: the Streaming Monitor and Pipeline Designer pages. A simplified FVA (done, `ee6acc1`). Resizable panels, persisted layouts, shortcuts and exports on lab pages.
 12. **Done (`55746ee`). Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab. Research Overview, Hyperparameter Optimization and Walk-Forward Validation (§6.3) are tabs of it; `/lab` redirects to `/workbench/sandbox`.
 
 ## Needs a user decision

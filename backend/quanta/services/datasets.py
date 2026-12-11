@@ -140,6 +140,8 @@ INGESTION_JOB = "ingestion_job"
 # A stored market simulation (services/market_sim.py): its result file counts toward the
 # same byte quota (labs M13).
 SIMULATION = "market_simulation"
+# A stored stream pipeline run (services/streams.py): its document counts the same way.
+STREAM_RUN = "stream_run"
 REFERENCE = (
     ("securities", Security),
     ("symbol_history", SymbolHistory),
@@ -1372,7 +1374,12 @@ def describe_snapshot(version: DatasetVersion, pin: dict) -> dict:
 # ---------------------------------------------------------------- ingested versions (M5)
 
 ADAPTER_VERSION = 1
-SOURCES = {"csv": "a CSV upload", "parquet": "a Parquet upload", "rest": "a REST source"}
+SOURCES = {
+    "csv": "a CSV upload",
+    "parquet": "a Parquet upload",
+    "rest": "a REST source",
+    "stream": "a stream pipeline",
+}
 
 
 def ingested_label(fmt: str, synthetic: bool) -> str:
@@ -1475,12 +1482,20 @@ def register_ingested(
     source: dict,
     steps: list[dict],
     job_id: str,
+    parents: list[dict] | None = None,
+    before_commit=None,
 ) -> dict:
     """Register ingested bars as a new immutable version of a user-supplied store.
 
     `bars` are deduplicated and ordered (`domain/data/ingest.assemble`). Content equal to
     an existing version of the dataset registers nothing and returns that version, with
-    `unchanged` true. Version numbers are never reused, even after a delete."""
+    `unchanged` true. Version numbers are never reused, even after a delete. `parents`
+    are the versions the bars were derived from (a stream pipeline's replayed source).
+
+    `before_commit(result)`, when given, runs in the same transaction just before the
+    version is committed (a stream run adds its own row and closes its job there, so
+    the version, the run and the job's close commit together or not at all). It is not
+    called when the content is unchanged: nothing is written then."""
     dataset = ingestion_target(db, owner, name, dataset_id)
     fmt, synthetic = settings["format"], bool(settings.get("synthetic"))
     rows = [{field: bar[field] for field in INGESTED_TYPES} for bar in bars]
@@ -1569,7 +1584,7 @@ def register_ingested(
             "source_ids": source["ids"],
             "provenance": "user-supplied",
             "schema_version": SCHEMA_VERSION,
-            "parents": [],
+            "parents": parents or [],
             "previous": _version_ref(previous) if previous else None,
             "code_revision": code,
             "adjustment": "None: raw records only. Adjusted views are computed on read.",
@@ -1594,16 +1609,7 @@ def register_ingested(
     db.add(version)
     db.add(link)
     _add_reference_rows(db, dataset.id, reference)
-    with blob_store.BLOBS.guard():
-        blob_store.BLOBS.put(bars_bytes)
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            raise HTTPException(
-                409, "The dataset changed while this version was registered. Resume the job."
-            ) from None
-    return {
+    result = {
         "dataset_id": dataset.id,
         "number": number,
         "version_id": version.id,
@@ -1611,6 +1617,23 @@ def register_ingested(
         "unchanged": False,
         "quality": checked["status"],
     }
+    with blob_store.BLOBS.guard():
+        blob_store.BLOBS.put(bars_bytes)
+        if before_commit is not None:
+            try:
+                before_commit(result)
+            except BaseException:
+                db.rollback()
+                collect(db, {bars_sha})  # unless a committed version shares it
+                raise
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                409, "The dataset changed while this version was registered. Resume the job."
+            ) from None
+    return result
 
 
 def _default_universe() -> dict:
@@ -1921,21 +1944,21 @@ def _owner_blobs(db: Session, owner: str) -> dict[str, int]:
     return blobs
 
 
-def _owner_simulations(db: Session, owner: str) -> tuple[dict[str, int], int]:
-    """The owner's stored simulation results, each distinct file once, and their count."""
+def _owner_results(db: Session, owner: str, kind: str) -> tuple[dict[str, int], int]:
+    """The owner's stored results of one kind (market simulations, stream runs), each
+    distinct file once, and their count."""
     rows = db.exec(
-        select(Artifact.sha256, Artifact.size).where(
-            Artifact.owner == owner, Artifact.kind == SIMULATION
-        )
+        select(Artifact.sha256, Artifact.size).where(Artifact.owner == owner, Artifact.kind == kind)
     ).all()
     return {sha: int(size or 0) for sha, size in rows}, len(rows)
 
 
 def usage(db: Session, owner: str, exclude_job: str | None = None) -> dict:
-    """Retained bytes, each blob counted once, plus staged ingestion files and stored
-    market simulations (each result file counted once)."""
+    """Retained bytes, each blob counted once, plus staged ingestion files, stored
+    market simulations and stored stream runs (each result file counted once)."""
     blobs = _owner_blobs(db, owner)
-    results, simulations = _owner_simulations(db, owner)
+    results, simulations = _owner_results(db, owner, SIMULATION)
+    runs, stream_runs = _owner_results(db, owner, STREAM_RUN)
     staging = sum(
         blob_store.SCRATCH.size(job.id)
         for job in ingestion_jobs(db, owner)
@@ -1948,12 +1971,14 @@ def usage(db: Session, owner: str, exclude_job: str | None = None) -> dict:
     )
     stored = sum(blobs.values())
     simulated = sum(results.values())
-    used = stored + staging + simulated
+    streamed = sum(runs.values())
+    used = stored + staging + simulated + streamed
     cap = quota(owner)
     return {
         "datasets": stored,
         "staging": staging,
         "simulations": simulated,
+        "streams": streamed,
         "used": used,
         "cap": cap,
         "free": max(0, cap - used),
@@ -1961,9 +1986,10 @@ def usage(db: Session, owner: str, exclude_job: str | None = None) -> dict:
         "stores": counts.get(STORE, 0),
         "snapshots": counts.get(SNAPSHOT, 0),
         "simulation_count": simulations,
-        # Dataset blobs and simulation results live in different stores; a digest names
-        # one file whichever it is.
-        "_hashes": {**blobs, **results},
+        "stream_run_count": stream_runs,
+        # Dataset blobs, simulation results and stream runs live in different stores; a
+        # digest names one file whichever it is.
+        "_hashes": {**blobs, **results, **runs},
     }
 
 
@@ -1985,7 +2011,8 @@ def ensure_room(
             409,
             f"This owner's data uses {_megabytes(current['used'])} of its "
             f"{_megabytes(current['cap'])} quota, and {_megabytes(size)} more does not fit. "
-            "Delete datasets, versions, ingestion jobs or market simulations to make room.",
+            "Delete datasets, versions, ingestion jobs, market simulations or stream runs to "
+            "make room.",
         )
 
 

@@ -18,6 +18,7 @@ export const ARTIFACT_KINDS = [
   "model_deletion",
   "simulated_execution",
   "model_approval",
+  "stream_run",
 ] as const;
 
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
@@ -32,6 +33,7 @@ export const ARTIFACT_KIND_LABELS: Record<ArtifactKind, string> = {
   model_deletion: "Model deletion record",
   simulated_execution: "Simulated execution",
   model_approval: "Model approval record",
+  stream_run: "Stream pipeline run",
 };
 
 export type ArtifactSummary = {

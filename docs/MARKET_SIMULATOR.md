@@ -257,6 +257,27 @@ The book's own refusals (tick, lot, post-only crossing, not amendable) are recor
 - **Leaving continuous trading** (a call, a halt or the close) cancels every waiting stop and every pegged order, an agent's or the user's, with `CONTINUOUS_ONLY` (107), or `SESSION_CLOSED` at the close: neither has a price a call can use. Other resting orders move to the call as before.
 - **Results.** The user is a participant like the agents, with kind `user`, its own account and outcomes. `user.orders` is the blotter: each order's status, reason, fills, average price, fees and book order ids. `user.events` is the order-event tape: `accepted`, `rejected`, `fill`, `amended`, `amend_rejected`, `cancel_rejected`, `cancelled`, `repriced`, `triggered` and `moved_to_call`, each with its time, price, quantity, open quantity and reason code.
 
+### An external event stream
+
+`external` adds one more participant after the agents and the scripted user: the background flow of a stream pipeline's simulator sink ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). It has kind `external`, its own account and at most 5,000 events, in time order. Each event reaches the exchange at `at_ms` with no delay. The agents see it only through the book and the tape.
+
+| Event | Fields | What the exchange receives |
+| --- | --- | --- |
+| `trade` | `at_ms`, `side`, `price`, `quantity` | An IOC order at the price |
+| `quote` | `at_ms`, `bid`, `bid_quantity`, `ask`, `ask_quantity` | The stream's resting bid and ask, cancelled and replaced by the next quote. A side with no price or quantity rests nothing. |
+
+**Mapping a stream** (`domain/data/streaming/market.py`).
+
+- **Symbol.** One symbol is replayed: the sink's `symbol`, or the first one seen. Events of other symbols are counted and left out.
+- **Time.** Each event's time from the first, divided by `time_compression`, is its time after the open. Events after the close, bars with no volume and events past the 5,000th are counted and left out.
+- **Grid.** Prices go to integer price units on the tick grid and quantities to whole lots. A quote that crosses on the grid is left out.
+- **Bars.** A bar becomes one print at its close, in its direction (a buy when it closed at or above its open), of its volume capped at 1,000 units.
+- **Reference price.** The first mapped event sets the configuration's reference price, so the price bands sit around the stream.
+
+**Digests.** A configuration without `external` leaves it out of its dump, so every configuration made before streams keeps its configuration and result digests (`test_streaming_market.py` pins both for the default configuration and a scripted user). With a stream, the result has an `external` block (events, trades, quotes) inside the result digest.
+
+**Provenance.** A simulation queued from a stream run (`POST /api/v1/data/streams/runs/{id}/simulations`) records `origin`: the run id, the sink and the run's digest. `origin` is kept in the stored simulation's provenance, outside the configuration and its digest, and shown in its summary.
+
 ## Sessions
 
 The session (`session`) runs these phases in order:

@@ -822,7 +822,7 @@ def test_the_simulation_loop_and_monte_carlo_stop_at_their_safe_points():
 
 def test_policies_list_every_kind_and_guests_get_less(client):
     found = ok(client.get(f"{JOBS}/policies"))
-    assert set(found["kinds"]) == {"research_run", "simulation", "risk_report", "ingestion"}
+    assert set(found["kinds"]) == {"research_run", "simulation", "risk_report", "ingestion", "stream"}
     assert found["wait_seconds"] == labjobs.WAIT_SECONDS
     for kind in labjobs.KINDS:
         rule = labjobs.policy(kind)

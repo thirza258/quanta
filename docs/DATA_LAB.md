@@ -631,10 +631,114 @@ The Financial Data Lab (`/data-lab`, in the Research platform navigation group) 
 
 Synthetic data carries a "Synthetic — not historical" badge everywhere it appears, and a page notice when any dataset is synthetic; user-supplied data carries "User-supplied — unverified". The badge always has words and a symbol, never colour alone. The client is `features/data/api/client.ts`; uploads send the raw file with a 120 s timeout. The page logic (diff rows, pager, badge, lineage, as-of, action terms, factors, validation, universes and the store-run request) is tested in `features/data/**/*.test.ts`.
 
+## Streaming pipelines
+
+PRD §8.2E. A pipeline is configuration, not code: a JSON graph of one source, stages and sinks, run deterministically on a virtual clock as a queued lab job. The domain code is `backend/quanta/domain/data/streaming/`; the service is `backend/quanta/services/streams.py`. The initial version streams simulated events, replayed dataset versions and hand-written events. It has no live external connection.
+
+### The specification
+
+`{"tick_ms", "nodes": [...], "edges": [...]}`. Each node has an `id` and a `type`. An edge joins `source` to `target`, from the `out` port or, for a watermark stage, from its `late` side output.
+
+- **Graph rules.** Node ids are unique. There is exactly one source and at least one sink. A source has no input and a sink no output. Every other node has exactly one input (no merges) and at least one output. Every node is reachable from the source, and there is no cycle.
+- **Order rules.** Deduplication, watermarks, the dataset sink and the simulator sink need a `normalize_time` stage upstream; the two sinks also need `validate_schema` upstream, so they only ever see well-formed events.
+- **Bounds.** At most 20 nodes, 40 edges and 1,000 inline events; queues of at most 100,000 events.
+- `POST /api/v1/data/streams/validate` returns every problem as `{path, message}` without running anything, and the stages' order when the specification is valid. A run with an invalid specification gets 422 with the same list.
+
+### Events
+
+An event is a flat record: `id`, `kind` (`trade`, `quote` or `bar`), `symbol`, `time` and the kind's fields. The declared schema `market_events_v1` requires:
+
+| Kind | Fields |
+| --- | --- |
+| `trade` | `price` (positive), `size` (positive), `side` (`buy` or `sell`) |
+| `quote` | `bid` and `ask` (positive), `bid_size` and `ask_size` (at or above 0); bid below ask |
+| `bar` | `open`, `high`, `low`, `close` (positive), `volume` (at or above 0); high at or above low, open and close between them |
+
+In flight, an event also carries the source's sequence number, the virtual time it arrived at and, once `normalize_time` has read it, its event time in UTC milliseconds.
+
+### Sources
+
+| Type | What it emits |
+| --- | --- |
+| `simulated` | Seeded synthetic trades, quotes and bars: a random walk per symbol, delivered with network latency and jitter, so out of order. Optional faults, as shares of the events: duplicates, conflicting duplicates, malformed events, naive local times and late arrivals. Labelled "Simulated stream: synthetic events generated in code, not market data." |
+| `replay` | A stored version's bars, one event per bar at its session close, ordered by (event time, security). `speed` maps event time to virtual time; without it every event arrives at once. Only the owner's own stores can be replayed (another owner's id is a 404, as for every dataset read). Labelled as a replay of the version's own label, so a synthetic fixture stays synthetic. |
+| `inline` | Hand-written events, each with its arrival time. Labelled as hand-written, not market data. |
+
+### Stages
+
+| Type | What it does |
+| --- | --- |
+| `validate_schema` | Checks each event against `market_events_v1` for the kinds it accepts. A rejection is a dead letter with its reason. |
+| `normalize_time` | Reads `time` as ISO-8601 or epoch seconds into UTC milliseconds. A time without a zone is read in the stage's `timezone`, or rejected as `naive_timestamp` when it has none. A date alone is not an event time. |
+| `dedup` | Drops a repeat of a key (`id`, or the whole `content`) seen within `window_ms` of event time. With the id as key, a repeat whose content differs is a `duplicate_conflict` dead letter, and the first is kept. |
+| `watermark` | Reorders by event time behind a watermark: the largest event time seen minus `max_out_of_orderness_ms`. Buffered events before the watermark are released in (event time, arrival) order. An event behind the watermark is late by the difference: up to `allowed_lateness_ms` it is emitted at once and flagged late, beyond that it goes to the `late` port. |
+| `inject_faults` | Seeded failures to exercise retries: each attempt fails transiently with `transient_rate`, and an event fails for good with `permanent_rate`. |
+
+Every stage and sink has a bounded input queue (`capacity`, default 1,000) with a policy for when it is full:
+
+- `block` leaves the event with its producer, which stops taking input until there is room. A blocked source falls behind its arrival schedule and its lag grows; nothing is lost.
+- `shed_newest` drops the offered event.
+- `shed_oldest` drops the queue's oldest event and takes the new one.
+
+Dropped events are counted as `shed` on the stage that dropped them. A stage may also have `rate_per_s`, which caps what it takes per tick. A `retry` policy (attempts, initial backoff, multiplier, maximum backoff) holds a transiently failing event and tries again on the virtual clock. The last failure, a permanent failure or a schema rejection sends the event to the dead letters with its stage, reason and attempts.
+
+Dead-letter reasons: `missing_field`, `bad_type`, `non_finite`, `bad_value`, `bad_symbol`, `unknown_kind`, `too_many_fields`, `crossed_quote`, `inconsistent_bar`, `bad_timestamp`, `naive_timestamp`, `out_of_range`, `duplicate_conflict`, `permanent_failure` and `retries_exhausted`. `GET /streams/templates` returns each with its explanation.
+
+### Sinks
+
+- **`preview_sink`** keeps the first `keep` events (at most 200) in the run document.
+- **`dataset_sink`** rolls bar events up to daily bars and registers them as the next version of the owner's user-supplied store named `dataset_name`, creating it on the first run.
+  - **Roll-up.** A bar's session is the UTC date of its event time. Bars of one symbol and session become one bar: the first open, the highest high, the lowest low, the last close and the summed volume. Trades and quotes are counted and left out.
+  - **Labels.** The store is synthetic when the stream was: a simulated source, or a replay of a synthetic version. A replay of a user upload, or hand-written events, stay user-supplied ("provenance not verified by Quanta"). A stream never makes data look historical.
+  - **Lineage.** The version's lineage names the run, the specification's SHA-256 and the run's digest. A replay also names the version it replayed as its parent. The pipeline's `validate_schema` stage is recorded as the write-time schema check, which the `schema` quality rule then reports.
+  - **Unchanged content.** Content equal to an existing version registers nothing, as for any ingestion.
+  - **Limits.** A pipeline writes at most one dataset, and a dataset sink cannot write into a fixture (409).
+- **`simulator_sink`** maps one symbol's events to a market simulation's external event stream ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#an-external-event-stream)) and keeps the resulting configuration in the run. `POST /streams/runs/{id}/simulations` queues that simulation. No simulation starts inside a stream job.
+
+### Runs
+
+`POST /api/v1/data/streams/runs` with `{"spec", "max_events", "title"}` queues a lab job of kind `stream` (LABS_OPERATIONS.md, "Lab jobs"). It answers 201 with the stored run when the job ends within `wait` seconds, and 202 with the job otherwise.
+
+The request is refused before it is queued in these cases:
+
+- an invalid specification (422);
+- a replay of a dataset that is not the owner's (404);
+- a dataset sink naming a fixture (409);
+- the stored-run cap: 50 runs, 10 for a guest (409).
+
+A run reads at most `max_events` source events (at most 5,000) and stops after `QUANTA_STREAM_MAX_WALL_MS` of wall-clock time (20,000 by default). `stop_reason` says which bound stopped it: `max_events`, `wall_time` or `tick_limit`.
+
+**Determinism.** Processing time is a virtual clock that moves in steps of `tick_ms` while anything is queued and jumps to the next arrival otherwise. Nothing sleeps. The wall clock is read only to enforce the bound and never enters the output or the digests. The same specification, seed, input and `max_events` therefore give the same `output_sha256`, `metrics_sha256` and `run_sha256`. A run stopped by the wall clock may stop at a different point each time.
+
+**The run document.** It holds:
+
+- the specification snapshot;
+- each stage's metrics: received, processed and emitted counts, shed events, dead letters by reason, retries, duplicates, late events accepted and dropped, queue depth (final and peak), ticks blocked, lag, throughput and peak rate per second;
+- a timeline of at most 200 points: per stage, processed and emitted events, queue depth, dead letters, late events and watermarks;
+- dead letters and late events (counts exact, up to 500 of each kept);
+- each sink's events and digest;
+- any simulation configuration a simulator sink made ready.
+
+The document is canonical JSON stored under `STORAGE/streams/` by its SHA-256, checked on every read, and counted toward the owner's byte quota (`GET /data/usage`, `bytes.streams`). The run is one `artifact` row (kind `stream_run`) with the specification, source, digests, headline counts and outputs as its provenance. No migration was needed.
+
+**Cancel.** The runner reaches a safe point every 50 ticks, where a cancelled job stops. The run row, a dataset version and the job's close commit in one transaction, so a cancel that arrives while a run is being stored leaves neither the run nor the version.
+
+**Delete.** `DELETE /streams/runs/{id}` removes the run and then its document when no other run names it. A dataset version the run wrote stays; that store has its own delete.
+
+| Method | Path (under `/api/v1/data/streams`) | Status | What it does |
+| --- | --- | --- | --- |
+| GET | `/templates` | 200 | The starting pipelines, node types, dead-letter reasons and a run's limits |
+| POST | `/validate` | 200 | Every problem with a specification, or the stages' order |
+| POST | `/runs` | 201 or 202 | Queue a run |
+| GET | `/runs` | 200 | The owner's runs, newest first |
+| GET | `/runs/{id}` | 200 | A run with its document |
+| POST | `/runs/{id}/simulations` | 201 or 202 | Queue the simulation a simulator sink made ready (`sink` picks one) |
+| DELETE | `/runs/{id}` | 204 | Delete a run |
+
 ## Limits
 
 - **What ingestion reads.** Adapters ingest daily bars, corporate actions (not symbol changes) and financial statements. Universe membership is not ingested: an ingested store has only its derived `ALL` universe. Sectors come only from the synthetic fixture. There is no vendor adapter and no real data.
-- **Streaming basics only.** Ingestion is paged and resumable, not a stream: there is no subscription, no event-time watermark and no Streaming Monitor. The Pipeline Designer (PRD §8.3) is not built either.
+- **Streams are simulated, replayed or hand-written.** There is no live external connection or subscription, and a run is bounded (5,000 source events, 20 seconds of wall-clock time).
 - **Time budget per attempt.** An ingestion job works for at most 60 s (10 s for a guest) and then pauses; a resume continues it.
 - **Corporate actions not modelled.**
   - A spun-off security that does not trade on the ex-date (MSCI's "detached" case).

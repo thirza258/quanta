@@ -11,7 +11,14 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from quanta.domain.marketsim import models
 
@@ -35,6 +42,7 @@ MAX_SIZE = 1_000_000
 MAX_QUANTITY = 1_000_000_000  # the book's
 MAX_USER_ORDERS = 200
 MAX_TICKS = 1_000  # offsets in ticks: limit, stop and peg offsets
+MAX_EXTERNAL_EVENTS = 5_000  # events of an external stream (docs/MARKET_SIMULATOR.md)
 FEE_LIMITS = {"maker_bps": (-10, 100), "taker_bps": (0, 100), "per_order": (0, 1_000_000)}
 
 # Order types by name, with the book's codes.
@@ -406,6 +414,53 @@ class UserParticipant(_Model):
         return self
 
 
+class ExternalEvent(_Model):
+    """One event of an external stream, already on the simulator's grid: a trade (an
+    IOC order at its price) or a quote (the stream's resting bid and ask, replaced by
+    the next quote). A side with no price or no quantity has no resting order."""
+
+    at_ms: AtMs
+    kind: Literal["trade", "quote"]
+    side: Side = "buy"
+    price: int = Field(0, ge=0, le=MAX_PRICE)
+    quantity: int = Field(0, ge=0, le=MAX_QUANTITY)
+    bid: int = Field(0, ge=0, le=MAX_PRICE)
+    bid_quantity: int = Field(0, ge=0, le=MAX_QUANTITY)
+    ask: int = Field(0, ge=0, le=MAX_PRICE)
+    ask_quantity: int = Field(0, ge=0, le=MAX_QUANTITY)
+
+    @model_validator(mode="after")
+    def _shape(self):
+        if self.kind == "trade" and not (self.price and self.quantity):
+            raise ValueError("an external trade needs a price and a quantity")
+        if self.kind == "quote":
+            if not (self.bid and self.bid_quantity) and not (self.ask and self.ask_quantity):
+                raise ValueError("an external quote needs a bid or an ask, with a quantity")
+            if self.bid and self.ask and self.bid >= self.ask:
+                raise ValueError("an external quote's bid must be below its ask")
+        return self
+
+
+class ExternalStream(_Model):
+    """An external event stream (a stream pipeline's simulator sink): the background
+    flow of one more participant, after the agents and the scripted user. Its events
+    reach the exchange at `at_ms`, in order, with no delay; the agents see them only
+    through the book and the tape."""
+
+    kind: Literal["external"] = "external"
+    name: str = Field("External stream", min_length=1, max_length=60)
+    label: str = Field("", max_length=300)  # what the stream is; recorded, not used
+    capital: float = Field(1_000_000.0, gt=0, le=1e12, allow_inf_nan=False)
+    events: list[ExternalEvent] = Field(min_length=1, max_length=MAX_EXTERNAL_EVENTS)
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        times = [event.at_ms for event in self.events]
+        if any(b < a for a, b in zip(times, times[1:])):
+            raise ValueError("external events must be in time order")
+        return self
+
+
 def default_agents() -> list:
     return [
         SymmetricMaker(
@@ -438,6 +493,16 @@ class SimulationConfig(_Model):
     agents: list[Agent] = Field(default_factory=default_agents, min_length=1)
     user: UserParticipant | None = None
     max_events: int = Field(100_000, ge=1)
+    external: ExternalStream | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_stream(self, handler):
+        """Leave `external` out when there is none, so every configuration made before it
+        existed dumps, and so digests, exactly as before."""
+        data = handler(self)
+        if self.external is None and isinstance(data, dict):
+            data.pop("external", None)
+        return data
 
     @model_validator(mode="after")
     def _lots(self):
@@ -450,11 +515,17 @@ class SimulationConfig(_Model):
         names = [agent.name for agent in self.agents]
         if self.user is not None:
             names.append(self.user.name)
+        if self.external is not None:
+            names.append(self.external.name)
         if len(set(names)) != len(names):
-            raise ValueError("agent names, and the user's, must be unique")
+            raise ValueError("agent names, the user's and the external stream's must be unique")
         end_ms = self.session.end_s * 1000
         if self.user is not None and any(a.at_ms > end_ms for a in self.user.orders):
             raise ValueError(f"every user order must be at or before the session's end ({end_ms})")
+        if self.external is not None and self.external.events[-1].at_ms > end_ms:
+            raise ValueError(
+                f"every external event must be at or before the session's end ({end_ms})"
+            )
         return self
 
     @model_validator(mode="after")
@@ -508,6 +579,9 @@ def expected_events(config: SimulationConfig) -> int:
             total += end_ms // agent.interval_ms
     if config.user is not None:
         total += 2 * len(config.user.orders)  # each, and its cancel when a call or the close comes
+    if config.external is not None:
+        # A trade is one order; a quote cancels and replaces both sides.
+        total += sum(1 if e.kind == "trade" else 4 for e in config.external.events)
     return total
 
 

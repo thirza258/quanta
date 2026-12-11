@@ -7,7 +7,7 @@
 import { ApiError, api } from "@/shared/api/client";
 
 export type LabJobKind =
-  "simulation" | "risk_report" | "ingestion" | "research_run";
+  "simulation" | "risk_report" | "ingestion" | "stream" | "research_run";
 
 export type LabJobState =
   "queued" | "running" | "cancelling" | "completed" | "failed" | "cancelled";

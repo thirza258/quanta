@@ -25,6 +25,7 @@ from quanta.api.routes import (
     risk,
     simulator,
     strategies,
+    streams,
     workbench,
     workspace,
 )
@@ -58,6 +59,7 @@ for routes in (
     artifacts,
     workbench,
     model_registry,
+    streams,
     datasets,
     risk,
     simulator,

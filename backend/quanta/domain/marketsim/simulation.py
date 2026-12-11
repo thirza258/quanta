@@ -181,8 +181,22 @@ class Simulation:
             if config.user is not None
             else None
         )
-        # Everyone with an account: the agents, then the scripted user.
-        self.participants = self.agents + ([self.user] if self.user else [])
+        # An external event stream trades as one more participant, after the user.
+        self.external = (
+            UserAccount(
+                len(self.agents) + (self.user is not None), config.external, market.price_scale
+            )
+            if config.external is not None
+            else None
+        )
+        self.external_quotes: dict[int, SimOrder] = {}
+        self.external_counts = Counter()
+        # Everyone with an account: the agents, then the scripted user, then the stream.
+        self.participants = (
+            self.agents
+            + ([self.user] if self.user else [])
+            + ([self.external] if self.external else [])
+        )
         fees = market.fees
         self.maker_fee, self.taker_fee = round(fees.maker_bps * 100), round(fees.taker_bps * 100)
         self.order_fee = fees.per_order
@@ -250,6 +264,9 @@ class Simulation:
             for action in self.user.spec.orders:
                 self.push(action.at_ms, ARRIVAL, "user", action)
         self.push(0, SNAPSHOT, "snapshot")
+        if self.external is not None:
+            for event in self.external.spec.events:
+                self.push(event.at_ms, ARRIVAL, "external", event)
         handlers = {
             "uncross": self._on_uncross,
             "close": self._on_close,
@@ -260,6 +277,7 @@ class Simulation:
             "user": self._on_user,
             "wake": self._on_wake,
             "snapshot": self._on_snapshot,
+            "external": self._on_external,
         }
         steps = 0
         while self.queue:
@@ -445,6 +463,47 @@ class Simulation:
             self._note(order, "cancel_rejected", order.price, 0, 0, Reason.ORDER_CLOSED)
         else:
             self._cancel(order)
+
+    def _on_external(self, event) -> None:
+        """One event of the external stream, at its time, with no delay: a trade is an
+        IOC order at its price; a quote cancels the stream's resting bid and ask and
+        rests the new ones."""
+        index = self.external.index
+        if event.kind == "trade":
+            self.external_counts["trades"] += 1
+            side = BUY if event.side == "buy" else SELL
+            self._external_order(index, side, ag.IOC, event.price, event.quantity)
+            return
+        self.external_counts["quotes"] += 1
+        for side, price, quantity in (
+            (BUY, event.bid, event.bid_quantity),
+            (SELL, event.ask, event.ask_quantity),
+        ):
+            resting = self.external_quotes.pop(side, None)
+            if resting is not None:
+                self._cancel(resting)
+            if price and quantity:
+                self.external_quotes[side] = self._external_order(
+                    index, side, ag.LIMIT, price, quantity
+                )
+
+    def _external_order(self, index: int, side: int, kind: int, price: int, quantity: int):
+        handle = len(self.orders) + 1
+        order = SimOrder(handle, index, side, kind, price, quantity, self.now)
+        self.orders[handle] = order
+        self._on_arrive(("submit", handle))
+        return order
+
+    def external_result(self) -> dict:
+        return {
+            "name": self.external.spec.name,
+            "label": self.external.spec.label,
+            "agent": self.external.index,
+            "participant": self.external.participant,
+            "events": len(self.external.spec.events),
+            "trades": self.external_counts["trades"],
+            "quotes": self.external_counts["quotes"],
+        }
 
     # ------------------------------------------------------------------ the exchange
 
@@ -1109,6 +1168,8 @@ class Simulation:
             "user": self.user_result(),
             "book_log_sha256": hashlib.sha256(log).hexdigest(),
         }
+        if self.external is not None:  # absent otherwise, so other results keep their digest
+            document["external"] = self.external_result()
         document["result_sha256"] = hashlib.sha256(canonical(document)).hexdigest()
         self.book_log = log
         return document

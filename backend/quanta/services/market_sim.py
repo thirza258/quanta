@@ -153,6 +153,7 @@ def _summary(row: Artifact) -> dict:
         "size": row.size,
         "stopped": p["stopped"],
         "headline": p["headline"],
+        "origin": p.get("origin"),
     }
 
 
@@ -211,11 +212,14 @@ def create(
     payload: SimulationConfig,
     simulation_id: str | None = None,
     fence=None,
+    origin: dict | None = None,
 ) -> dict:
     """Run a simulation and keep it: the synchronous path, and what a job runs.
 
     A job passes the id it reserved and `fence`, which closes the job in the
-    transaction that stores the simulation (labjobs.complete)."""
+    transaction that stores the simulation (labjobs.complete). `origin` says where the
+    configuration came from (a stream run's simulator sink); it is kept in the row's
+    provenance, outside the configuration and its digest."""
     _room_for_one_more(db, owner)
     try:
         result, simulation = simulate(payload)
@@ -229,18 +233,29 @@ def create(
     with blob_store.BLOBS.guard():
         # Refused before anything is written; a result the owner keeps costs nothing more.
         datasets.ensure_room(db, owner, len(data), sha=hashlib.sha256(data).hexdigest())
-        return _store(db, owner, payload, document, result, summary, data, simulation_id, fence)
+        return _store(
+            db, owner, payload, document, result, summary, data, simulation_id, fence, origin
+        )
 
 
 # ---------------------------------------------------------------- as a queued job
 
 
-def submit(db: Session, owner: str, payload: SimulationConfig, key: str | None = None):
+def submit(
+    db: Session,
+    owner: str,
+    payload: SimulationConfig,
+    key: str | None = None,
+    origin: dict | None = None,
+):
     """Queue a simulation (labs item 9). Refused now, as the synchronous path refused:
     over a hard limit (422 with its code) or over the stored-simulation cap, counting
     the owner's simulations still queued or running (409)."""
     document = payload.model_dump(mode="json")
-    request = labjobs.digest({"kind": labjobs.SIMULATION, "config": document})
+    asked = {"kind": labjobs.SIMULATION, "config": document}
+    if origin is not None:
+        asked["origin"] = origin
+    request = labjobs.digest(asked)
     earlier = labjobs.replay(db, owner, key, labjobs.SIMULATION, request)
     if earlier is not None:
         return earlier
@@ -250,7 +265,12 @@ def submit(db: Session, owner: str, payload: SimulationConfig, key: str | None =
         raise _limit_error(error) from None
     _room_for_one_more(db, owner, labjobs.active_count(db, labjobs.SIMULATION, owner))
     job, _ = labjobs.submit(
-        db, owner, labjobs.SIMULATION, {"config": document}, key=key, request=request
+        db,
+        owner,
+        labjobs.SIMULATION,
+        {"config": document, **({"origin": origin} if origin is not None else {})},
+        key=key,
+        request=request,
     )
     return job
 
@@ -267,6 +287,7 @@ def run_job(engine, held) -> None:
             payload,
             simulation_id=held.subject_id,
             fence=lambda session: labjobs.complete(session, held),
+            origin=held.payload.get("origin"),
         )
 
 
@@ -285,6 +306,7 @@ def _store(
     data: bytes,
     simulation_id: str | None = None,
     fence=None,
+    origin: dict | None = None,
 ) -> dict:
     sha256 = _keep(data)
     simulation_id = simulation_id or str(uuid.uuid4())
@@ -316,6 +338,7 @@ def _store(
                 "auctions": len(result["auctions"]),
                 "agents": len(payload.agents),
             },
+            **({"origin": origin} if origin is not None else {}),
         },
     )
     db.add(row)

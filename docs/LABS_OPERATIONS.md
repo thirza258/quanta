@@ -33,7 +33,8 @@ The `QUANTA_` variables that M1 to M13 read. Variables not listed here (`DATABAS
 | `QUANTA_GIT_COMMIT` | unset; the Docker image bakes in its build argument | research | Commit recorded in provenance; otherwise `git rev-parse HEAD` ([Image and commit](#image-and-commit)) |
 | `QUANTA_IMAGE` | unset; the Docker image bakes in its build argument (`quanta-backend:local`) | research | Image name recorded in provenance ([Image and commit](#image-and-commit)) |
 | `QUANTA_LAB_JOB_WAIT` | 30 | lab jobs | Seconds a create waits for its lab job before answering 202 with the job; a request's `wait` overrides it, up to 120 ([Lab jobs](#lab-jobs)) |
-| `QUANTA_SIM_JOB_*`, `QUANTA_RISK_JOB_*`, `QUANTA_INGEST_JOB_*` | see [Lab jobs](#lab-jobs) | lab jobs | Per kind: `DEADLINE`, `GUEST_DEADLINE`, `ATTEMPTS`, `CONCURRENCY`, `ACTIVE`, `GUEST_ACTIVE`, `QUEUE` |
+| `QUANTA_STREAM_MAX_WALL_MS` | 20000 | stream runs | Wall-clock bound of one stream pipeline run; a run stopped by it says `wall_time` and is not reproducible ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)) |
+| `QUANTA_SIM_JOB_*`, `QUANTA_RISK_JOB_*`, `QUANTA_INGEST_JOB_*`, `QUANTA_STREAM_JOB_*` | see [Lab jobs](#lab-jobs) | lab jobs | Per kind: `DEADLINE`, `GUEST_DEADLINE`, `ATTEMPTS`, `CONCURRENCY`, `ACTIVE`, `GUEST_ACTIVE`, `QUEUE` |
 | `QUANTA_MODEL_MIN_OOS_BARS` | 126 | models | Out-of-sample bars a version needs before Approved |
 | `QUANTA_DATA_QUOTA_BYTES` | 1 GiB | data, simulator | Bytes a signed-in owner may retain ([Caps and quotas](#caps-and-quotas)) |
 | `QUANTA_DATA_GUEST_QUOTA_BYTES` | 64 MiB | data, simulator | Bytes a guest may retain |
@@ -77,12 +78,12 @@ The worker applies pending migrations when it starts. On SIGTERM it stops claimi
 
 ## Lab jobs
 
-A market simulation (`POST /api/v1/simulator/markets`), a risk report (`POST /api/v1/risk/reports`), an ingestion (`POST /api/v1/data/ingest`) and an ingestion resume (`POST /api/v1/data/jobs/{id}/resume`) each queue one lab job (`services/labjobs.py`, `execution/lab_worker.py`).
+A market simulation (`POST /api/v1/simulator/markets`, or `POST /api/v1/data/streams/runs/{id}/simulations`), a risk report (`POST /api/v1/risk/reports`), an ingestion (`POST /api/v1/data/ingest`), an ingestion resume (`POST /api/v1/data/jobs/{id}/resume`) and a stream pipeline run (`POST /api/v1/data/streams/runs`) each queue one lab job (`services/labjobs.py`, `execution/lab_worker.py`).
 
 - **Answer.** The request waits up to `wait` seconds (query parameter; default `QUANTA_LAB_JOB_WAIT`, at most 120). When the job ends in that time, the answer is what the synchronous path answered before: 201 with the resource (200 for an ingestion record), or the same error status and detail. Otherwise the answer is 202 with the job and a `Location` header. `wait=0` answers 202 at once. The web app sends `wait=2`, then polls the job and shows its progress and a Cancel job button.
 - **Jobs API.** `GET /api/v1/labs/jobs` lists the owner's jobs of every kind, newest first, with `kind` and `active` filters. Research runs' jobs appear there read-only. `GET /api/v1/labs/jobs/{id}` returns state, progress, error and links. `POST /api/v1/labs/jobs/{id}/cancel` cancels: a queued job at once, a running one at its next safe point (`cancelling` until then). `GET /api/v1/labs/jobs/policies` returns each kind's settings.
 - **States.** queued, running, cancelling, completed, failed, cancelled. A lease that expires with attempts left puts the job back in the queue.
-- **Safe points.** A simulation checks between engine events, a Monte Carlo report between steps and resamples, an ingestion between pages (`core/cancel.py`). A checkpoint never changes what is computed, so a job stores exactly what the synchronous path stored for the same input and seed. A cancel that arrives after the last safe point still wins: the job closes in the same transaction that stores its result, sees `cancelling`, rolls back and ends cancelled. A cancelled or failed ingestion keeps its last saved page: a resume continues from there.
+- **Safe points.** A simulation checks between engine events, a Monte Carlo report between steps and resamples, an ingestion between pages, a stream run every 50 ticks (`core/cancel.py`). A checkpoint never changes what is computed, so a job stores exactly what the synchronous path stored for the same input and seed. A cancel that arrives after the last safe point still wins: the job closes in the same transaction that stores its result, sees `cancelling`, rolls back and ends cancelled. A cancelled or failed ingestion keeps its last saved page: a resume continues from there.
 - **Idempotency.** An `Idempotency-Key` header returns the job an earlier request with the same key started. The same key with a different request is a 409.
 - **Admission.** An active job holds one of its owner's slots of its kind (`active_slot`, unique in the table, so the cap holds across processes). Over the owner's cap: 429. Over the kind's queue cap: 503.
 
@@ -91,8 +92,9 @@ A market simulation (`POST /api/v1/simulator/markets`), a risk report (`POST /ap
 | `simulation` (`QUANTA_SIM_JOB_*`) | 300 | 120 | 2 | 2 | 2 | 1 | 32 |
 | `risk_report` (`QUANTA_RISK_JOB_*`) | 300 | 120 | 2 | 2 | 2 | 1 | 32 |
 | `ingestion` (`QUANTA_INGEST_JOB_*`) | 900 | 120 | 3 | 2 | 2 | 1 | 32 |
+| `stream` (`QUANTA_STREAM_JOB_*`) | 120 | 60 | 2 | 2 | 2 | 1 | 32 |
 
-A guest gets the smaller of the two deadlines. Simulations, reports and ingestion records stored before migration 0011 have no job and load as before.
+A guest gets the smaller of the two deadlines. A stream run also has its own bounds, well inside its deadline: 5,000 source events and `QUANTA_STREAM_MAX_WALL_MS` (20,000) of wall-clock time ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). Simulations, reports and ingestion records stored before migration 0011 have no job and load as before.
 
 ## Migrations
 
