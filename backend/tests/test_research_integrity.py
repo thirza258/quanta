@@ -207,6 +207,41 @@ def test_the_current_environment_reports_hardware_and_packages(client):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["hardware"] == provenance.hardware()
-    assert body["packages"]["sha256"] == provenance.packages()["sha256"]
+    # The live endpoint never lists the packages: count and digest only.
+    installed = provenance.packages()
+    assert body["packages"] == {"count": installed["count"], "sha256": installed["sha256"]}
+    assert body["package_changes"] is None
     bare = {k: v for k, v in body.items() if k not in ("hardware", "packages")}
     assert body["environment_id"] == ids.environment_id(bare)
+
+
+def test_package_changes_compare_one_of_the_owners_runs(client):
+    _, run = completed(client, **quick(title="Package changes"))
+    same = client.get(f"{API}/environment", params={"run_id": run["id"]}).json()
+    assert same["package_changes"] == {"added": [], "removed": [], "changed": []}
+    with Session(engine) as db:
+        prov = db.get(ResearchRun, run["id"]).provenance
+    items = [i for i in prov["packages"]["items"] if not i.lower().startswith("numpy==")]
+    items.append("numpy==0.0.1")
+    items.append("left-behind==1.0")
+    edit_run(run["id"], provenance={**prov, "packages": {**prov["packages"], "items": items}})
+    moved = client.get(f"{API}/environment", params={"run_id": run["id"]}).json()
+    changes = moved["package_changes"]
+    assert changes["removed"] == ["left-behind==1.0"]
+    assert [c["name"] for c in changes["changed"]] == ["numpy"]
+    assert changes["changed"][0]["from"] == "0.0.1"
+    assert changes["added"] == []
+    limiter.records.clear()
+    with TestClient(app) as other:
+        signup(other)
+        refused = other.get(f"{API}/environment", params={"run_id": run["id"]})
+    assert refused.status_code == 404
+
+
+def test_package_changes_are_null_for_a_run_that_recorded_none(client):
+    _, run = completed(client, **quick(title="No packages"))
+    with Session(engine) as db:
+        prov = db.get(ResearchRun, run["id"]).provenance
+    edit_run(run["id"], provenance={k: v for k, v in prov.items() if k != "packages"})
+    body = client.get(f"{API}/environment", params={"run_id": run["id"]}).json()
+    assert body["package_changes"] is None

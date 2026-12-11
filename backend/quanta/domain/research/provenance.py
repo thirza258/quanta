@@ -246,6 +246,32 @@ def packages() -> dict:
     return {"count": len(items), "sha256": digest(items), "items": items}
 
 
+def package_changes(recorded: list[str] | None, current: list[str] | None) -> dict | None:
+    """The packages that differ between two `name==version` lists, by name; None when
+    either list is missing (a run stored before item 13)."""
+    if not isinstance(recorded, list) or not isinstance(current, list):
+        return None
+
+    def by_name(items: list[str]) -> dict[str, str]:
+        return {item.split("==")[0].lower().replace("_", "-"): item for item in items}
+
+    before, now = by_name(recorded), by_name(current)
+    changed = [
+        {
+            "name": before[name].split("==")[0],
+            "from": before[name].split("==", 1)[1] if "==" in before[name] else "",
+            "to": now[name].split("==", 1)[1] if "==" in now[name] else "",
+        }
+        for name in sorted(before.keys() & now.keys())
+        if before[name] != now[name]
+    ]
+    return {
+        "added": [now[name] for name in sorted(now.keys() - before.keys())],
+        "removed": [before[name] for name in sorted(before.keys() - now.keys())],
+        "changed": changed,
+    }
+
+
 def compare(original: dict, rerun: dict) -> dict:
     """Explain whether a rerun reproduced the original, and if not, which input moved."""
     first, second = original["provenance"], rerun["provenance"]

@@ -56,7 +56,12 @@ def download(artifact_id: str, account: str = Depends(owner), db: Session = Depe
 
 
 @router.get("/environment")
-def environment():
+def environment(
+    run_id: str | None = Query(None, max_length=64),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
     """The environment this API process would record, in the shape of a run's
-    provenance, for the Reproducibility Report's drift."""
-    return service.environment()
+    provenance, for the Reproducibility Report's drift. Packages by count and digest;
+    with `run_id`, the packages that differ from that run's (owner-scoped)."""
+    return service.environment(db, account, run_id)

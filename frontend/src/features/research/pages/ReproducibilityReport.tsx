@@ -216,7 +216,7 @@ export default function ReproducibilityReport() {
     }
     const [experiment, current, artifacts] = await Promise.allSettled([
       researchApi.get(run.experiment_id),
-      researchApi.environment(),
+      researchApi.environment(run.id),
       artifactApi.list({ run: run.id }),
     ]);
     return {

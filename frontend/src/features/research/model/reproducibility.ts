@@ -1,5 +1,7 @@
 import type {
   CurrentEnvironment,
+  PackageChanges,
+  Packages,
   Provenance,
   RunDetail,
   RunSummary,
@@ -59,62 +61,28 @@ function gibibytes(bytes: number | null | undefined): string | null {
   return `${(bytes / 2 ** 30).toFixed(1)} GiB`;
 }
 
-export type PackageChanges = {
-  added: string[];
-  removed: string[];
-  changed: { name: string; from: string; to: string }[];
-};
-
-const nameOf = (item: string) => item.split("==")[0].toLowerCase();
-const versionOf = (item: string) => item.split("==").slice(1).join("==");
-
-/**
- * The packages that differ between what a run recorded and what is installed
- * now, by name; null when either side has no list.
- */
-export function packageChanges(
-  recorded: string[] | null | undefined,
-  current: string[] | null | undefined,
-): PackageChanges | null {
-  if (!recorded || !current) return null;
-  const before = new Map(recorded.map((item) => [nameOf(item), item]));
-  const now = new Map(current.map((item) => [nameOf(item), item]));
-  const changes: PackageChanges = { added: [], removed: [], changed: [] };
-  for (const [name, item] of now)
-    if (!before.has(name)) changes.added.push(item);
-  for (const [name, item] of before) {
-    const other = now.get(name);
-    if (other === undefined) changes.removed.push(item);
-    else if (versionOf(other) !== versionOf(item))
-      changes.changed.push({
-        name: item.split("==")[0],
-        from: versionOf(item),
-        to: versionOf(other),
-      });
-  }
-  return changes;
-}
+export type { PackageChanges };
 
 function compare(recorded: string | null, current: string | null): Drift {
   if (recorded == null || current == null) return "unknown";
   return recorded === current ? "same" : "changed";
 }
 
+/** What a fact reads: a run's provenance, or the current environment. */
+type FactSource = Pick<
+  Provenance,
+  | "environment"
+  | "engine"
+  | "runtime"
+  | "git_commit"
+  | "quanta_version"
+  | "hardware"
+> & { packages?: Pick<Packages, "count" | "sha256"> | null };
+
 type Fact = {
   id: string;
   label: string;
-  read: (
-    p: Pick<
-      Provenance,
-      | "environment"
-      | "engine"
-      | "runtime"
-      | "git_commit"
-      | "quanta_version"
-      | "hardware"
-      | "packages"
-    >,
-  ) => Value;
+  read: (p: FactSource) => Value;
   hash?: boolean;
 };
 
@@ -390,7 +358,7 @@ export function buildReport(
         .map((r) => r.label),
       unknown: compared.filter((r) => r.drift === "unknown").length,
     },
-    packages: packageChanges(p.packages?.items, current?.packages?.items),
+    packages: current?.package_changes ?? null,
   };
 }
 

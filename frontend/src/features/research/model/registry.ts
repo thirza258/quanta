@@ -498,7 +498,18 @@ export type Hardware = {
 /** Installed Python distributions as `name==version`, sorted by name. */
 export type Packages = { count: number; sha256: string; items: string[] };
 
-/** What the API process would record now (`GET /environment`), for drift. */
+/** Packages that differ between a run's record and the current environment. */
+export type PackageChanges = {
+  added: string[];
+  removed: string[];
+  changed: { name: string; from: string; to: string }[];
+};
+
+/**
+ * What the API process would record now (`GET /environment`), for drift. The
+ * installed packages come by count and digest only; `package_changes` lists the
+ * differences from the run named by `run_id`.
+ */
 export type CurrentEnvironment = Pick<
   Provenance,
   | "quanta_version"
@@ -507,8 +518,9 @@ export type CurrentEnvironment = Pick<
   | "runtime"
   | "git_commit"
   | "hardware"
-  | "packages"
 > & {
+  packages?: Pick<Packages, "count" | "sha256"> | null;
+  package_changes?: PackageChanges | null;
   code_revision_source: "env" | "git" | "unknown";
   worker: "embedded" | "external";
 };
@@ -1032,7 +1044,13 @@ export const researchApi = {
     ),
   cancel: (runId: string) =>
     post<RunSummary>(`${base}/runs/${encodeURIComponent(runId)}/cancel`, {}),
-  environment: () => api<CurrentEnvironment>(`${base}/environment`),
+  /** With a run id, `package_changes` lists packages that differ from its own. */
+  environment: (runId?: string) =>
+    api<CurrentEnvironment>(
+      runId
+        ? `${base}/environment?run_id=${encodeURIComponent(runId)}`
+        : `${base}/environment`,
+    ),
   startStudy: (id: string, body: StudyRequest) =>
     post<RunSummary>(`${base}/experiments/${id}/studies`, body),
   trials: (runId: string) => api<TrialTable>(`${base}/runs/${runId}/trials`),

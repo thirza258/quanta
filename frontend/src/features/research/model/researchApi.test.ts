@@ -71,11 +71,13 @@ describe("research API client: reproduce, re-run, fork, cancel", () => {
 
   it("reads the current environment", async () => {
     await researchApi.environment();
-    expect(call()).toEqual({
+    await researchApi.environment("run/1");
+    expect(call(0)).toEqual({
       url: "/api/v1/research/environment",
       method: "GET",
       body: undefined,
     });
+    expect(call(1).url).toBe("/api/v1/research/environment?run_id=run%2F1");
   });
 });
 

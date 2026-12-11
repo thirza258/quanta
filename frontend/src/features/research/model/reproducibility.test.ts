@@ -76,7 +76,8 @@ const current = (
     runtime: recorded.runtime,
     git_commit: recorded.git_commit,
     hardware: recorded.hardware,
-    packages: recorded.packages,
+    packages: { count: 2, sha256: H("a") },
+    package_changes: { added: [], removed: [], changed: [] },
     code_revision_source: "env",
     worker: "embedded",
   };
@@ -149,13 +150,15 @@ describe("buildReport", () => {
   });
 
   it("shows hardware and packages, and lists package differences", () => {
+    const changes = {
+      added: ["scipy==1.17.0"],
+      removed: ["pandas==2.3.1"],
+      changed: [{ name: "numpy", from: "2.3.0", to: "2.4.0" }],
+    };
     const report = buildReport(run(), {
       ...current(),
-      packages: {
-        count: 2,
-        sha256: H("b"),
-        items: ["NumPy==2.4.0", "scipy==1.17.0"],
-      },
+      packages: { count: 2, sha256: H("b") },
+      package_changes: changes,
     });
     expect(row(report, "cpu_model")?.recorded).toBe("Example CPU 3000");
     expect(row(report, "memory")?.recorded).toBe("8.0 GiB");
@@ -167,16 +170,15 @@ describe("buildReport", () => {
       drift: "changed",
       hash: true,
     });
-    expect(report.packages).toEqual({
-      added: ["scipy==1.17.0"],
-      removed: ["pandas==2.3.1"],
-      changed: [{ name: "numpy", from: "2.3.0", to: "2.4.0" }],
-    });
+    expect(report.packages).toEqual(changes);
   });
 
   it("does not compare hardware or packages a run never recorded", () => {
     const old = provenance({ hardware: undefined, packages: undefined });
-    const report = buildReport(run(old), current());
+    const report = buildReport(run(old), {
+      ...current(),
+      package_changes: null,
+    });
     expect(row(report, "cpu_model")?.drift).toBe("unknown");
     expect(row(report, "packages")?.drift).toBe("unknown");
     expect(report.packages).toBeNull();

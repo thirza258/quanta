@@ -305,11 +305,24 @@ def download(db: Session, owner: str, artifact_id: str) -> tuple[bytes, str, str
     return data, row.media_type, f"quanta-{row.kind}-{row.sha256[:12]}.{extension}", row.sha256
 
 
-def environment() -> dict:
+def environment(db: Session | None = None, owner: str | None = None, run_id: str | None = None):
     """What this process would record about its environment, as a run's provenance has it.
 
     In external mode the workers execute runs, so their environment may differ; Compose
-    builds both from one image."""
+    builds both from one image.
+
+    The installed packages are summarised by count and digest only: the full
+    `name==version` list stays in owner-scoped run provenance. With `run_id` (one of the
+    owner's runs; another owner's is a 404), `package_changes` lists the packages that
+    differ from what that run recorded, or is null when it recorded none."""
+    installed = provenance.packages()
+    changes = None
+    if run_id is not None and db is not None and owner is not None:
+        run = db.get(ResearchRun, run_id)
+        if run is None or run.owner != owner:
+            raise HTTPException(404, "Run not found.")
+        recorded = (run.provenance or {}).get("packages") or {}
+        changes = provenance.package_changes(recorded.get("items"), installed["items"])
     commit, source = provenance.code_revision()
     snapshot = {
         "quanta_version": quanta.__version__,
@@ -320,8 +333,12 @@ def environment() -> dict:
         "code_revision_source": source,
         "worker": jobs.MODE if jobs.MODE in jobs.MODES else "embedded",
         "hardware": provenance.hardware(),
-        "packages": provenance.packages(),
+        "packages": {"count": installed["count"], "sha256": installed["sha256"]},
     }
     # The id a run made here would record (contracts/ids.py): `worker`, `hardware` and
     # `packages` are not part of it.
-    return {**snapshot, "environment_id": ids.environment_id(snapshot)}
+    return {
+        **snapshot,
+        "environment_id": ids.environment_id(snapshot),
+        "package_changes": changes,
+    }
