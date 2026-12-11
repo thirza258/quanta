@@ -170,7 +170,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `0242cb4` | 2026-12-11 | Item 10     | Comparison measures, directional ML metrics, cost and prediction-error objectives, approval thresholds                   |                |
 | `22efb6b` | 2026-12-11 | Item 9      | Market simulations, risk reports and ingestion as cancellable lab jobs with deadlines and their own slots                | `0011`         |
 | `48b49bb` | 2026-12-11 | Item 10     | Opt-in data-quality rules: outliers, drift, revisions, cross-asset, calendar, session, schema; saved rule configs | |
-| (pending)   | 2026-12-11 | Item 10     | Quality rule editor and drift panel on the Quality page | |
+| `f469123` | 2026-12-11 | Item 10     | Quality rule editor and drift panel on the Quality page | |
 
 ## Verification
 
