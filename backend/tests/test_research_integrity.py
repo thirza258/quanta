@@ -18,7 +18,12 @@ import pytest
 from fastapi.testclient import TestClient
 from quanta.contracts import ids
 from quanta.core.limits import limiter
-from quanta.db.models import ExperimentEdit, ImmutableRow, ResearchRun
+from quanta.db.models import (
+    ExperimentEdit,
+    ImmutableRow,
+    ResearchExperiment,
+    ResearchRun,
+)
 from quanta.db.session import engine
 from quanta.domain.research import provenance
 from quanta.main import app
@@ -74,10 +79,24 @@ def test_a_finished_run_refuses_every_change(client, status):
 
 
 def test_a_live_run_still_moves_to_its_outcome():
+    experiment_id = "integrity-" + uuid.uuid4().hex
     with Session(engine) as db:
+        # The experiment row first: Postgres enforces researchrun's foreign key.
+        db.add(
+            ResearchExperiment(
+                id=experiment_id,
+                owner="integrity-owner",
+                number=1,
+                title="Integrity",
+                hypothesis="A live run still moves to its outcome.",
+                hypothesis_registered_at="2026-12-11T00:00:00+00:00",
+                spec={},
+            )
+        )
+        db.commit()
         row = ResearchRun(
             id=str(uuid.uuid4()),
-            experiment_id="integrity-" + uuid.uuid4().hex,
+            experiment_id=experiment_id,
             owner="integrity-owner",
             number=1,
             status="running",
@@ -94,6 +113,8 @@ def test_a_live_run_still_moves_to_its_outcome():
     finally:
         with Session(engine) as db:
             db.delete(db.get(ResearchRun, run_id))
+            db.commit()
+            db.delete(db.get(ResearchExperiment, experiment_id))
             db.commit()
 
 
