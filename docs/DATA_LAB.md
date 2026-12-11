@@ -625,7 +625,7 @@ The Financial Data Lab (`/data-lab`, in the Research platform navigation group) 
 | Ingestion | `/data-lab/ingestion` | Upload CSV or Parquet bars, corporate actions or statements, with column mapping, symbol, time zone and delimiter; jobs with state and statistics; resume; dead letters with reasons, paged |
 | Versions and diff | `/data-lab/versions` | Versions with source, checksum and quality; restore an earlier version with an in-app confirmation and see the restore audit trail (item 4); delete a version; diff any two with filters, paging and before/after cells |
 | Lineage | `/data-lab/lineage` | Sources and parent datasets, derived datasets, and each version's steps with the recorded fields |
-| Quality | `/data-lab/quality` | Rule results per run, with counts and examples, and an ingestion's validation; run the rules again |
+| Quality | `/data-lab/quality` | Rule results per run, with counts, examples, notes and the config version, and an ingestion's validation; run the saved rules again. The rule editor includes, enables and sets the severity and parameters of each rule and the calendar, checks bounds and ordered pairs before saving, and saves the next version (history listed). The drift panel compares windows or versions per security, with return and volume histograms |
 | Corporate actions | `/data-lab/actions` | Actions known at an instant, with their terms, filtered by type and security |
 | Point in time | `/data-lab/point-in-time` | Securities and tickers, universe members (with `ALL` for an ingested store), the sectors in force and published, and the latest fundamentals revision known at an instant. A panel starts a research run on a member of the universe as of the instant, under a chosen view, in one of the owner's experiments |
 

@@ -10,6 +10,12 @@ import {
 } from "@/features/labs/api/jobs";
 import { api, ApiError, post } from "@/shared/api/client";
 import type {
+  DriftView,
+  QualityCatalog,
+  QualityConfig,
+  SavedQualityConfig,
+} from "@/features/data/model/qualityConfig";
+import type {
   ActionList,
   DatasetDetail,
   DatasetList,
@@ -215,8 +221,38 @@ export const dataApi = {
     }),
   quality: (datasetId: string) =>
     api<QualityList>(`${BASE}/datasets/${id(datasetId)}/quality`),
+  /** Run the store's saved rules (an empty body) and store the result. */
   runQuality: (datasetId: string) =>
     post<QualityResult>(`${BASE}/datasets/${id(datasetId)}/quality`, {}),
+  /** Every rule with its defaults and bounds, the calendar presets, the default. */
+  qualityRules: () => api<QualityCatalog>(`${BASE}/quality/rules`),
+  qualityConfig: (datasetId: string) =>
+    api<SavedQualityConfig>(`${BASE}/datasets/${id(datasetId)}/quality/config`),
+  /** Save a configuration as the store's next version (unchanged when equal). */
+  saveQualityConfig: (datasetId: string, config: QualityConfig) =>
+    api<SavedQualityConfig>(
+      `${BASE}/datasets/${id(datasetId)}/quality/config`,
+      { method: "PUT", body: JSON.stringify(config) },
+    ),
+  drift: (
+    datasetId: string,
+    options: {
+      mode: "window" | "version";
+      recentSessions?: number;
+      referenceSessions?: number;
+      base?: number;
+      securityId?: string;
+    },
+  ) =>
+    api<DriftView>(
+      `${BASE}/datasets/${id(datasetId)}/quality/drift${query({
+        mode: options.mode,
+        recent_sessions: options.recentSessions,
+        reference_sessions: options.referenceSessions,
+        base: options.base,
+        security_id: options.securityId,
+      })}`,
+    ),
   diff: (
     datasetId: string,
     base: number,

@@ -90,6 +90,17 @@
 .dl-form select {
   padding-right: 30px;
 }
+/* A select is as wide as its longest option; on a narrow screen it shrinks to the
+ * toolbar instead of pushing the page sideways. */
+.dl-toolbar label,
+.dl-form label {
+  min-width: 0;
+  max-width: 100%;
+}
+.dl-toolbar select,
+.dl-form select {
+  max-width: 100%;
+}
 .dl-toolbar .dl-grow {
   flex: 1 1 14rem;
 }
@@ -440,4 +451,77 @@
 }
 .dl-check input {
   min-width: 0 !important;
+}
+
+/* Quality rule editor (Quality page): one fieldset per rule. */
+.dl-rules {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+  margin-bottom: var(--space-3);
+}
+.dl-rule {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  margin: 0 0 var(--space-3);
+  min-width: 0;
+}
+.dl-rule[data-included="false"] {
+  background: var(--surface-sunken);
+}
+.dl-rule legend {
+  padding: 0 var(--space-1);
+  font-weight: var(--weight-semibold);
+}
+.dl-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.dl-days legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  color: var(--secondary);
+}
+.dl-field-error {
+  color: var(--negative);
+  font-size: var(--text-dense);
+}
+.dl-form input[aria-invalid="true"],
+.dl-form textarea[aria-invalid="true"] {
+  border-color: var(--negative);
+}
+
+/* Drift histograms: a share bar behind each percentage. */
+.dl-hist caption {
+  text-align: left;
+  font-weight: var(--weight-semibold);
+  padding-bottom: var(--space-1);
+}
+.dl-hist td {
+  position: relative;
+  min-width: 110px;
+}
+.dl-hist-bar {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 2px;
+  opacity: 0.28;
+  pointer-events: none;
+}
+.dl-hist-bar.reference {
+  background: var(--secondary);
+}
+.dl-hist-bar.recent {
+  background: var(--primary);
+}
+.dl-rule legend .dl-check {
+  display: inline-flex;
 }

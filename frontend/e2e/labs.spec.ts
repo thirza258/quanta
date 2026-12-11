@@ -544,3 +544,70 @@ test("the workbench compares runs of two experiments with their prediction metri
   ).toContainText("not simulated");
   expect(errors).toEqual([]);
 });
+
+test("a store's quality rules are configured, saved as a version, run, and drift is compared", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/data-lab");
+  const loaded = await page.request.post("/api/v1/data/datasets/fixtures", {
+    data: {},
+  });
+  expect([200, 201]).toContain(loaded.status());
+
+  await page.goto("/data-lab/quality");
+  const config = page.getByRole("region", { name: "Rule configuration" });
+  await expect(config.getByText(/Default rules \(version 0/)).toBeVisible();
+
+  // Include an opt-in rule; an out-of-order pair is refused before it is sent.
+  const outliers = config.getByRole("group", {
+    name: "Outliers (robust z-score)",
+  });
+  await outliers
+    .getByRole("checkbox", { name: "Outliers (robust z-score)" })
+    .check();
+  await outliers.getByLabel("z_warn").fill("20");
+  await expect(outliers.getByText("May not exceed z_fail.")).toBeVisible();
+  const save = config.getByRole("button", { name: "Save configuration" });
+  await expect(save).toBeDisabled();
+  await outliers.getByLabel("z_warn").fill("6");
+  await save.click();
+  await expect(config.getByRole("status")).toHaveText("Saved as version 1.");
+  await expect(config.getByText(/^Version 1, saved/)).toBeVisible();
+
+  // A run without a body uses the saved version and records it.
+  await page.getByRole("button", { name: "Run the rules now" }).click();
+  await expect(page.getByText(/config v1 /)).toBeVisible();
+  await expect(
+    page
+      .getByRole("table", { name: "Quality rules" })
+      .getByRole("cell", { name: "Outliers (robust z-score)", exact: true }),
+  ).toBeVisible();
+
+  // Drift per security, then one security's histograms.
+  const drift = page.getByRole("region", { name: "Distribution drift" });
+  await drift.getByRole("button", { name: "Compare" }).click();
+  const table = drift.getByRole("table", { name: "Drift by security" });
+  await expect(table.getByRole("row").nth(1)).toBeVisible();
+  await table
+    .getByRole("button", { name: /^Histograms for / })
+    .first()
+    .click();
+  await expect(drift.getByText(/: log returns$/)).toBeVisible();
+  await expect(drift.getByText(/: volume buckets \(PSI /)).toBeVisible();
+
+  // The editor and the drift tables fit a narrow screen without sideways scroll.
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.waitForTimeout(200);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow, `quality page at ${width}px`).toBeLessThanOrEqual(1);
+  }
+  expect(errors).toEqual([]);
+});

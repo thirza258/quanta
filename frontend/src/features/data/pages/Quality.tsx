@@ -1,6 +1,8 @@
 import { Button, Metric, StatusBadge } from "@/design-system";
 import { dataApi } from "@/features/data/api/client";
 import { DataBadge } from "@/features/data/components/DataBadge";
+import { DriftPanel } from "@/features/data/components/DriftPanel";
+import { QualityConfigPanel } from "@/features/data/components/QualityConfigPanel";
 import {
   DatasetPicker,
   NoDataset,
@@ -19,7 +21,8 @@ import { Loading } from "@/shared/components/ui";
 import { Play } from "lucide-react";
 import { useState } from "react";
 
-/** The quality rules' results for a dataset, newest first, and a re-run. */
+/** The quality rules' results for a dataset, newest first, a re-run, the saved rule
+ * configuration and the drift view. */
 export default function Quality() {
   const { catalog, reloadCatalog } = useDataLab();
   const dataset = useChosenDataset(["security_store"]);
@@ -213,6 +216,16 @@ export default function Quality() {
           </div>
         </>
       )}
+      {id && dataset ? (
+        <>
+          <QualityConfigPanel key={id} datasetId={id} onSaved={reloadCatalog} />
+          <DriftPanel
+            key={`drift:${id}`}
+            datasetId={id}
+            versions={dataset.versions}
+          />
+        </>
+      ) : null}
     </>
   );
 }
