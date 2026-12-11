@@ -199,10 +199,42 @@
 }
 .ds-table-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   background: var(--surface-sunken);
+}
+.ds-table-filter {
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-xs);
+}
+.ds-table-filter input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 22rem;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.ds-table-filter-count {
+  color: var(--secondary);
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .ds-table-filter input {
+    min-height: 44px;
+  }
 }
 .ds-table-scroll {
   overflow-x: auto;

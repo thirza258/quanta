@@ -130,6 +130,21 @@ test("the market simulator runs a simulation and replays its snapshots", async (
       .getByText("Symmetric maker")
       .first(),
   ).toBeVisible();
+
+  // The stored simulation downloads as verified JSON, and the list filters.
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download the simulation as JSON" })
+    .click();
+  expect((await download).suggestedFilename()).toMatch(
+    /^quanta-market_simulation-[0-9a-f]{12}\.json$/,
+  );
+  await page.goto("/simulator/markets?q=no-such-simulation");
+  await expect(page.getByText("No rows match the filter")).toBeVisible();
+  await page.getByRole("searchbox", { name: "Filter" }).fill("");
+  await expect(
+    page.getByRole("table", { name: "Stored market simulations" }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -658,6 +673,28 @@ test("a stream pipeline is designed, checked, run and monitored", async ({
   await expect(
     page.getByRole("table", { name: "Stream runs" }).getByRole("row"),
   ).toHaveCount(2);
+
+  // The run downloads as its stored, verified JSON.
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download the stream run as JSON" })
+    .click();
+  expect((await download).suggestedFilename()).toMatch(
+    /^quanta-stream_run-[0-9a-f]{12}\.json$/,
+  );
+
+  // The runs list filters, and the filter is kept in the URL.
+  const runsFilter = page.getByRole("searchbox", { name: "Filter" }).first();
+  await runsFilter.fill("no-such-run");
+  await expect(page.getByText("No rows match the filter")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]runs=no-such-run/);
+  await page.reload();
+  await expect(runsFilter).toHaveValue("no-such-run");
+  await runsFilter.fill("");
+  await expect(
+    page.getByRole("table", { name: "Stream runs" }).getByRole("row"),
+  ).toHaveCount(2);
+  await expect(page).not.toHaveURL(/[?&]runs=/);
 
   // Both pages fit a narrow screen without sideways scroll.
   for (const path of ["streams", "pipelines"]) {

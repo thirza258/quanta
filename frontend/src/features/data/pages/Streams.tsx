@@ -1,6 +1,8 @@
 // The Streaming Monitor (PRD §8.3, §8.2E): the owner's stream runs, and for one run
 // what each stage did, how the queues moved over virtual time, which events were
 // dead-lettered or late, and what the sinks wrote.
+import { DownloadArtifact } from "@/features/labs/components/DownloadArtifact";
+import { useUrlFilter } from "@/features/labs/components/useUrlFilter";
 import { Button, DataTable, Metric, type Column } from "@/design-system";
 import { streamsApi } from "@/features/data/api/client";
 import { useLoad } from "@/features/data/hooks/useLoad";
@@ -249,6 +251,7 @@ const lateColumns: Column<LateEvent>[] = [
 ];
 
 export default function Streams() {
+  const runFilter = useUrlFilter("runs");
   const [params, setParams] = useSearchParams();
   const runId = params.get("run") ?? "";
   const runs = useLoad(() => streamsApi.runs(), "stream-runs");
@@ -277,6 +280,8 @@ export default function Streams() {
           emptyTitle="No stream runs yet"
           emptyBody="Run a pipeline from the Pipeline designer; its runs appear here."
           exportName="stream-runs"
+          filterable
+          {...runFilter}
         />
       )}
       {runId ? (
@@ -306,6 +311,7 @@ function RunDetail({
   onDeleted: () => void;
 }) {
   const navigate = useNavigate();
+  const deadFilter = useUrlFilter("dead");
   const [job, setJob] = useState<LabJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -429,6 +435,7 @@ function RunDetail({
               : "Run in market simulator"}
           </Button>
         ))}
+        <DownloadArtifact id={run.id} what="stream run" />
         <Button
           size="sm"
           tone="danger"
@@ -512,6 +519,8 @@ function RunDetail({
         rowKey={(item) => `${item.stage}-${item.seq}`}
         emptyTitle="No dead letters"
         exportName={`stream-${run.id}-dead-letters`}
+        filterable
+        {...deadFilter}
       />
       <h2>Late events</h2>
       <DataTable

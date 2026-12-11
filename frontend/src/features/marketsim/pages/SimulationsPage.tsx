@@ -1,4 +1,5 @@
 import { LabJobProgress } from "@/features/labs/components/LabJobProgress";
+import { useUrlFilter } from "@/features/labs/components/useUrlFilter";
 import { LabSessionActions } from "@/features/labs/session/LabSession";
 import type { LabJob } from "@/features/labs/api/jobs";
 import {
@@ -28,6 +29,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 /** Every stored simulation, and the form that runs a new one. */
 export default function SimulationsPage() {
+  const filter = useUrlFilter("q");
   const navigate = useNavigate();
   const defaults = useLoad(() => marketApi.defaults(), "defaults");
   const list = useLoad(() => marketApi.list(), "simulations");
@@ -177,6 +179,8 @@ export default function SimulationsPage() {
           initialSort={{ key: "created", direction: "desc" }}
           emptyTitle="No simulation yet"
           emptyBody="Configure one below and run it."
+          filterable
+          {...filter}
         />
         {defaults.data ? (
           <p className="dl-muted" style={{ marginBottom: 0 }}>

@@ -1,4 +1,5 @@
 import { Button, PageHeader, StatusBadge } from "@/design-system";
+import { DownloadArtifact } from "@/features/labs/components/DownloadArtifact";
 import { LabSessionActions } from "@/features/labs/session/LabSession";
 import { useLoad } from "@/features/data/hooks/useLoad";
 import { marketApi } from "@/features/marketsim/api/client";
@@ -161,6 +162,7 @@ function Header({ id, sim }: { id: string; sim?: Simulation }) {
           sim ? (
             <div className="lab-head-actions">
               <LabSessionActions />
+              <DownloadArtifact id={id} what="simulation" />
               <Button
                 size="sm"
                 disabled={busy}

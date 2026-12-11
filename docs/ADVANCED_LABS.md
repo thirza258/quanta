@@ -92,6 +92,7 @@ Portfolio risk, VaR and ES, Monte Carlo, hypothetical stress, factors, liquidity
   | Home on a pane handle | Return the panes to their default widths |
 
   Single keys do nothing while focus is in a text field or a dialog is open.
+- **Filters and exports.** The Data Lab catalogue, stream runs, dead letters and stored simulations have a filter box. Every word must match; `status:failed` looks only in one column (named by its header without spaces), and `events>1000` compares a column's numbers. The filter is kept in the URL (`?q=`, `?runs=`, `?dead=`). CSV export takes the rows the filter shows. A stored simulation and a stream run download as their JSON, verified against the SHA-256 on the way out.
 
 ## The research lifecycle
 
@@ -188,6 +189,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `86c7c16` | 2026-12-11 | Item 11     | Pipeline Designer and Streaming Monitor pages in the Data Lab | |
 | `b8fa1f3` | 2026-12-11 | Item 11     | Lab layouts: resizable splits, collapsible and reorderable Workbench overview panels, layouts kept per page | |
 | `c1bcbbc` | 2026-12-11 | Item 11     | Pinned lab pages and lab keyboard shortcuts | |
+| pending   | 2026-12-11 | Item 11     | Table filters kept in the URL; JSON downloads of simulations and stream runs | |
 
 ## Verification
 
@@ -224,5 +226,5 @@ These come from the "Needs a user decision" section of [ADVANCED_LABS_STATUS.md]
 - **No container-based environment reconstruction.** A reproduction pins the dataset version and records the environment, but does not rebuild the environment it ran in.
 - **Firefox and WebKit are only partly exercised.** They run four behaviour specs; the labs spec and the visual comparisons run on Chromium only.
 - **The Docker build is untested locally.** The labs changed the backend image and Compose (a worker service, build arguments for the image and commit), but the image was not built and run locally for these milestones.
-- **Open build-queue items.** Lab-page panels, layouts, shortcuts and exports. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
+- **Open build-queue items.** Free-form panel docking, and collapsible, reorderable panels on dashboards other than the Workbench overview. [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue) tracks them.
 - **Some delete routes have no button.** Simulations, portfolios, scenarios and risk reports can be deleted through the API only.

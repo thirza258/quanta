@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { filterRows } from "./tableFilter";
 
 /**
  * The shared financial table (§9).
@@ -67,6 +68,9 @@ export function DataTable<Row>({
   initialSort,
   onExport,
   exportName,
+  filterable = false,
+  filter,
+  onFilterChange,
 }: {
   columns: Column<Row>[];
   rows: Row[];
@@ -79,20 +83,36 @@ export function DataTable<Row>({
   initialSort?: Sort;
   onExport?: (csv: string) => void;
   exportName?: string;
+  /**
+   * Show a filter box (see tableFilter.ts for its syntax). The filter is kept
+   * here unless `filter` and `onFilterChange` hold it, for example in the URL.
+   */
+  filterable?: boolean;
+  filter?: string;
+  onFilterChange?: (text: string) => void;
 }) {
   const [sort, setSort] = useState<Sort>(initialSort ?? null);
+  const [ownFilter, setOwnFilter] = useState("");
+  const text = filterable ? (filter ?? ownFilter) : "";
+  const setText = onFilterChange ?? setOwnFilter;
+  const id = useId();
+
+  const shown = useMemo(
+    () => (text ? filterRows(rows, columns, text) : rows),
+    [rows, columns, text],
+  );
 
   const sorted = useMemo(() => {
-    if (!sort) return rows;
+    if (!sort) return shown;
     const column = columns.find((c) => c.key === sort.key);
-    if (!column?.value) return rows;
-    const copy = [...rows];
+    if (!column?.value) return shown;
+    const copy = [...shown];
     copy.sort((a, b) => {
       const result = compare(column.value!(a), column.value!(b));
       return sort.direction === "asc" ? result : -result;
     });
     return copy;
-  }, [rows, sort, columns]);
+  }, [shown, sort, columns]);
 
   function toggle(key: string) {
     setSort((current) =>
@@ -128,93 +148,143 @@ export function DataTable<Row>({
     );
   }
 
+  const exportable = onExport !== undefined || !!exportName;
   return (
     <div className="ds-table-wrap">
-      {onExport !== undefined || exportName ? (
+      {exportable || filterable ? (
         <div className="ds-table-toolbar">
-          <button type="button" className="button secondary small" onClick={exportCsv}>
-            Export CSV
-          </button>
+          {filterable ? (
+            <div className="ds-table-filter">
+              <label htmlFor={`${id}-filter`}>Filter</label>
+              <input
+                id={`${id}-filter`}
+                type="search"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                aria-describedby={`${id}-filter-help ${id}-filter-count`}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <span id={`${id}-filter-help`} className="sr-only">
+                Every word must match. Name a column to look only there, as in
+                status:failed, or compare its numbers, as in sharpe&gt;1.
+              </span>
+              <span
+                id={`${id}-filter-count`}
+                className="ds-table-filter-count"
+                role="status"
+              >
+                {text ? `${shown.length} of ${rows.length}` : ""}
+              </span>
+            </div>
+          ) : null}
+          {exportable ? (
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={exportCsv}
+            >
+              Export CSV
+            </button>
+          ) : null}
         </div>
       ) : null}
-      <div className="ds-table-scroll">
-        <table className="ds-table">
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr>
-              {columns.map((column) => {
-                const align = column.align ?? "left";
-                const active = sort?.key === column.key;
-                const classes = [
-                  `ds-${align}`,
-                  column.secondary ? "ds-secondary-col" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ");
-                if (!column.value)
-                  return (
-                    <th key={column.key} scope="col" className={classes}>
-                      {column.header}
-                    </th>
-                  );
-                return (
-                  <th
-                    key={column.key}
-                    scope="col"
-                    className={classes}
-                    aria-sort={
-                      active
-                        ? sort!.direction === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
-                  >
-                    <button
-                      type="button"
-                      className="ds-sort"
-                      onClick={() => toggle(column.key)}
-                    >
-                      {column.header}
-                      {active ? (
-                        sort!.direction === "asc" ? (
-                          <ArrowUp size={13} aria-hidden="true" />
-                        ) : (
-                          <ArrowDown size={13} aria-hidden="true" />
-                        )
-                      ) : (
-                        <ChevronsUpDown size={13} aria-hidden="true" opacity={0.45} />
-                      )}
-                    </button>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((row, index) => (
-              <tr key={rowKey(row, index)}>
+      {text && shown.length === 0 ? (
+        <div className="ds-table-empty">
+          <strong>No rows match the filter</strong>
+          <p>
+            Every word must match. A word such as status:failed looks only in
+            that column, and sharpe&gt;1 compares its numbers.
+          </p>
+        </div>
+      ) : (
+        <div className="ds-table-scroll">
+          <table className="ds-table">
+            <caption className="sr-only">{caption}</caption>
+            <thead>
+              <tr>
                 {columns.map((column) => {
                   const align = column.align ?? "left";
-                  const numeric = column.numeric ?? align === "right";
+                  const active = sort?.key === column.key;
                   const classes = [
                     `ds-${align}`,
-                    numeric ? "num" : "",
                     column.secondary ? "ds-secondary-col" : "",
                   ]
                     .filter(Boolean)
                     .join(" ");
+                  if (!column.value)
+                    return (
+                      <th key={column.key} scope="col" className={classes}>
+                        {column.header}
+                      </th>
+                    );
                   return (
-                    <td key={column.key} className={classes} data-label={column.header}>
-                      {column.cell(row)}
-                    </td>
+                    <th
+                      key={column.key}
+                      scope="col"
+                      className={classes}
+                      aria-sort={
+                        active
+                          ? sort!.direction === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="ds-sort"
+                        onClick={() => toggle(column.key)}
+                      >
+                        {column.header}
+                        {active ? (
+                          sort!.direction === "asc" ? (
+                            <ArrowUp size={13} aria-hidden="true" />
+                          ) : (
+                            <ArrowDown size={13} aria-hidden="true" />
+                          )
+                        ) : (
+                          <ChevronsUpDown
+                            size={13}
+                            aria-hidden="true"
+                            opacity={0.45}
+                          />
+                        )}
+                      </button>
+                    </th>
                   );
                 })}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {sorted.map((row, index) => (
+                <tr key={rowKey(row, index)}>
+                  {columns.map((column) => {
+                    const align = column.align ?? "left";
+                    const numeric = column.numeric ?? align === "right";
+                    const classes = [
+                      `ds-${align}`,
+                      numeric ? "num" : "",
+                      column.secondary ? "ds-secondary-col" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
+                    return (
+                      <td
+                        key={column.key}
+                        className={classes}
+                        data-label={column.header}
+                      >
+                        {column.cell(row)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

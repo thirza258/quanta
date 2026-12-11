@@ -1,4 +1,5 @@
 import { Button, DataTable, type Column } from "@/design-system";
+import { useUrlFilter } from "@/features/labs/components/useUrlFilter";
 import { dataApi } from "@/features/data/api/client";
 import { DataBadge } from "@/features/data/components/DataBadge";
 import { UsagePanel } from "@/features/data/components/UsagePanel";
@@ -19,6 +20,7 @@ import { Link } from "react-router-dom";
 
 /** Every dataset the owner has, with its origin, versions, size and quality. */
 export default function Catalog() {
+  const filter = useUrlFilter("q");
   const { catalog, catalogError, reloadCatalog } = useDataLab();
   const [seed, setSeed] = useState("");
   const [fixture, setFixture] = useState<FixtureName>("synthetic-equities");
@@ -218,6 +220,8 @@ export default function Catalog() {
               emptyTitle="No dataset yet"
               emptyBody="Load the labelled synthetic fixture, or upload a CSV or Parquet file. Quanta ships no real market data."
               exportName="data-lab-catalog"
+              filterable
+              {...filter}
             />
           ) : catalogError ? null : (
             <Loading label="Loading the catalogue…" />
