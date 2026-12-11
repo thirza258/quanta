@@ -62,7 +62,7 @@ Migration `0009_add_sectors_and_action_terms` (down revision `0008`) adds `secto
 
 ### Dataset versions and lineage
 
-Each dataset has, for now, one version, number 1. It is an ordinary `datasetversion` row:
+A dataset starts at version 1. Three things add the next number to a store: a new ingestion into it ([Versions, labels and lineage](#versions-labels-and-lineage)), an actions or statements file ([Corporate-action and statement files](#corporate-action-and-statement-files)) and a restore ([Restore](#restore-item-4)). Numbers are never reused. Each version is an ordinary `datasetversion` row:
 
 | Dataset kind | `datasetversion.key` | `sha256` | `meta` |
 | --- | --- | --- | --- |
@@ -584,7 +584,7 @@ A new historical simulator run keeps its bars in the dataset store: one blob add
 
 ## Pages (M5)
 
-The Financial Data Lab (`/data-lab`, in the Quantitative research navigation group) has eight pages sharing a dataset choice (`?dataset=`):
+The Financial Data Lab (`/data-lab`, in the Research platform navigation group) has eight pages sharing a dataset choice (`?dataset=`):
 
 | Page | Path | What it shows |
 | --- | --- | --- |

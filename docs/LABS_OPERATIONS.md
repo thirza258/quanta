@@ -86,8 +86,11 @@ The API and the worker apply pending migrations at start, under a lock ([DATABAS
 | `0005_add_risk_lab_tables` | M11 | `portfolio`, `scenario`, `riskreport` |
 | `0006_add_research_trials` | M7 | `researchtrial` |
 | `0007_add_model_registry` | M8 | `model`, `modelversion`, `modelstageevent` |
+| `0008_add_trial_recovery` | Items 3, 7 | `objective_values`, `signals` and `history` on `researchtrial`, for multi-objective studies and study recovery |
+| `0009_add_sectors_and_action_terms` | Items 2, 8 | `sectorclassification`; `price`, `cash`, `other_security_id` and `version` on `corporateaction`; `version` on `pitobservation` |
+| `0010_add_strategies_run_ids_and_dataset_restores` | Item 4 | `strategy` and `datasetrestore`; `strategy_id` and `signature` on `strategyversion`; `strategy_version_id` on `researchexperiment`; `strategy_version_id`, `execution_config_id` and `environment_id` on `researchrun` |
 
-M13 adds no migration. Market simulations, ingestion jobs and model-deletion receipts are rows of the M1 `artifact` table.
+Items are the build queue of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md#build-queue). M13 adds no migration. Market simulations, ingestion jobs and model-deletion receipts are rows of the M1 `artifact` table.
 
 To check a database from `backend/`:
 
@@ -207,4 +210,4 @@ The Docker image copies the exercises with the catalogue (`backend/Dockerfile`).
 - **Rate limits without Redis are per process.** With `REDIS_URL` set (Compose sets it) the limiter counts in Redis; without it, it counts in memory, so several API processes each allow the stated rate.
 - **One storage volume.** Blobs and results are on the local volume behind `services/blob_store.py`. There is no object storage, replication or per-owner disk isolation beyond the byte quota.
 - **Orphan files.** A failed registration can leave a blob or result file that no row names. It counts toward no quota and is collected only if a row naming it is later deleted.
-- **Postgres.** The deletes and quota accounting were tested on SQLite only.
+- **Postgres.** CI runs the whole backend suite, deletes and quota accounting included, on Postgres 17 (the `backend-postgres` job in `.github/workflows/ci.yml`, with `QUANTA_TEST_DATABASE_URL` set). A full run also passed locally on a throwaway Postgres 18 cluster (`c5310bf`).
