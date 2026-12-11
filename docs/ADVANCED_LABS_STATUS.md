@@ -51,7 +51,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 Findings worth knowing first:
 
-- The nav item "Research Workbench" (`/lab`) opens the older strategy sandbox (`frontend/src/features/research/pages/StrategyLab.tsx:16-22`). HPO and walk-forward exist only as sections of the experiment page.
+- The nav item "Research Workbench" (`/lab`) opens the older strategy sandbox (`frontend/src/features/research/pages/StrategyLab.tsx:16-22`). HPO and walk-forward exist only as sections of the experiment page. (Fixed by build-queue item 12: `/workbench`.)
 - The web "Reproduce" button calls `/rerun` on current data, not `/reproduce` on the pinned version (`ExperimentDetail.tsx:188`, `:220`). The web has no client for reproduce, fork or cancel.
 - The 29 lab exercises are served by `GET /api/v1/labs/exercises`, but no web or desktop page shows them.
 - The engine supports 9 order types, amend, pro-rata and L3 with queue position. The market-sim agents use only market, limit and IOC orders, and the web shows L2 only.
@@ -831,7 +831,7 @@ No streaming pipeline exists. Batch ingestion has some of the same checks.
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| All four labs have functional interfaces | Done | `frontend/src/app/App.tsx:94-110` | Data lab, research registry, risk lab, market simulator. The nav item "Research Workbench" (`/lab`) opens the older strategy sandbox (`StrategyLab.tsx:16-22`), not the workbench. |
+| All four labs have functional interfaces | Done | `frontend/src/app/App.tsx:94-110` | Data lab, research registry, risk lab, market simulator. Since item 12, "Research Workbench" opens the `/workbench` hub; `/lab` redirects to its Sandbox tab. |
 | Research Registry reused and extended | Done | `models.py:166` (`ResearchTrial`), `:230` (`ModelVersion`) on registry runs | |
 | Dataset and model versioning operational | Done | `models.py:333`, `:407`, `:230`; `test_model_registry.py:139` | |
 | Financial data point-in-time aware | Done | `domain/data/pit.py:56`; `test_pit.py:33` | Synthetic fixture only reaches the other labs (§8.5). |
@@ -865,7 +865,7 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 9. **Definition-of-Done gates** (§17, §16, §12). Done: the exercises web page (`b6d1f22`) and CI with `pip-audit` and `npm audit` (`0d7903d`). Left: run simulations, risk reports and ingestion as jobs with deadlines and cancellation, with their own job slot so they do not block research runs.
 10. **Later, P2** (§6.2E, §5.2D, §7.2C, §8.2F, §6.2D). Approval thresholds on drawdown, DSR and PBO, and the `sma_50` signature name fix. Adverse-selection and order-flow-imbalance metrics. GARCH, regime-switching, jump-diffusion and copula Monte Carlo. Drift, cross-asset, calendar and session quality rules with rule config in the UI. Comparison of any run or dataset version in the UI. ML comparison metrics (accuracy, precision, recall, F1, AUC, calibration) and a prediction-error objective, now that scikit-learn is a dependency.
 11. **Later, P3** (§8.2E, §8.3, §7.2F, §11.3). A simulated and replay event stream with schema checks, dedup, watermarks, retry, backpressure, dead letters and consumer metrics, feeding the market simulator, plus the Streaming Monitor and Pipeline Designer pages. A simplified FVA. Resizable panels, persisted layouts, shortcuts and exports on lab pages.
-12. **Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab.
+12. **Done (this commit). Research Workbench hub** (§11.2, §17, §6.3). A `/workbench` page that gathers studies, walk-forward results, comparisons and models across experiments, with the strategy sandbox as a tab. Research Overview, Hyperparameter Optimization and Walk-Forward Validation (§6.3) are tabs of it; `/lab` redirects to `/workbench/sandbox`.
 
 ## Needs a user decision
 

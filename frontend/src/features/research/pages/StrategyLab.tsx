@@ -20,6 +20,12 @@ const tabs = [
   ["broker", "Paper trading", ArrowDownUp],
   ["amm", "AMM simulator", Network],
 ] as const;
+/**
+ * The strategy sandbox: the Research Workbench's Sandbox tab (labs M15B).
+ *
+ * It was the whole of /lab, which now redirects here with its query. Inside
+ * the hub its title is a panel heading (h2) under the page's h1.
+ */
 export default function StrategyLab() {
   const [params, setParams] = useSearchParams(),
     { state } = useWorkspace(),
@@ -28,13 +34,13 @@ export default function StrategyLab() {
       (e) => e.id === params.get("experiment"),
     );
   return (
-    <div className="page lab-page">
+    <section className="lab-page wb-sandbox" aria-labelledby="wb-sandbox-title">
       <div className="page-eyebrow">THE INTERACTIVE RESEARCH ENVIRONMENT</div>
       <div className="page-title-row">
         <div>
-          <h1>
+          <h2 id="wb-sandbox-title">
             {experiment?.title || "Ideas become clearer when you test them."}
-          </h1>
+          </h2>
           <p className="page-subtitle">
             Change an assumption. Run the numbers. Follow the evidence.
           </p>
@@ -129,6 +135,6 @@ export default function StrategyLab() {
           </aside>
         </div>
       )}
-    </div>
+    </section>
   );
 }

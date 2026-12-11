@@ -1,10 +1,18 @@
 import Layout from "@/app/layout/Layout";
+import { legacyLabTarget } from "@/app/layout/navigation";
 import Overview from "@/features/learning/pages/Overview";
 import { WorkspaceProvider } from "@/features/workspace/WorkspaceProvider";
 import { Loading } from "@/shared/components/ui";
 
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 // Overview is the landing route and stays eager. Curriculum was the only
 // other one: it renders TrackCard, which renders a course description through
 // MarkdownRenderer, which pulls react-markdown and KaTeX — so the landing page
@@ -16,7 +24,8 @@ const LessonReader = lazy(
   () => import("@/features/learning/pages/LessonReader"),
 );
 const CourseMap = lazy(() => import("@/features/learning/pages/CourseMap"));
-const StrategyLab = lazy(() => import("@/features/research/pages/StrategyLab"));
+// The Research Workbench hub (labs M15B); its Sandbox tab is the strategy lab.
+const Workbench = lazy(() => import("@/features/research/pages/Workbench"));
 const Notebook = lazy(() => import("@/features/notebook/pages/Notebook"));
 const Experiments = lazy(() => import("@/features/research/pages/Experiments"));
 const ResearchHome = lazy(
@@ -70,6 +79,13 @@ const RiskLab = lazy(() => import("@/features/risk/pages/RiskLab"));
 const LabExercises = lazy(() => import("@/features/labs/pages/ExercisesPage"));
 const LabExercise = lazy(() => import("@/features/labs/pages/ExerciseDetail"));
 const LegalPage = lazy(() => import("@/features/legal/LegalPage"));
+
+/** /lab was the strategy sandbox; old links keep their `?tool=` and hash. */
+function LegacyLab() {
+  const { search, hash } = useLocation();
+  return <Navigate to={legacyLabTarget(search, hash)} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -107,7 +123,8 @@ export default function App() {
                 path="labs/exercises/:exerciseId"
                 element={<LabExercise />}
               />
-              <Route path="lab" element={<StrategyLab />} />
+              <Route path="workbench/*" element={<Workbench />} />
+              <Route path="lab" element={<LegacyLab />} />
               <Route path="notebook" element={<Notebook />} />
               <Route path="experiments" element={<Experiments />} />
               <Route path="research" element={<ResearchHome />} />

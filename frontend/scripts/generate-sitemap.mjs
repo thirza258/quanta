@@ -32,7 +32,7 @@ const urls = [
   { loc: `${baseUrl}/certifications`, changefreq: "weekly", priority: "0.8" },
   { loc: `${baseUrl}/verify`, changefreq: "monthly", priority: "0.6" },
   { loc: `${baseUrl}/simulator`, changefreq: "weekly", priority: "0.8" },
-  { loc: `${baseUrl}/lab`, changefreq: "weekly", priority: "0.8" },
+  { loc: `${baseUrl}/workbench`, changefreq: "weekly", priority: "0.8" },
   { loc: `${baseUrl}/notebook`, changefreq: "monthly", priority: "0.7" },
   { loc: `${baseUrl}/experiments`, changefreq: "monthly", priority: "0.7" },
   { loc: `${baseUrl}/research`, changefreq: "monthly", priority: "0.7" },

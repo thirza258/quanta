@@ -87,6 +87,30 @@ export const riskSections = [
   ["reports", "Reports"],
 ] as const;
 
+/**
+ * The Research Workbench hub's tabs (labs M15B), by path below /workbench
+ * ("" is the overview). Title case, as page names: they are the trail's last
+ * crumb and the tab title. The sandbox is the strategy lab that used to be
+ * all of /lab.
+ */
+export const workbenchSections = [
+  ["", "Overview"],
+  ["studies", "Studies"],
+  ["walk-forward", "Walk-Forward"],
+  ["comparisons", "Comparisons"],
+  ["models", "Models"],
+  ["artifacts", "Artifacts"],
+  ["sandbox", "Sandbox"],
+] as const;
+
+/**
+ * Where an old `/lab` link lands: the workbench's Sandbox tab, keeping the
+ * query (`?tool=`, `?experiment=`) and hash that lessons and saved
+ * experiments put on it.
+ */
+export const legacyLabTarget = (search: string, hash: string) =>
+  `/workbench/sandbox${search}${hash}`;
+
 /** Flat and in sidebar order; a child follows its parent. */
 export const nav: NavItem[] = [
   {
@@ -140,10 +164,15 @@ export const nav: NavItem[] = [
     sections: dataLabSections,
   },
   {
-    path: "/lab",
+    // A hub of studies, walk-forward results, comparisons, models and
+    // artifacts across experiments (labs M15B). The strategy sandbox that
+    // /lab opened is its Sandbox tab, and /lab redirects there.
+    path: "/workbench",
     label: "Research Workbench",
     icon: FlaskConical,
     group: "platform",
+    owns: ["/lab"],
+    sections: workbenchSections,
   },
   {
     path: "/risk",

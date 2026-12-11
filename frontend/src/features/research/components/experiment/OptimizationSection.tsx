@@ -54,7 +54,7 @@ import { ApiError } from "@/shared/api/client";
 import { decimal, percent } from "@/shared/lib/format";
 import { LoaderCircle, Play, Scale } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { RegisterModel } from "@/features/research/components/models/RegisterModel";
 import { Meter, Notice, SectionHeading, StatusBadge } from "./ui";
 
@@ -74,7 +74,11 @@ export function OptimizationSection({
     () => experiment.runs.filter(isStudy).sort((a, b) => b.number - a.number),
     [experiment.runs],
   );
-  const [selected, setSelected] = useState<string | null>(null);
+  // The Research Workbench links a study as `?study=<run id>#optimization`.
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(() =>
+    params.get("study"),
+  );
   const shown = studies.find((run) => run.id === selected) ?? studies[0];
   return (
     <section

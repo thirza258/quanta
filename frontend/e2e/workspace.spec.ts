@@ -66,7 +66,10 @@ test("complete a lesson, run and restore an experiment, and retain a research no
     .first()
     .click();
   await page.getByRole("link", { name: "Margin of safety research" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+  // The sandbox is the Research Workbench's Sandbox tab (labs M15B): the page
+  // is the workbench, and the restored experiment titles the panel.
+  await expect(page).toHaveURL(/\/workbench\/sandbox\?experiment=/);
+  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText(
     "Margin of safety research",
   );
   await page.getByRole("button", { name: "Run experiment" }).click();

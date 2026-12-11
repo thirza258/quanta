@@ -161,3 +161,129 @@ test("a scripted user order rests in the book and shows in the L3 queue", async 
   ).toContainText("Accepted: 100 at 98.00");
   expect(errors).toEqual([]);
 });
+
+test("the research workbench lists a study made here and keeps the sandbox as a tab", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // page.request shares the page's guest cookie, so the hub sees this owner's study.
+  await page.goto("/workbench");
+  const title = `E2E workbench study ${Date.now()}`;
+  const created = await page.request.post("/api/v1/research/experiments", {
+    data: {
+      title,
+      hypothesis:
+        "A 20/150 moving-average crossover beats buy-and-hold on Sharpe after costs.",
+      run: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const experiment = await created.json();
+  const started = await page.request.post(
+    `/api/v1/research/experiments/${experiment.id}/studies`,
+    {
+      data: {
+        algorithm: "random",
+        objective: "sharpe",
+        seed: 1,
+        max_trials: 4,
+      },
+    },
+  );
+  expect(started.status()).toBe(202);
+  const study = await started.json();
+  await expect
+    .poll(
+      async () =>
+        (
+          await (
+            await page.request.get(`/api/v1/research/runs/${study.id}`)
+          ).json()
+        ).status,
+      { timeout: 90000 },
+    )
+    .toBe("completed");
+
+  // The sidebar's Research Workbench is the hub.
+  await page.locator(`.sidebar a[href="/workbench"]`).click();
+  await expect(page).toHaveURL(/\/workbench$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Research Workbench" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Research Overview" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Counts across your experiments" }),
+  ).toContainText("Studies");
+
+  // The Studies tab lists the study with its algorithm, status and data label.
+  const tabs = page.getByRole("navigation", {
+    name: "Research Workbench tabs",
+  });
+  await tabs.getByRole("link", { name: "Studies", exact: true }).click();
+  await expect(page).toHaveURL(/\/workbench\/studies$/);
+  await expect(page).toHaveTitle(/^Studies · Quanta$/);
+  const row = page.getByRole("row").filter({ hasText: title });
+  await expect(row).toContainText("Random search");
+  await expect(row).toContainText("Completed");
+  await expect(row).toContainText("Simulated data");
+  await expect(
+    page.getByRole("columnheader", { name: /Best value \(in-sample\)/ }),
+  ).toBeVisible();
+  // "Study #n" opens that study in its experiment's Optimization section.
+  await row
+    .getByRole("link", { name: new RegExp(`^Open study #\\d+ of ${title}$`) })
+    .click();
+  await expect(page).toHaveURL(
+    new RegExp(`/research/${experiment.id}\\?study=${study.id}#optimization$`),
+  );
+  await expect(page.locator("#optimization")).toBeVisible();
+
+  // With a row to show, the comparison check box is a 24px target, and the
+  // tables become cards that fit a phone without sideways scrolling.
+  await page.goto("/workbench/comparisons");
+  const check = page.getByRole("checkbox", {
+    name: `Compare Study #${study.number} of #${experiment.number} ${title}`,
+  });
+  await expect(check).toBeVisible();
+  const box = await check.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    for (const tab of ["studies", "comparisons"]) {
+      await page.goto(`/workbench/${tab}`);
+      await expect(page.getByText(title).first()).toBeVisible();
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      );
+      expect(overflow, `/workbench/${tab} at ${width}px`).toBeLessThanOrEqual(
+        1,
+      );
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // The sandbox is a tab, and an old /lab link lands on it with its tool.
+  await page.goto("/workbench");
+  await page
+    .getByRole("navigation", { name: "Research Workbench tabs" })
+    .getByRole("link", { name: "Sandbox", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/workbench\/sandbox$/);
+  await expect(
+    page.getByRole("heading", { level: 2, name: /Ideas become clearer/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Market sandbox", exact: true }),
+  ).toBeVisible();
+  await page.goto("/lab?tool=valuation");
+  await expect(page).toHaveURL(/\/workbench\/sandbox\?tool=valuation$/);
+  await expect(page.locator(".valuation-hero-number strong")).toBeVisible();
+  expect(errors).toEqual([]);
+});

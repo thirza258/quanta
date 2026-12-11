@@ -1253,6 +1253,41 @@ Once the model is gone, the experiments that trained its versions can be deleted
 - A study trial other than the best has no out-of-sample result, so it cannot be approved until its parameters are run as an experiment.
 - An experiment that backs a version cannot be deleted until the model is deleted. A single version cannot be deleted; archive it.
 
+## M15B Research Workbench hub
+
+On 2026-12-10 the user decided that the sidebar's **Research Workbench**, which opened the strategy sandbox at `/lab`, becomes a hub across every experiment. It adds no table, column or migration.
+
+**Routes.** `/workbench` is the hub, in the Research platform group of the sidebar (PRD §11.2 keeps its seven entries). Each tab is a path below it, so it can be linked, and its name is the last crumb of the breadcrumb and the browser tab title.
+
+| Tab | Path | Shows |
+| --- | --- | --- |
+| Overview | `/workbench` | Counts of experiments, runs, studies, walk-forward results (and how many are nested), models and artifacts; the newest runs; and a link to each of PRD §6.3's nine pages |
+| Studies | `/workbench/studies` | Every study: algorithm (with a gp study's acquisition, `xi` or `kappa`, and startup trials), objectives, status, trials, the best value, the best trial's out-of-sample Sharpe ratio, DSR and PBO |
+| Walk-Forward | `/workbench/walk-forward` | Completed runs that asked for a single or nested walk-forward, filterable by mode: folds, mean in-sample Sharpe, out-of-sample Sharpe, return and drawdown, decay and positive folds; or the reason it was skipped |
+| Comparisons | `/workbench/comparisons` | Completed runs of any experiment and kind, with a check box each; 2 to 8 chosen open `/research/compare?runs=…` |
+| Models | `/workbench/models` | The model registry's list: versions, latest stage, Staging and Production-ready holders, synthetic flag |
+| Artifacts | `/workbench/artifacts` | Counts per kind and the five newest artifacts, linked into the Artifact Explorer |
+| Sandbox | `/workbench/sandbox` | The strategy sandbox, valuation, factor, paper-trading and AMM tools that were `/lab` |
+
+`/lab` redirects to `/workbench/sandbox` and keeps its query and hash, so `/lab?tool=valuation` and `/lab?experiment=…` from lessons and saved experiments still open the right tool. The sitemap lists `/workbench`.
+
+**Labels.** A row on generated data carries **Simulated data**; imported data reads **Historical data**. A study's best value is measured on its selection window, which is in sample to the study; the best trial's out-of-sample Sharpe ratio is on the test window the search never saw. DSR and PBO are over the study's own trials on the selection window. Walk-forward columns say in-sample or out-of-sample (OOS).
+
+**Links.** A study opens its experiment's Optimization section with that study shown (`/research/{experiment_id}?study={run_id}#optimization`), and the experiment page scrolls to a section named in the address's hash. A walk-forward row of the experiment's current run opens its Validation section. Any other completed run opens its Reproducibility Report, because the experiment page shows only the current run's results.
+
+**API.** Four owner-scoped, read-only `GET`s under `/api/v1/research/workbench` (`services/workbench.py`) return what a tab shows in one request, rather than one per experiment.
+
+- The lists are newest first, take `offset` (0 or more) and `limit` (1 to 100, default 20), and return `total`, `offset` and `limit`.
+- A row is lean: the run, its experiment's number and title, its strategy, its dataset (`kind`, `label`, `synthetic`), status, progress, the five summary metrics and its timestamps; no specification, provenance or results.
+- Results are read only for the rows of the page returned.
+- A run is listed only when its experiment belongs to the same owner, and a run whose worker vanished reads `interrupted`, as in `GET /experiments`.
+- The walk-forward list filters on the frozen specification in the API process, because JSON paths differ between SQLite and Postgres.
+
+**Limits.**
+
+- The Comparisons tab keeps its choice while paging, but not across a reload.
+- The overview reads every run's specification to count walk-forward results; the experiment list (`GET /experiments`) already reads as much.
+
 ## Data model
 
 Eleven SQLModel tables are created by the start-up migrations, alongside the existing tables. The data lab adds eight more, described in [DATA_LAB.md](DATA_LAB.md#tables). Timestamps are ISO-8601 UTC strings.
@@ -1304,6 +1339,10 @@ All paths start with `/api/v1/research`. Interactive schemas are at `/docs` on t
 | GET | `/experiments/{experiment_id}/report?format=markdown` or `html` | 200 | Download the research note. Returns 409 before the first completed run |
 | POST | `/experiments/{experiment_id}/studies` | 202 | Queue a hyperparameter study of the current specification ([M7](#m7-hyperparameter-studies-and-comparison)). Returns 422 for an invalid search space, constraint or algorithm, 409 with an active run, 503 when the queue is full, and 429 |
 | GET | `/runs/{run_id}/trials` | 200 | A study run with its frozen settings and every trial recorded so far, in trial order. Returns 404 for a run that is not a study |
+| GET | `/workbench` | 200 | The Research Workbench overview ([M15B](#m15b-research-workbench-hub)): counts of experiments, runs, studies, walk-forward results, nested ones, active runs, models and artifacts, and the 8 newest runs |
+| GET | `/workbench/studies?offset=…&limit=…` | 200 | Every study, newest first: frozen settings (a gp study's acquisition included), status, trial counts, the best trial with its out-of-sample Sharpe ratio, DSR and PBO. Returns 422 for an offset below 0 or a limit outside 1 to 100 |
+| GET | `/workbench/walk-forward?mode=…&offset=…&limit=…` | 200 | Completed runs that asked for a walk-forward (`mode` `single` or `nested` narrows it), newest first, with each one's out-of-sample aggregate or the reason it was skipped, and whether it is its experiment's current run |
+| GET | `/workbench/runs?status=…&offset=…&limit=…` | 200 | Runs of every kind, newest first, optionally of one status, to choose for a comparison |
 | GET | `/compare?runs=…&experiments=…` | 200 | Compare 2 to 8 completed runs; an experiment stands for its current run. Returns 422 for fewer than 2 or more than 8, 409 for an experiment without a completed run or an unfinished run |
 | GET | `/models` | 200 | The owner's models ([M8](#m8-model-registry)), newest first, each with its version count, latest version, stage holders and synthetic flag; plus `limits` (quotas and the approval minimum) |
 | POST | `/models` | 201 | Register `{name, description, version: {run_id, trial_number, configuration, note}}`: a model and its first version. Returns 404 for another owner's run, 409 for a run that has not completed, a trial that is not complete, a duplicate name or a full quota, and 422 for `configuration` on a study or `trial_number` on a run |

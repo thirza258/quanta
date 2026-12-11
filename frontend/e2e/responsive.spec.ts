@@ -23,6 +23,13 @@ const ROUTES = [
   "/curriculum/security-analysis",
   "/curriculum/stock-bots",
   "/learn/0.8",
+  // The Research Workbench's tabs other than its overview (labs M15B); the
+  // sandbox is the old /lab. A fresh guest has no runs, so these measure the
+  // empty states; labs.spec.ts measures the tables with a study in them.
+  "/workbench/studies",
+  "/workbench/walk-forward",
+  "/workbench/comparisons",
+  "/workbench/sandbox",
 ];
 
 /**

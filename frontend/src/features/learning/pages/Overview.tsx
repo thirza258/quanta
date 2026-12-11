@@ -167,7 +167,7 @@ export default function Overview() {
           <h3>Your ideas. Put to the test.</h3>
           <p>A research environment built into every lesson.</p>
           <div className="toolkit-links">
-            <Link to="/lab?tool=market">
+            <Link to="/workbench/sandbox?tool=market">
               <span>
                 <FlaskConical size={17} />
               </span>
@@ -177,7 +177,7 @@ export default function Overview() {
               </div>
               <ChevronRight size={16} />
             </Link>
-            <Link to="/lab?tool=valuation">
+            <Link to="/workbench/sandbox?tool=valuation">
               <span>
                 <BookOpen size={17} />
               </span>

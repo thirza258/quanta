@@ -54,6 +54,7 @@ export default function PageReferences() {
         : section === "curriculum"
           ? tracks.find((item) => item.id === id)
           : section === "lab" ||
+              section === "workbench" ||
               section === "experiments" ||
               section === "research"
             ? tracks.find((item) => item.id === "strategy-lab")

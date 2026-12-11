@@ -61,7 +61,7 @@ export default function Experiments() {
                 <FlaskConical size={23} />
               </div>
               <div className="experiment-info">
-                <Link to={`/lab?experiment=${e.id}`}>
+                <Link to={`/workbench/sandbox?experiment=${e.id}`}>
                   <h2>
                     {e.title}
                     <ArrowUpRight size={15} />

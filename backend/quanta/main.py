@@ -22,6 +22,7 @@ from quanta.api.routes import (
     research,
     risk,
     simulator,
+    workbench,
     workspace,
 )
 from quanta.core.http import request_guards
@@ -49,6 +50,7 @@ for routes in (
     research,
     experiments,
     artifacts,
+    workbench,
     model_registry,
     datasets,
     risk,

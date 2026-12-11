@@ -6,6 +6,7 @@ import {
   pageTitleFor,
   riskSections,
   dataLabSections,
+  workbenchSections,
 } from "./navigation";
 
 /** PRD §11.2, "Research Platform", in this order. */
@@ -13,7 +14,7 @@ const PLATFORM = [
   ["/curriculum", "Curriculum"],
   ["/simulator", "Trading Simulator"],
   ["/data-lab", "Financial Data Lab"],
-  ["/lab", "Research Workbench"],
+  ["/workbench", "Research Workbench"],
   ["/risk", "Risk Management Lab"],
   ["/research", "Research Registry"],
   ["/models", "Model Registry"],
@@ -82,6 +83,11 @@ describe("navigation model", () => {
   });
 
   it("keeps every entry that was in the sidebar before the restructure", () => {
+    // /lab became the Research Workbench hub's Sandbox tab (labs M15B): the
+    // route redirects there, and the hub's entry claims it for the trail.
+    expect(nav.find((item) => item.owns?.includes("/lab"))?.path).toBe(
+      "/workbench",
+    );
     for (const path of [
       "/",
       "/curriculum",
@@ -89,7 +95,7 @@ describe("navigation model", () => {
       "/simulator",
       "/research",
       "/models",
-      "/lab",
+      "/workbench",
       "/experiments",
       "/data-lab",
       "/notebook",
@@ -128,10 +134,31 @@ describe("breadcrumbsFor", () => {
   });
 
   it("names the group before the page", () => {
-    expect(breadcrumbsFor("/lab")).toEqual([
+    expect(breadcrumbsFor("/workbench")).toEqual([
       { label: "Research platform" },
-      { label: "Research Workbench", path: "/lab" },
+      { label: "Research Workbench", path: "/workbench" },
     ]);
+  });
+
+  it("names the workbench tabs in title case, in the trail and the tab title", () => {
+    expect(breadcrumbsFor("/workbench/studies")).toEqual([
+      { label: "Research platform" },
+      { label: "Research Workbench", path: "/workbench" },
+      { label: "Studies" },
+    ]);
+    expect(breadcrumbsFor("/workbench/walk-forward").at(-1)).toEqual({
+      label: "Walk-Forward",
+    });
+    expect(pageTitleFor("/workbench/sandbox")).toBe("Sandbox");
+    expect(pageTitleFor("/workbench/comparisons")).toBe("Comparisons");
+    expect(pageTitleFor("/workbench")).toBe("Research Workbench");
+    for (const [path, label] of workbenchSections.slice(1))
+      expect(pageTitleFor(`/workbench/${path}`)).toBe(label);
+    // An old link keeps its trail while it redirects.
+    expect(breadcrumbsFor("/lab").at(-1)).toEqual({
+      label: "Research Workbench",
+      path: "/workbench",
+    });
   });
 
   it("resolves a lesson through the section that owns it", () => {
@@ -161,7 +188,11 @@ describe("breadcrumbsFor", () => {
   });
 
   it("declares a label for every lab tab", () => {
-    for (const [, label] of [...dataLabSections, ...riskSections])
+    for (const [, label] of [
+      ...dataLabSections,
+      ...riskSections,
+      ...workbenchSections,
+    ])
       expect(label.charAt(0)).toBe(label.charAt(0).toUpperCase());
     expect(riskSections.map(([path]) => path)).toEqual([
       "",

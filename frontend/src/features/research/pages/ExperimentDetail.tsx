@@ -40,7 +40,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 type Load =
   | { status: "loading" }
@@ -317,6 +317,17 @@ export default function ExperimentDetail() {
     () => experiment?.spec.strategy.parameters.map((p) => p.name) ?? [],
     [experiment],
   );
+
+  // The Research Workbench links to a section (#validation, #optimization),
+  // which exists only once the experiment has loaded: scroll to it then.
+  const { hash } = useLocation();
+  const loaded = state.status === "ready";
+  useEffect(() => {
+    if (!loaded || hash.length < 2) return;
+    document
+      .getElementById(decodeURIComponent(hash.slice(1)))
+      ?.scrollIntoView({ block: "start" });
+  }, [loaded, hash]);
 
   if (state.status === "loading")
     return (
