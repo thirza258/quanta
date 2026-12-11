@@ -326,11 +326,10 @@ def test_an_invalid_constraint_is_refused_and_never_evaluated(text, message):
     assert message in str(caught.value)
 
 
-def test_gaussian_process_and_unknown_algorithms_are_refused_with_a_reason():
-    with pytest.raises(ValidationError, match="needs PyTorch"):
-        study.StudySpec(algorithm="gp")
+def test_unknown_algorithms_are_refused_with_a_reason():
     with pytest.raises(ValidationError, match="must be one of grid, random"):
         study.StudySpec(algorithm="annealing")
+    assert study.StudySpec(algorithm="gp").algorithm == "gp"  # labs M15A
 
 
 def test_the_grid_space_expands_in_the_registry_order():
@@ -345,7 +344,7 @@ def test_the_grid_space_expands_in_the_registry_order():
 # ---------------------------------------------------------------- reproducibility
 
 
-@pytest.mark.parametrize("algorithm", ["random", "tpe", "successive_halving", "hyperband"])
+@pytest.mark.parametrize("algorithm", ["random", "tpe", "successive_halving", "hyperband", "gp"])
 def test_the_same_seed_gives_the_same_trial_sequence(algorithm):
     settings = {"algorithm": algorithm, "search_space": UNIT, "max_trials": 24}
     first = sequence(search({**settings, "seed": 7}, bowl))
@@ -437,7 +436,9 @@ CONDITIONAL = {
 }
 
 
-@pytest.mark.parametrize("algorithm", ["grid", "random", "tpe", "successive_halving", "hyperband"])
+@pytest.mark.parametrize(
+    "algorithm", ["grid", "random", "tpe", "successive_halving", "hyperband", "gp"]
+)
 def test_conditional_parameters_are_sampled_only_when_active(algorithm):
     space = CONDITIONAL
     if algorithm == "grid":
@@ -459,7 +460,9 @@ def test_conditional_parameters_are_sampled_only_when_active(algorithm):
         assert len(ctx.trials) == 9
 
 
-@pytest.mark.parametrize("algorithm", ["grid", "random", "tpe", "successive_halving", "hyperband"])
+@pytest.mark.parametrize(
+    "algorithm", ["grid", "random", "tpe", "successive_halving", "hyperband", "gp"]
+)
 def test_parameter_constraints_are_enforced(algorithm):
     space = {
         "fast": {"type": "integer", "low": 5, "high": 60, "step": 5},
@@ -600,7 +603,7 @@ def test_a_grid_study_in_nested_mode_scores_like_m6(bars):
 
 
 @pytest.mark.parametrize("nested_mode", [False, True], ids=["holdout", "nested"])
-@pytest.mark.parametrize("algorithm", ["random", "tpe"])
+@pytest.mark.parametrize("algorithm", ["random", "tpe", "gp"])
 def test_selection_never_reads_the_test_window(bars, nested_mode, algorithm):
     settings = {"nested": NestedSpec(embargo_bars=5, label_horizon_bars=10)} if nested_mode else {}
     spec = experiment(**settings)
@@ -869,7 +872,10 @@ REFUSED = {
         },
         "give fast a `step`",
     ),
-    "Gaussian processes": ({"algorithm": "gp"}, "PyTorch"),
+    "a Gaussian process with several objectives": (
+        {"algorithm": "gp", "objectives": ["sharpe", "turnover"]},
+        "one objective",
+    ),
     "an inverted range": (
         {"search_space": {"fast": {"type": "integer", "low": 40, "high": 5}}},
         "below `high`",

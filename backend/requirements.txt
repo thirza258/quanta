@@ -10,6 +10,7 @@ scipy>=1.15,<2
 pandas>=2.2,<4
 polars>=1.25,<2
 statsmodels>=0.14,<1
+scikit-learn>=1.10,<2
 optuna>=5.1,<6
 duckdb>=1.2,<2
 httpx>=0.28,<1

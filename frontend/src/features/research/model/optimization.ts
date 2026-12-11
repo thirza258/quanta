@@ -5,7 +5,10 @@ import type {
   RunKind,
   RunSummary,
   SearchSpace,
+  StudyAcquisition,
   StudyAlgorithm,
+  StudyRequest,
+  StudySettings,
   StudyObjective,
   StudyRecovery,
   Trial,
@@ -29,6 +32,11 @@ export const ALGORITHMS: {
     id: "tpe",
     label: "Bayesian (TPE)",
     note: "Optuna's tree-structured Parzen estimator: learns where good trials lie.",
+  },
+  {
+    id: "gp",
+    label: "Bayesian (Gaussian process)",
+    note: "A scikit-learn Gaussian process: random trials first, then each trial where the acquisition function is highest.",
   },
   {
     id: "grid",
@@ -67,6 +75,126 @@ export const STUDY_LIMITS = {
   guestTrials: 50,
   guestWallSeconds: 600,
 } as const;
+
+/** The algorithms that ask several trials at once (`parallelism`). */
+export const PARALLEL_ALGORITHMS: StudyAlgorithm[] = [
+  "tpe",
+  "hyperband",
+  "nsga2",
+  "gp",
+];
+
+export const ACQUISITIONS: {
+  id: StudyAcquisition;
+  label: string;
+  parameter: "xi" | "kappa";
+  note: string;
+}[] = [
+  {
+    id: "ei",
+    label: "Expected improvement",
+    parameter: "xi",
+    note: "How much a trial is expected to beat the best so far.",
+  },
+  {
+    id: "ucb",
+    label: "Upper confidence bound",
+    parameter: "kappa",
+    note: "The predicted value plus kappa standard deviations: a larger kappa explores more.",
+  },
+  {
+    id: "pi",
+    label: "Probability of improvement",
+    parameter: "xi",
+    note: "The chance a trial beats the best so far by at least xi.",
+  },
+];
+
+/** The gp algorithm's bounds and defaults (StudySpec and hpo/gp.py). */
+export const GP_LIMITS = {
+  defaultXi: 0.01,
+  maxXi: 1,
+  defaultKappa: 1.96,
+  maxKappa: 10,
+  minStartup: 2,
+  maxStartup: 100,
+} as const;
+
+/** The server's default startup trials: a third of the trials, from 2 to 10. */
+export function defaultStartupTrials(maxTrials: number): number {
+  return Math.max(
+    GP_LIMITS.minStartup,
+    Math.min(10, Math.floor(maxTrials / 3)),
+  );
+}
+
+/** A number clamped to [low, high]; `fallback` when it is not a number. */
+export function clampNumber(
+  value: number,
+  low: number,
+  high: number,
+  fallback: number,
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(high, Math.max(low, value));
+}
+
+/**
+ * The gp part of a study request: the acquisition and its own parameter only
+ * (`xi` for ei and pi, `kappa` for ucb), within the server's bounds. A blank
+ * startup count is left to the server's default.
+ */
+export function gpRequest(form: {
+  acquisition: StudyAcquisition;
+  xi: number;
+  kappa: number;
+  startupTrials: number | null;
+}): Pick<StudyRequest, "acquisition" | "xi" | "kappa" | "startup_trials"> {
+  const out: Pick<
+    StudyRequest,
+    "acquisition" | "xi" | "kappa" | "startup_trials"
+  > = { acquisition: form.acquisition };
+  if (form.acquisition === "ucb")
+    out.kappa = clampNumber(
+      form.kappa,
+      0,
+      GP_LIMITS.maxKappa,
+      GP_LIMITS.defaultKappa,
+    );
+  else out.xi = clampNumber(form.xi, 0, GP_LIMITS.maxXi, GP_LIMITS.defaultXi);
+  if (form.startupTrials != null)
+    out.startup_trials = clampInteger(
+      form.startupTrials,
+      GP_LIMITS.minStartup,
+      GP_LIMITS.maxStartup,
+      GP_LIMITS.minStartup,
+    );
+  return out;
+}
+
+/**
+ * A gp study's acquisition settings in words, for its summary line; null for
+ * another algorithm or a study frozen without them.
+ */
+export function describeAcquisition(
+  settings: Pick<
+    StudySettings,
+    "algorithm" | "acquisition" | "xi" | "kappa" | "startup_trials"
+  > | null,
+): string | null {
+  if (settings?.algorithm !== "gp" || !settings.acquisition) return null;
+  const known = ACQUISITIONS.find((a) => a.id === settings.acquisition);
+  const value = known?.parameter === "kappa" ? settings.kappa : settings.xi;
+  const parameter =
+    value == null
+      ? ""
+      : ` (${known?.parameter === "kappa" ? "κ" : "ξ"} = ${value})`;
+  const startup =
+    settings.startup_trials == null
+      ? ""
+      : ` after ${settings.startup_trials} random trials`;
+  return `${known?.label ?? settings.acquisition}${parameter}${startup}`;
+}
 
 /** A whole number clamped to [low, high]; `fallback` when it is not a number. */
 export function clampInteger(

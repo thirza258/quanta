@@ -302,6 +302,7 @@ def summary(results: dict) -> dict:
     best = results.get("best") or {}
     selection = best.get("selection") or {}
     several = "objectives" in results
+    acquisition = (results.get("limits") or {}).get("gp")
     return {
         "risk": None,
         "valid": None,
@@ -325,6 +326,7 @@ def summary(results: dict) -> dict:
                 if several
                 else {}
             ),
+            **({"acquisition": acquisition} if acquisition else {}),
         },
     }
 

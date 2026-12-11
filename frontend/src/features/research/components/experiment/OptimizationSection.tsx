@@ -3,6 +3,7 @@ import type {
   ObjectiveView,
   ParetoFront,
   RunSummary,
+  StudyAcquisition,
   StudyAlgorithm,
   StudyDiagnostics,
   StudyObjective,
@@ -13,16 +14,22 @@ import type {
 } from "@/features/research/model/registry";
 import { researchApi } from "@/features/research/model/registry";
 import {
+  ACQUISITIONS,
   ALGORITHMS,
   type Axis,
   bestSoFar,
   clampInteger,
   compareHref,
+  defaultStartupTrials,
+  describeAcquisition,
   formatTrialParams,
   frontLine,
+  GP_LIMITS,
+  gpRequest,
   historyNote,
   isStudy,
   OBJECTIVES,
+  PARALLEL_ALGORITHMS,
   parameterAxis,
   parameterPoints,
   paretoPoints,
@@ -143,6 +150,11 @@ function StudyForm({
     STUDY_LIMITS.defaultWallSeconds,
   );
   const [retries, setRetries] = useState<number>(STUDY_LIMITS.defaultRetries);
+  const [acquisition, setAcquisition] = useState<StudyAcquisition>("ei");
+  const [xi, setXi] = useState<number>(GP_LIMITS.defaultXi);
+  const [kappa, setKappa] = useState<number>(GP_LIMITS.defaultKappa);
+  // Blank: the server's default, a third of the trials from 2 to 10.
+  const [startup, setStartup] = useState("");
   const [space, setSpace] = useState(() =>
     JSON.stringify(rangesFromGrid(experiment.spec), null, 2),
   );
@@ -157,7 +169,9 @@ function StudyForm({
     ? [objective, second, ...(third ? [third] : [])]
     : [objective];
   const distinct = new Set(objectives).size === objectives.length;
-  const parallel = ["tpe", "hyperband", "nsga2"].includes(algorithm);
+  const parallel = PARALLEL_ALGORITHMS.includes(algorithm);
+  const gaussian = algorithm === "gp";
+  const acquired = ACQUISITIONS.find((a) => a.id === acquisition);
 
   const submit = async () => {
     if (!parsed.ok || busy || !distinct) return;
@@ -182,11 +196,21 @@ function StudyForm({
           STUDY_LIMITS.maxWallSeconds,
           STUDY_LIMITS.defaultWallSeconds,
         ),
-        // Only the Optuna algorithms ask several trials at once.
+        // Only the Optuna-driven algorithms ask several trials at once.
         parallelism: parallel ? parallelism : 1,
         retries,
       };
       if (several) request.objectives = objectives;
+      if (gaussian)
+        Object.assign(
+          request,
+          gpRequest({
+            acquisition,
+            xi,
+            kappa,
+            startupTrials: startup.trim() ? Number(startup) : null,
+          }),
+        );
       const run = await researchApi.startStudy(experiment.id, request);
       onStarted(run);
     } catch (e) {
@@ -281,6 +305,61 @@ function StudyForm({
             </label>
           </>
         ) : null}
+        {gaussian ? (
+          <>
+            <label title={acquired?.note}>
+              Acquisition function
+              <select
+                value={acquisition}
+                onChange={(event) =>
+                  setAcquisition(event.target.value as StudyAcquisition)
+                }
+              >
+                {ACQUISITIONS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {acquired?.parameter === "kappa" ? (
+              <label title="Standard deviations added to the predicted value. A larger kappa explores more.">
+                Kappa (0 to {GP_LIMITS.maxKappa})
+                <input
+                  type="number"
+                  min={0}
+                  max={GP_LIMITS.maxKappa}
+                  step="any"
+                  value={kappa}
+                  onChange={(event) => setKappa(Number(event.target.value))}
+                />
+              </label>
+            ) : (
+              <label title="The improvement over the best so far that counts, in standard deviations of the observed values. A larger xi explores more.">
+                Xi (0 to {GP_LIMITS.maxXi})
+                <input
+                  type="number"
+                  min={0}
+                  max={GP_LIMITS.maxXi}
+                  step="any"
+                  value={xi}
+                  onChange={(event) => setXi(Number(event.target.value))}
+                />
+              </label>
+            )}
+            <label title="Random trials before the Gaussian process proposes them.">
+              Random startup trials
+              <input
+                type="number"
+                min={GP_LIMITS.minStartup}
+                max={GP_LIMITS.maxStartup}
+                placeholder={String(defaultStartupTrials(trials))}
+                value={startup}
+                onChange={(event) => setStartup(event.target.value)}
+              />
+            </label>
+          </>
+        ) : null}
         <label>
           Trials
           <input
@@ -323,7 +402,7 @@ function StudyForm({
           />
         </label>
         <label title="Trials asked and evaluated at once. Part of the trial sequence: the same seed with another value proposes other trials.">
-          Parallel trials{parallel ? "" : " (TPE, Hyperband, NSGA-II)"}
+          Parallel trials{parallel ? "" : " (TPE, Hyperband, NSGA-II, GP)"}
           <input
             type="number"
             min={1}
@@ -528,6 +607,7 @@ function StudyView({
   const status = RUN_STATUS[table.run.status];
   const recovery = studyRecovery(table.run.provenance);
   const finished = table.run.status === "completed";
+  const acquisition = describeAcquisition(settings);
   return (
     <div className="xd-study">
       <p className="xd-mono-line">
@@ -535,7 +615,7 @@ function StudyView({
         {ALGORITHMS.find((a) => a.id === settings?.algorithm)?.label ??
           settings?.algorithm}{" "}
         · {objectives.map((o) => `${o.label} (${o.direction})`).join(" and ")} ·
-        seed {settings?.seed} ·{" "}
+        {acquisition ? ` ${acquisition} ·` : ""} seed {settings?.seed} ·{" "}
         {counts.complete + counts.failed + counts.pruned} of{" "}
         {settings?.max_trials} trials
       </p>

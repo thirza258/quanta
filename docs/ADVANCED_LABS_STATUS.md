@@ -195,7 +195,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 
 ## §6 Research Workbench
 
-Short paths: `optimizers.py`, `space.py`, `study.py` are in `backend/quanta/domain/research/hpo/`. `nested.py`, `validation.py`, `diagnostics.py`, `pipeline.py`, `provenance.py`, `spec.py` are in `backend/quanta/domain/research/`. `experiments.py`, `studies.py`, `comparison.py`, `model_registry.py`, `artifacts.py`, `jobs.py` are in `backend/quanta/services/`. `test_optimization.py`, `test_nested_validation.py`, `test_model_registry.py`, `test_reproduce.py`, `test_lineage.py` are in `backend/tests/`. Components are in `frontend/src/features/research/components/experiment/`.
+Short paths: `gp.py`, `optimizers.py`, `space.py`, `study.py` are in `backend/quanta/domain/research/hpo/`. `nested.py`, `validation.py`, `diagnostics.py`, `pipeline.py`, `provenance.py`, `spec.py` are in `backend/quanta/domain/research/`. `experiments.py`, `studies.py`, `comparison.py`, `model_registry.py`, `artifacts.py`, `jobs.py` are in `backend/quanta/services/`. `test_optimization.py`, `test_nested_validation.py`, `test_model_registry.py`, `test_reproduce.py`, `test_lineage.py` are in `backend/tests/`. Components are in `frontend/src/features/research/components/experiment/`.
 
 ### §6.2A Hyperparameter optimization
 
@@ -205,7 +205,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Grid search | Done | `optimizers.py:74`; `test_a_grid_study_reproduces_the_registry_grid_selection` | In-house. |
 | Random search | Done | `optimizers.py:92` | In-house, seeded. |
-| Bayesian optimization | Partial | `optimizers.py:210` (TPE); `study.py:60-63` (`gp` refused) | TPE only. GP needs PyTorch, which is not a dependency. |
+| Bayesian optimization | Done | `optimizers.py:218` (TPE); `optimizers.py:230`, `:314` and `gp.py:285` (GP, labs M15A) | TPE, and a Gaussian process on scikit-learn (user decision 2026-12-10). |
 | TPE | Done | `optimizers.py:207-211`; `test_tpe_learns_beyond_random_search_on_a_smooth_objective` | |
 | Successive halving | Done | `optimizers.py:113`; `test_optimization.py:395` | |
 | Hyperband | Done | `optimizers.py:212-220`; `test_optimization.py:408` | |
@@ -247,12 +247,12 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Gaussian process | Missing | `study.py:60-63`; `test_gaussian_process_and_unknown_algorithms_are_refused_with_a_reason` | Needs PyTorch (a new dependency). |
+| Gaussian process | Done | `gp.py:214` (Matern 5/2 with ARD plus white noise), `:285` (the sampler); `study.py:85`, `:200`; `test_gaussian_process.py:148` (`test_each_acquisition_beats_random_search_on_a_smooth_objective`), `test_study_recovery.py` (`gp` resumes byte-identically) | Labs M15A: scikit-learn 1.10, not PyTorch. One objective (`gp` with `objectives` gets 422). |
 | TPE | Done | `optimizers.py:210` | |
-| Acquisition functions | Missing | — | None exposed or selectable. |
-| Expected Improvement | Missing | — | TPE's internal rule only. |
-| Upper Confidence Bound | Missing | — | |
-| Probability of Improvement | Missing | — | |
+| Acquisition functions | Done | `study.py:200-221`, `:257`; `OptimizationSection.tsx:311`, `:610`; `test_gaussian_process.py:93` | `acquisition`: `ei`, `ucb` or `pi`, with `xi` or `kappa`; frozen and shown on the study. |
+| Expected Improvement | Done | `gp.py:108`; `test_expected_improvement_matches_hand_computed_values` | Jones, Schonlau and Welch (1998); `xi` in standard deviations. |
+| Upper Confidence Bound | Done | `gp.py:127`; `test_upper_confidence_bound_matches_hand_computed_values` | Srinivas et al. (2010), with a constant `kappa`. |
+| Probability of Improvement | Done | `gp.py:118`; `test_probability_of_improvement_matches_hand_computed_values` | Kushner (1964). |
 | Multi-objective | Missing | `study.py:141`; `optimizers.py:226` | One objective, one direction. |
 | Parallel trials | Done | `studies.py:180-181`; `study.py:152`; `test_optimization.py:359` | `parallelism` is API only. |
 | Early stopping | Done | `optimizers.py:113`, `:271`; `test_optimization.py:395`, `:408` | Successive halving and Hyperband prune. TPE does not. |
@@ -347,7 +347,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Multiple optimization algorithms | Done | `study.py:59` | Five. No GP. |
+| Multiple optimization algorithms | Done | `study.py:85` | Seven, GP included (labs M15A). |
 | Nested WFV without leakage | Done | `test_nested_validation.py:333`, `:375`; `test_optimization.py:604` | |
 | Complete lineage metadata | Partial | §6.2D | No feature config. Artifact refs not served. Image and commit empty under Compose. |
 | Compare across versions | Partial | `comparison.py:207` | API yes. UI covers model versions only. |
@@ -866,7 +866,6 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 
 ## Needs a user decision
 
-- **Gaussian-process optimization and selectable acquisition functions (EI, UCB, PI)** (§6.2A, §6.2C). Optuna's GPSampler needs PyTorch. The alternative is another GP library, such as scikit-learn. Either is a new dependency.
 - **ML comparison metrics and a prediction-error objective** (§6.2C, §6.2D). These need fitted ML models, so scikit-learn or boosting libraries.
 - **Historical stress scenarios and real data** (§7.2B, §7.5, §8.2A). GFC, euro crisis, COVID-19 and 2022 need validated historical data and a licence. This revisits decision 1.
 - **Environment reconstruction and full-Python isolation** (§6.2F, §6.5, §12.1). Recreating an experiment without the latest dependencies needs a container runtime and image store for lab jobs.

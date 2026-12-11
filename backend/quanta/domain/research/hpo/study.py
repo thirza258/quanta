@@ -51,6 +51,10 @@ Labs M14 adds:
   front trial when there are several objectives) and the probability of backtest
   overfitting across the trials, both on the selection window, with every distinct
   configuration that completed or failed counted as a trial.
+
+Labs M15A adds `algorithm: "gp"`: Gaussian-process Bayesian optimization with a selectable
+acquisition function (`acquisition`: ei, ucb or pi, with `xi` or `kappa`) after
+`startup_trials` random trials (hpo/gp.py). It searches one objective.
 """
 
 from __future__ import annotations
@@ -71,18 +75,16 @@ from quanta.domain.analytics import strategy_data
 from quanta.domain.research import diagnostics as overfitting
 from quanta.domain.research import nested as nested_folds
 from quanta.domain.research import provenance
-from quanta.domain.research.hpo import optimizers, pareto
+from quanta.domain.research.hpo import gp, optimizers, pareto
 from quanta.domain.research.hpo import space as spaces
 from quanta.domain.research.metrics import HEADLINE, evaluate, per_period_sharpe
 from quanta.domain.research.pipeline import StrategyFailure
 from quanta.domain.research.spec import ExperimentSpec, referenced_parameters
 from quanta.domain.research.validation import decay, segment, span, split_point, subset
 
-ALGORITHMS = ("grid", "random", "successive_halving", "tpe", "hyperband", "nsga2")
-UNAVAILABLE = {
-    "gp": "Gaussian-process Bayesian optimization uses Optuna's GPSampler, which needs "
-    "PyTorch. PyTorch is not a Quanta dependency, so it is not offered; use tpe.",
-}
+ALGORITHMS = ("grid", "random", "successive_halving", "tpe", "hyperband", "nsga2", "gp")
+# Settings of the gp algorithm only (labs M15A).
+GP_SETTINGS = ("acquisition", "xi", "kappa", "startup_trials")
 OBJECTIVES = {
     "sharpe": ("maximize", "Sharpe ratio"),
     "sortino": ("maximize", "Sortino ratio"),
@@ -108,7 +110,7 @@ FRONT_TESTED = 16
 # (services.experiments.COUNTED_TRIALS counts the same ones for later runs).
 COUNTED = ("complete", "failed")
 # The code a study's result depends on beyond the research engine itself.
-SOURCES = ("__init__.py", "optimizers.py", "pareto.py", "space.py", "study.py")
+SOURCES = ("__init__.py", "gp.py", "optimizers.py", "pareto.py", "space.py", "study.py")
 
 
 def _engine_sha256() -> str:
@@ -180,7 +182,8 @@ class StudySpec(BaseModel):
     max_wall_seconds: int = Field(600, ge=5, le=3600)
     # Holdout mode: the validation window is scored in this many expanding steps.
     steps: int = Field(4, ge=1, le=12)
-    # TPE, Hyperband and NSGA-II: trials asked and evaluated at once. Part of the sequence.
+    # TPE, Hyperband, NSGA-II and GP: trials asked and evaluated at once. Part of the
+    # sequence.
     parallelism: int = Field(1, ge=1, le=8)
     halving: Halving = Field(default_factory=Halving)
     # NSGA-II (labs M14): two or three objectives searched at once; `objective` is the
@@ -190,13 +193,34 @@ class StudySpec(BaseModel):
     population_size: int | None = Field(None, ge=4, le=100)
     # A failed sandbox call runs again, under the same trial number, up to this many times.
     retries: int = Field(DEFAULT_RETRIES, ge=0, le=MAX_RETRIES)
+    # Gaussian-process search (labs M15A, hpo/gp.py): the acquisition function, its
+    # parameter (`xi` for ei and pi, in standard deviations of the observed values;
+    # `kappa` for ucb) and the random trials before the model is used. Omitted: ei with xi
+    # 0.01 (kappa 1.96 for ucb), and a third of max_trials, from 2 to 10.
+    acquisition: Literal[tuple(gp.ACQUISITIONS)] | None = None  # type: ignore[valid-type]
+    xi: float | None = Field(None, ge=0, le=gp.MAX_XI, allow_inf_nan=False)
+    kappa: float | None = Field(None, ge=0, le=gp.MAX_KAPPA, allow_inf_nan=False)
+    startup_trials: int | None = Field(None, ge=gp.MIN_STARTUP, le=gp.MAX_STARTUP)
 
     @model_validator(mode="after")
     def coherent(self):
-        if self.algorithm in UNAVAILABLE:
-            raise ValueError(UNAVAILABLE[self.algorithm])
         if self.algorithm not in ALGORITHMS:
             raise ValueError(f"The algorithm must be one of {', '.join(ALGORITHMS)}.")
+        if self.algorithm == "gp":
+            if self.objectives is not None:
+                raise ValueError(
+                    "The gp algorithm searches one objective; several objectives need the "
+                    "nsga2 algorithm (NSGA-II)."
+                )
+            ucb = self.acquisition == "ucb"
+            if self.kappa is not None and not ucb:
+                raise ValueError("`kappa` applies to the ucb acquisition only.")
+            if self.xi is not None and ucb:
+                raise ValueError("`xi` applies to the ei and pi acquisitions only.")
+        else:
+            for key in GP_SETTINGS:
+                if getattr(self, key) is not None:
+                    raise ValueError(f"`{key}` applies to the gp algorithm only.")
         if self.objectives is not None:
             if self.algorithm != "nsga2":
                 raise ValueError("Several objectives need the nsga2 algorithm (NSGA-II).")
@@ -230,6 +254,22 @@ class StudySpec(BaseModel):
             return self.population_size
         return max(4, min(50, self.max_trials // 5))
 
+    def gp_settings(self) -> dict:
+        """The gp algorithm's settings with defaults applied, as frozen: the acquisition,
+        its own parameter only, and the startup trials."""
+        acquisition = self.acquisition or gp.DEFAULT_ACQUISITION
+        out: dict = {"acquisition": acquisition}
+        if acquisition == "ucb":
+            out["kappa"] = gp.DEFAULT_KAPPA if self.kappa is None else self.kappa
+        else:
+            out["xi"] = gp.DEFAULT_XI if self.xi is None else self.xi
+        out["startup_trials"] = (
+            gp.default_startup(self.max_trials)
+            if self.startup_trials is None
+            else self.startup_trials
+        )
+        return out
+
     def space_for(self, spec: ExperimentSpec) -> spaces.Space:
         if self.search_space is not None:
             return self.search_space
@@ -242,14 +282,17 @@ class StudySpec(BaseModel):
     def frozen(self, spec: ExperimentSpec) -> dict:
         """The request with defaults applied and the search space spelled out.
 
-        Settings added in labs M14 are frozen only when they apply or differ from their
-        default, so a single-objective study keeps the shape, and the digest, it had."""
+        Settings added in labs M14 and M15A are frozen only when they apply or differ from
+        their default, so a study of another algorithm keeps the shape, and the digest, it
+        had."""
         data = self.model_dump(mode="json", exclude={"search_space"})
-        for key in ("objectives", "population_size"):
+        for key in ("objectives", "population_size", *GP_SETTINGS):
             if data[key] is None:
                 del data[key]
         if self.algorithm == "nsga2":
             data["population_size"] = self.population()
+        if self.algorithm == "gp":
+            data.update(self.gp_settings())
         if data["retries"] == DEFAULT_RETRIES:
             del data["retries"]
         return {**data, "search_space": spaces.normalized(self.space_for(spec))}
@@ -883,6 +926,7 @@ def execute(
                     else {}
                 ),
                 **({"population_size": study.population()} if study.algorithm == "nsga2" else {}),
+                **({"gp": study.gp_settings()} if study.algorithm == "gp" else {}),
             },
             "selection": window.view,
             "dataset": {"bars": len(bars), "start": bars[0]["time"], "end": bars[-1]["time"]},

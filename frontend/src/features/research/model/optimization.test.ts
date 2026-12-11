@@ -1,7 +1,15 @@
 import {
+  ACQUISITIONS,
+  ALGORITHMS,
   bestSoFar,
   clampInteger,
+  clampNumber,
   compareHref,
+  defaultStartupTrials,
+  describeAcquisition,
+  GP_LIMITS,
+  gpRequest,
+  PARALLEL_ALGORITHMS,
   formatComparison,
   frontLine,
   historyNote,
@@ -19,7 +27,13 @@ import {
   spaceFromGrid,
   trialCounts,
 } from "@/features/research/model/optimization";
-import type { ExperimentSpec, Trial } from "@/features/research/model/registry";
+import type {
+  ExperimentSpec,
+  StudyAlgorithm,
+  StudyRequest,
+  StudySettings,
+  Trial,
+} from "@/features/research/model/registry";
 import { describe, expect, it } from "vitest";
 
 const spec = {
@@ -313,5 +327,91 @@ describe("search-space views (labs M14)", () => {
     expect(clampInteger(0, 1, 8, 1)).toBe(1);
     expect(clampInteger(Number.NaN, 5, 3600, 600)).toBe(600);
     expect(clampInteger(2.6, 0, 3, 1)).toBe(3);
+  });
+});
+
+describe("Gaussian-process studies (labs M15A)", () => {
+  it("offers gp with its three acquisition functions", () => {
+    expect(ALGORITHMS.map((a) => a.id)).toContain("gp");
+    expect(ACQUISITIONS.map((a) => [a.id, a.parameter])).toEqual([
+      ["ei", "xi"],
+      ["ucb", "kappa"],
+      ["pi", "xi"],
+    ]);
+    expect(PARALLEL_ALGORITHMS).toContain("gp");
+    expect(PARALLEL_ALGORITHMS).not.toContain("random" as StudyAlgorithm);
+  });
+
+  it("defaults the startup trials as the server does", () => {
+    expect([2, 6, 12, 30, 200].map(defaultStartupTrials)).toEqual([
+      2, 2, 4, 10, 10,
+    ]);
+  });
+
+  it("sends only the chosen acquisition's parameter, within bounds", () => {
+    expect(
+      gpRequest({ acquisition: "ei", xi: 0.05, kappa: 3, startupTrials: null }),
+    ).toEqual({ acquisition: "ei", xi: 0.05 });
+    expect(
+      gpRequest({ acquisition: "ucb", xi: 0.05, kappa: 3, startupTrials: 4 }),
+    ).toEqual({ acquisition: "ucb", kappa: 3, startup_trials: 4 });
+    expect(
+      gpRequest({ acquisition: "pi", xi: 7, kappa: 3, startupTrials: 1 }),
+    ).toEqual({ acquisition: "pi", xi: GP_LIMITS.maxXi, startup_trials: 2 });
+    expect(
+      gpRequest({
+        acquisition: "ucb",
+        xi: 0,
+        kappa: Number.NaN,
+        startupTrials: 500,
+      }),
+    ).toEqual({
+      acquisition: "ucb",
+      kappa: GP_LIMITS.defaultKappa,
+      startup_trials: GP_LIMITS.maxStartup,
+    });
+    // The result is part of a typed request.
+    const request: StudyRequest = {
+      algorithm: "gp",
+      objective: "sharpe",
+      seed: 0,
+      max_trials: 20,
+      ...gpRequest({ acquisition: "ei", xi: 0.01, kappa: 2, startupTrials: 5 }),
+    };
+    expect(request.startup_trials).toBe(5);
+  });
+
+  it("clamps decimals to the server's bounds", () => {
+    expect(clampNumber(1.5, 0, 1, 0.01)).toBe(1);
+    expect(clampNumber(-0.2, 0, 1, 0.01)).toBe(0);
+    expect(clampNumber(Number.NaN, 0, 1, 0.01)).toBe(0.01);
+    expect(clampNumber(0.25, 0, 1, 0.01)).toBe(0.25);
+  });
+
+  it("describes a gp study's acquisition for its summary", () => {
+    const settings = (
+      extra: Partial<StudySettings>,
+    ): Pick<
+      StudySettings,
+      "algorithm" | "acquisition" | "xi" | "kappa" | "startup_trials"
+    > => ({ algorithm: "gp", ...extra });
+    expect(
+      describeAcquisition(
+        settings({ acquisition: "ei", xi: 0.01, startup_trials: 10 }),
+      ),
+    ).toBe("Expected improvement (ξ = 0.01) after 10 random trials");
+    expect(
+      describeAcquisition(
+        settings({ acquisition: "ucb", kappa: 1.96, startup_trials: 4 }),
+      ),
+    ).toBe("Upper confidence bound (κ = 1.96) after 4 random trials");
+    expect(describeAcquisition(settings({ acquisition: "pi", xi: 0.2 }))).toBe(
+      "Probability of improvement (ξ = 0.2)",
+    );
+    expect(describeAcquisition(settings({}))).toBeNull();
+    expect(
+      describeAcquisition({ algorithm: "tpe", acquisition: "ei" }),
+    ).toBeNull();
+    expect(describeAcquisition(null)).toBeNull();
   });
 });

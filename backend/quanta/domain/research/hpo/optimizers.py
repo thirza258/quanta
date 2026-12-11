@@ -1,5 +1,6 @@
 """Optimizers behind one interface: in-house grid, random and successive halving, and an
-Optuna adapter for TPE, Hyperband and NSGA-II (several objectives, labs M14).
+Optuna adapter for TPE, Hyperband, NSGA-II (several objectives, labs M14) and Gaussian-
+process Bayesian optimization (`gp`, a scikit-learn GP inside an Optuna sampler, labs M15A).
 
 An optimizer proposes configurations and decides which to stop early. It never
 evaluates anything itself: the study context (`study.Context`) starts trials (one
@@ -196,8 +197,9 @@ def suggest(trial, space) -> dict:
 
 
 class OptunaSearch(Optimizer):
-    """TPE (`tpe`), random sampling with Hyperband pruning (`hyperband`) or NSGA-II over
-    several objectives (`nsga2`), through Optuna with in-memory storage."""
+    """TPE (`tpe`), random sampling with Hyperband pruning (`hyperband`), NSGA-II over
+    several objectives (`nsga2`) or a Gaussian process (`gp`, hpo/gp.py), through Optuna
+    with in-memory storage."""
 
     engine = "optuna"
 
@@ -223,6 +225,16 @@ class OptunaSearch(Optimizer):
             # Optuna does not prune multi-objective trials.
             sampler = optuna.samplers.NSGAIISampler(
                 seed=self.seed, population_size=self.settings.population()
+            )
+            pruner = optuna.pruners.NopPruner()
+        elif self.algorithm == "gp":
+            # Random startup trials, then each trial from a GP fitted to the trials told so
+            # far (hpo/gp.py). Parameter constraints filter its candidates; result
+            # constraints reach it through Trial.set_constraint, as for TPE. No pruning.
+            from quanta.domain.research.hpo import gp
+
+            sampler = gp.GaussianProcessSampler(
+                self.space, self.constraints, self.seed, **self.settings.gp_settings()
             )
             pruner = optuna.pruners.NopPruner()
         else:
@@ -299,6 +311,21 @@ class OptunaSearch(Optimizer):
         return False
 
 
+class GaussianProcessSearch(OptunaSearch):
+    """`gp`: the Optuna adapter with the scikit-learn Gaussian-process sampler."""
+
+    engine = "scikit-learn"
+
+    def __init__(self, *args):
+        super().__init__("gp", *args)
+
+    def version(self) -> str:
+        """Both libraries: a change in either can change the proposals."""
+        import sklearn
+
+        return f"{sklearn.__version__} (optuna {_optuna().__version__})"
+
+
 def make(algorithm: str, space, constraints, seed: int, settings) -> Optimizer:
     if algorithm == "grid":
         return GridSearch(space, constraints, seed, settings)
@@ -308,6 +335,8 @@ def make(algorithm: str, space, constraints, seed: int, settings) -> Optimizer:
         return SuccessiveHalving(space, constraints, seed, settings)
     if algorithm in ("tpe", "hyperband", "nsga2"):
         return OptunaSearch(algorithm, space, constraints, seed, settings)
+    if algorithm == "gp":
+        return GaussianProcessSearch(space, constraints, seed, settings)
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
 
 
@@ -317,8 +346,9 @@ def make(algorithm: str, space, constraints, seed: int, settings) -> Optimizer:
 def importance(space, trials, direction: str) -> dict:
     """Parameter importance by PED-ANOVA (Optuna's PedAnovaImportanceEvaluator).
 
-    It needs numpy only; Optuna's default (fANOVA) and mean-decrease-impurity
-    evaluators need scikit-learn, which Quanta does not depend on. Trials of any
+    It needs numpy only. Optuna's default (fANOVA) and mean-decrease-impurity evaluators
+    use scikit-learn; Quanta depends on it since labs M15A (for `gp`), but importance keeps
+    PED-ANOVA so the stored results of earlier studies stay the same. Trials of any
     algorithm are replayed into an in-memory Optuna study. Only completed, feasible
     trials with a value count, and only the parameters every one of them has: a
     conditional parameter inactive in some trials is left out."""

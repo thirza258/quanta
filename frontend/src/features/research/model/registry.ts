@@ -577,7 +577,16 @@ export type RunDetail = RunSummary & {
 // ---------------------------------------------------------------- studies (M7)
 
 export type StudyAlgorithm =
-  "grid" | "random" | "successive_halving" | "tpe" | "hyperband" | "nsga2";
+  | "grid"
+  | "random"
+  | "successive_halving"
+  | "tpe"
+  | "hyperband"
+  | "nsga2"
+  | "gp";
+
+/** Acquisition functions of the gp algorithm (labs M15A). */
+export type StudyAcquisition = "ei" | "ucb" | "pi";
 
 export type StudyObjective =
   "sharpe" | "sortino" | "max_drawdown" | "turnover" | "cost_adjusted_return";
@@ -618,6 +627,14 @@ export type StudyRequest = {
   population_size?: number;
   /** Retries of a failed trial, 0 to 3 (default 1). */
   retries?: number;
+  /**
+   * The gp algorithm (labs M15A): the acquisition function, `xi` (ei, pi) or
+   * `kappa` (ucb), and the random trials before the model is used.
+   */
+  acquisition?: StudyAcquisition;
+  xi?: number;
+  kappa?: number;
+  startup_trials?: number;
 };
 
 /** Frozen settings. Studies from before labs M14 have none of the optional keys. */
@@ -629,6 +646,10 @@ export type StudySettings = Required<
     | "objectives"
     | "population_size"
     | "retries"
+    | "acquisition"
+    | "xi"
+    | "kappa"
+    | "startup_trials"
   >
 > & {
   search_space: SearchSpace;
@@ -637,6 +658,11 @@ export type StudySettings = Required<
   objectives?: StudyObjective[];
   population_size?: number;
   retries?: number;
+  /** gp studies only, with defaults applied: `xi` or `kappa`, never both. */
+  acquisition?: StudyAcquisition;
+  xi?: number;
+  kappa?: number;
+  startup_trials?: number;
 };
 
 /** `running` while a trial runs; `interrupted` when its study ended without it. */

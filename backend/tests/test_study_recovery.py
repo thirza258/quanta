@@ -126,8 +126,10 @@ class Crashing(Recording):
 
 def settings_for(algorithm: str, **extra) -> dict:
     base = {"algorithm": algorithm, "search_space": RANGES, "max_trials": 12, "seed": 3}
-    if algorithm in ("tpe", "hyperband", "nsga2"):
+    if algorithm in ("tpe", "hyperband", "nsga2", "gp"):
         base["parallelism"] = 1
+    if algorithm == "gp":
+        base["startup_trials"] = 3  # most stored trials are the model's own proposals
     if algorithm == "nsga2":
         base.update(objectives=["sharpe", "turnover"], population_size=4)
     if algorithm == "grid":
@@ -157,6 +159,7 @@ CRASH = {
     "tpe": 6,  # trials 0-4 stored; trial 5 was running
     "hyperband": 6,
     "nsga2": 7,
+    "gp": 9,  # trials 0-7 stored, 3-7 proposed by the GP; trial 8 was running
 }
 
 
@@ -171,6 +174,8 @@ def test_a_resumed_study_replays_its_stored_trials_and_matches_a_fresh_run(bars,
         execute(bars, spec, settings, crashed)
     restored = stored(crashed.rows)
     assert restored, "the first attempt stored no trial"
+    if algorithm == "gp":  # the replay covers the model's proposals, not only random ones
+        assert len(restored) > settings["startup_trials"]
     running = [n for n in crashed.begun if n not in restored]
 
     resume = study.Resume(trials=restored, interrupted={n: 1 for n in running})
@@ -628,7 +633,7 @@ class Sandbox:
         return self.original(code, data, params, control=control)
 
 
-@pytest.mark.parametrize("algorithm", ["tpe", "nsga2"])
+@pytest.mark.parametrize("algorithm", ["tpe", "nsga2", "gp"])
 def test_a_study_whose_lease_expires_resumes_from_its_stored_trials(
     client, external, monkeypatch, algorithm
 ):
@@ -643,6 +648,8 @@ def test_a_study_whose_lease_expires_resumes_from_its_stored_trials(
         "seed": 21,
         "parallelism": 1,
         **({"objectives": ["sharpe", "turnover"]} if algorithm == "nsga2" else {}),
+        # Trials 3 and 4, stored before the lease expires, are the GP's own proposals.
+        **({"startup_trials": 3} if algorithm == "gp" else {}),
     }
     run_id = queue_study(client, detail["id"], **settings)["id"]
     job_id = job_of(run_id).id

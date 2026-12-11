@@ -992,8 +992,9 @@ The guided sandbox passes only numbers to a strategy, so a categorical parameter
 | `tpe` | Optuna `TPESampler(seed)` | Tree-structured Parzen estimator, no pruning |
 | `hyperband` | Optuna `RandomSampler(seed)` with `HyperbandPruner(min_resource, max_resource=steps, reduction_factor)` | Prunes at the intermediate steps |
 | `nsga2` | Optuna `NSGAIISampler(seed, population_size)` | Two or three `objectives` at once (M14); no pruning |
+| `gp` | scikit-learn `GaussianProcessRegressor` inside an Optuna sampler | Gaussian-process Bayesian optimization with Expected Improvement, the Upper Confidence Bound or the Probability of Improvement (M15A, [below](#gaussian-process-bayesian-optimization-m15a)); one objective; no pruning |
 
-GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs PyTorch, which is not a Quanta dependency. Optuna (`optuna>=5.1,<6`, pinned 5.1.0) runs behind Quanta's `Optimizer` interface with `InMemoryStorage`, so it needs no database of its own; its study name is fixed, because Hyperband derives its brackets from the name.
+Optuna's own `GPSampler` needs PyTorch, which is not a Quanta dependency, so `gp` is Quanta's sampler on scikit-learn. Optuna (`optuna>=5.1,<6`, pinned 5.1.0) runs behind Quanta's `Optimizer` interface with `InMemoryStorage`, so it needs no database of its own; its study name is fixed, because Hyperband derives its brackets from the name.
 
 ### Execution
 
@@ -1012,7 +1013,7 @@ GP-based Bayesian optimization is refused with 422: Optuna's `GPSampler` needs P
 
 The run's results record the algorithm, the optimizer and its version, the objective and direction, the search space, the constraints, the seed, the limits, the selection windows, the dataset span, the counts by status, the failed trials, the best trial, the best value after each trial, the parameter importance and `trial_sequence_sha256`, a digest of (number, params digest, status, value) per trial. Timings are kept out of the results, so the same study gives the same `result_sha256`.
 
-**Parameter importance** uses Optuna's `PedAnovaImportanceEvaluator`, which needs only NumPy, over the complete, feasible trials (at least 4). fANOVA and mean-decrease-impurity need scikit-learn and are not used. Parameters that are not active in every counted trial are listed as `excluded`.
+**Parameter importance** uses Optuna's `PedAnovaImportanceEvaluator`, which needs only NumPy, over the complete, feasible trials (at least 4). fANOVA and mean-decrease-impurity use scikit-learn. Quanta depends on scikit-learn since M15A, but importance keeps PED-ANOVA, so the results of earlier studies do not change. Parameters that are not active in every counted trial are listed as `excluded`.
 
 ### Reproducibility
 
@@ -1067,9 +1068,82 @@ The comparison page and a model version registered from the study read them.
 
 **The web.** The study form sets the wall-time budget, parallel trials, retries and the objectives of an NSGA-II study, within the bounds above (a guest gets at most 50 trials and 600 seconds; the server answers 422 beyond that). A study shows its recovery, the two diagnostics, a Pareto scatter with the front's table, the best-so-far curve, and one plot per parameter of the objective against the parameter's value.
 
+### Gaussian-process Bayesian optimization (M15A)
+
+PRD §6.2 A and C. `algorithm: "gp"` fits a Gaussian process to the trials told so far, and proposes each next trial where an acquisition function is highest. On 2026-12-10 the user decided to add scikit-learn for it: `scikit-learn>=1.10,<2`, pinned at 1.10.0 with its new dependencies joblib 1.6.0 and threadpoolctl 3.8.0. PyTorch is still not a dependency.
+
+The code is `domain/research/hpo/gp.py`. `GaussianProcessSampler` is an Optuna sampler, which the Optuna adapter asks and tells as it does TPE. Parallel asks, parameter and result constraints, retries, resume and failed trials therefore take the same path as for the other algorithms.
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `acquisition` | `ei`, `ucb` or `pi` | `ei` |
+| `xi` (for `ei` and `pi`) | 0 to 1, in standard deviations of the observed values | 0.01 |
+| `kappa` (for `ucb`) | 0 to 10 | 1.96 |
+| `startup_trials` | 2 to 100 | A third of `max_trials`, from 2 to 10 |
+
+- These settings apply to `gp` only; another algorithm gets 422.
+- `kappa` with `ei` or `pi`, or `xi` with `ucb`, gets 422.
+- `gp` with `objectives` gets 422, because it searches one objective. Use `nsga2` for several.
+- The frozen settings hold the acquisition, its own parameter and `startup_trials`, with defaults applied. Studies of other algorithms freeze nothing new, so their digests do not move.
+- `results.limits.gp` and the run summary (`summary.study.acquisition`) repeat the settings.
+- `results.optimizer` is `{"engine": "scikit-learn", "version": "1.10.0 (optuna 5.1.0)"}`. Both versions are recorded, because a change in either can change the proposals.
+
+**Method.**
+
+1. **Startup.** The first proposals are random, from Optuna's `RandomSampler(seed)`, as TPE starts. The model takes over once `startup_trials` trials have completed with a value and at least one of them is feasible.
+2. **Inputs.** Each configuration is a point of [0, 1]^d.
+   - An integer or a float takes one coordinate: (x − low) / (high − low), or the same on log x for a log-scale parameter.
+   - A categorical parameter takes one coordinate per choice (one-hot). A parameter with one possible value takes none.
+   - An inactive conditional parameter sits at 0.5 (numbers) or has every one-hot coordinate at 0 (choices).
+3. **Targets.** A minimized objective is multiplied by −1, so the model always maximizes. Targets are then standardized to mean 0 and standard deviation 1.
+   - A complete trial that breaks a result constraint is told the worst value observed, so the search moves away from it. So is a failed trial: its strategy raised, or its objective is undefined.
+   - A sample that broke a parameter constraint was never a trial, and is left out.
+4. **Kernel.** k(x, x′) = σ² · Matérn₅/₂(r) + σₙ² · δ(x, x′), where r² = Σ_d (x_d − x′_d)² / ℓ_d² and Matérn₅/₂(r) = (1 + √5 r + 5r²/3) · exp(−√5 r) (Rasmussen and Williams 2006, §4.2; Snoek, Larochelle and Adams 2012, [arXiv:1206.2944](https://arxiv.org/abs/1206.2944)).
+   - Each coordinate has its own length scale ℓ_d (automatic relevance determination).
+   - The bounds are σ² in [0.01, 100], ℓ_d in [0.01, 100] and σₙ² in [10⁻⁶, 1].
+   - The hyperparameters maximise the log marginal likelihood by L-BFGS-B, from the default start and two seeded random starts.
+   - Predictions use the latent function: the white noise is not part of the predictive standard deviation.
+5. **Pending trials.** With `parallelism` above 1, trials asked but not yet told are added to the model at its own predicted mean, keeping the fitted hyperparameters. This is the "kriging believer" (Ginsbourger, Le Riche and Carraro 2010, *Kriging is well-suited to parallelize optimization*). It shrinks the uncertainty at those points, so the next ask of the batch looks elsewhere.
+6. **Proposal.**
+   - 1,000 configurations are drawn from the search space with a NumPy generator seeded by (seed, trial number). Those that break a parameter constraint, or repeat a configuration already tried, are dropped.
+   - The 3 with the highest acquisition are refined by L-BFGS-B over their numeric coordinates, for at most 30 iterations. A numeric parameter that a condition depends on is not moved.
+   - Each refined point is rounded back onto its parameters' own values (the step grid, whole numbers, the log scale). It is kept if it is untried, meets the constraints and scores higher.
+   - The highest score wins, and ties go to the earlier candidate. When no candidate is left, the trial is random.
+
+**Acquisition functions.** They are written for maximization, on the standardized targets. m(x) is the predicted mean and s(x) the latent standard deviation. f* is the best feasible value observed, z = (m − f* − ξ) / s, and Φ and φ are the standard normal distribution and density.
+
+| `acquisition` | Value | Where s = 0 | Source |
+| --- | --- | --- | --- |
+| `ei` | (m − f* − ξ) Φ(z) + s φ(z) | max(m − f* − ξ, 0) | Jones, Schonlau and Welch (1998), *J. Global Optimization* 13, 455–492, [doi:10.1023/A:1008306431147](https://doi.org/10.1023/A:1008306431147). ξ as in Brochu, Cora and de Freitas (2010), [arXiv:1012.2599](https://arxiv.org/abs/1012.2599) |
+| `pi` | Φ(z) | 1 if m − f* − ξ > 0, else 0 | Kushner (1964), *J. Basic Engineering* 86(1), 97–106, [doi:10.1115/1.3653121](https://doi.org/10.1115/1.3653121) |
+| `ucb` | m + κ s | m | Srinivas, Krause, Kakade and Seeger (2010), ICML, [arXiv:0912.3995](https://arxiv.org/abs/0912.3995). κ is constant here; their regret bound needs a growing schedule |
+
+`backend/tests/test_gaussian_process.py` checks each function against values computed by hand.
+
+**Reproducibility.**
+
+- Every random draw comes from the seed and the trial number (the candidates), or from the seed and the number of observations (the hyperparameter restarts). None comes from a shared stream.
+- BLAS runs on one thread while a proposal is computed. A process-wide lock covers this, because the thread limit is process-wide.
+- The same seed and the same trial history therefore give the same proposal. A resumed study gives the same results, byte for byte, as an uninterrupted one. The M14 resume tests cover `gp`, through the domain and through the worker after a lease expiry.
+- As with TPE, another `parallelism` gives another sequence.
+
+**Cost.** Each proposal fits the GP to every observation, which is O(n³) for n ≤ 200, and scores 1,000 candidates. This time counts toward `max_wall_seconds`. On a laptop, a 200-trial study spent about 40 seconds in proposals, about 0.2 seconds each on average, with 8 float parameters or with the 7-parameter mixed space of the tests. A 20-trial study of 2 parameters spends well under a second.
+
+**The web.** The study form offers "Bayesian (Gaussian process)", with the acquisition function, xi or kappa, and the startup trials (blank for the default). A study's summary line shows its acquisition settings.
+
+**Limits.**
+
+- One objective only.
+- An inactive conditional parameter is encoded at the middle of its range, so the kernel sees it there. The numeric parents of a condition are not refined by L-BFGS-B; they keep their candidate value.
+- Integer, step and categorical values come from the candidates or from rounding the continuous optimum. Rounding can move a point off the acquisition's maximum.
+- Each one-hot coordinate has its own length scale. A space with many choices therefore has many hyperparameters, and fits more slowly.
+- Failed and infeasible trials are told the worst value observed. There is no separate model of feasibility.
+- Once the model proposes, candidates that break a parameter constraint are dropped before scoring and are not counted. `rejected_samples` therefore counts only the rejections of random proposals (startup, or a trial with no candidate left), unlike TPE and random search, which count every rejected sample.
+- There is no pruning.
+- Proposals can differ between builds of scikit-learn, SciPy, NumPy or BLAS. A study resumed on another build diverges at the first different proposal and runs the rest afresh (M14).
+
 ### Limits
 
-- GP-based Bayesian optimization is not implemented.
 - No per-fold fit/predict contract for models: a study tunes the parameters of the experiment's signal rule only.
 - Nested mode selects once on a single outer split; it does not re-optimize per outer walk-forward fold.
 - String categorical choices are refused under the guided runtime.
