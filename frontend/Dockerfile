@@ -5,6 +5,7 @@ COPY frontend/package.json ./frontend/package.json
 RUN npm ci --workspace @quanta/frontend
 COPY frontend ./frontend
 COPY content/catalog ./content/catalog
+COPY content/labs ./content/labs
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine AS web

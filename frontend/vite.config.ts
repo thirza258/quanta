@@ -13,7 +13,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), curriculumSplit()],
   server: {
     fs: {
-      allow: [".", "../content/catalog", "../node_modules"].map((directory) =>
+      allow: [".", "../content/catalog", "../content/labs", "../node_modules"].map((directory) =>
         fileURLToPath(new URL(directory, import.meta.url)),
       ),
     },
