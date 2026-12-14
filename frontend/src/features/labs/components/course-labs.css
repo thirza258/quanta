@@ -1,0 +1,34 @@
+/* Lab exercises on course and lesson pages (CourseLabs.tsx). */
+.course-labs ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  gap: 10px;
+}
+.course-labs li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.course-labs-meta {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.course-labs-lab + .course-labs-lab {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.course-labs-lab h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-base);
+  margin: 0;
+}
+.course-labs-lab h3 svg {
+  color: var(--accent);
+}

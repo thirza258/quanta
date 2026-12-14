@@ -14,6 +14,7 @@ import {
 } from "@/features/simulator/model/missions";
 import type { Lesson, Track } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { LessonLabExercises } from "@/features/labs/components/CourseLabs";
 import { useI18n } from "@/i8n/I18nProvider";
 import { Loading, Modal } from "@/shared/components/ui";
 
@@ -369,6 +370,7 @@ function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
               </Link>
             </div>
           ) : null}
+          <LessonLabExercises lessonId={lesson.id} />
           <div className="lesson-completion">
             <button
               className={`button ${completed ? "secondary" : "primary"}`}

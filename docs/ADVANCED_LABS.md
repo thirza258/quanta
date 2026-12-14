@@ -204,6 +204,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `95a6030` | 2026-12-14 | Item 17     | SMA, EMA, Bollinger and session VWAP overlays on the simulator's candles, each from its bar and earlier bars only | |
 | `e6fa0b1` | 2026-12-14 | Item 17     | An explicit liquidity-dependent cost: a parent order's sweep of the arrival book and the session's walk-cost curve by size (analytics 3) | |
 | `e3ca96c` | 2026-12-14 | Item 17     | Cross-source reconciliation: a store version's bars against another source's, matched by ticker and session, with price and volume tolerances, kept as a quality result | |
+| `069a71e` | 2026-12-14 | Item 17     | A general audit log of lab write requests (revision 0013, `GET /api/v1/labs/audit`); a dataset's detail lists only the store's own quality checks | |
 
 ## Verification
 
@@ -225,7 +226,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 
 ## Requirement status
 
-[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 503 done, 21 partial, 0 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
+[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 508 done, 16 partial, 0 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
 
 ## Known limitations
 

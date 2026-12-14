@@ -3,10 +3,13 @@ import { nav } from "@/app/layout/navigation";
 import catalogue from "@content/labs/exercises.json";
 import {
   countExercises,
+  exerciseHref,
+  exercisesForLesson,
   exercisesHref,
   filterExercises,
   LAB_IDS,
   LABS,
+  labsForCourse,
   lessonLinks,
   MODE_IDS,
   MODES,
@@ -267,5 +270,54 @@ describe("requestText", () => {
 
   it("is empty for a step without an endpoint", () => {
     expect(requestText({ endpoint: null })).toBe("");
+  });
+});
+
+describe("exercises attached to courses and lessons", () => {
+  const listing = {
+    labs: catalogue.labs as unknown as Parameters<
+      typeof labsForCourse
+    >[0]["labs"],
+    exercises: summaries,
+  };
+
+  it("lists, for a lesson, every exercise that names it as a prerequisite", () => {
+    const lesson = summaries[0].prerequisites[0];
+    const found = exercisesForLesson(listing, lesson);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((e) => e.prerequisites.includes(lesson))).toBe(true);
+    expect(
+      summaries.filter((e) => e.prerequisites.includes(lesson)).length,
+    ).toBe(found.length);
+    expect(exercisesForLesson(listing, "0.0")).toEqual([]);
+  });
+
+  it("orders them by lab, then PRD item", () => {
+    const all = summaries.flatMap((e) => e.prerequisites);
+    for (const lesson of new Set(all)) {
+      const found = exercisesForLesson(listing, lesson);
+      const keys = found.map((e) => LAB_IDS.indexOf(e.lab) * 100 + e.prd_item);
+      expect(keys).toEqual([...keys].sort((a, b) => a - b));
+    }
+  });
+
+  it("attaches each lab to its related courses and to courses whose lessons its exercises use", () => {
+    for (const lab of catalogue.labs) {
+      for (const course of lab.related_courses) {
+        const found = labsForCourse(listing, course, []);
+        expect(found.find((c) => c.lab.id === lab.id)?.related).toBe(true);
+      }
+    }
+    const exercise = summaries[0];
+    const lesson = exercise.prerequisites[0];
+    const found = labsForCourse(listing, "no-such-course", [lesson]);
+    const entry = found.find((c) => c.lab.id === exercise.lab);
+    expect(entry?.related).toBe(false);
+    expect(entry?.exercises.map((e) => e.id)).toContain(exercise.id);
+    expect(labsForCourse(listing, "no-such-course", [])).toEqual([]);
+  });
+
+  it("links to an exercise's page", () => {
+    expect(exerciseHref("a b")).toBe("/labs/exercises/a%20b");
   });
 });

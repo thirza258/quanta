@@ -9,11 +9,13 @@ import { breadcrumbsFor } from "@/app/layout/navigation";
 import { findLesson, lessonTrack } from "@/features/learning/model/catalog";
 import type {
   DatasetRequirement,
+  ExerciseListing,
   ExerciseMode,
   ExerciseStep,
   ExerciseSummary,
   JsonObject,
   LabId,
+  LabInfo,
 } from "@/features/labs/model/types";
 
 /** In the catalogue's order: the PRD's §5, §6, §7 and §8. */
@@ -257,4 +259,68 @@ export function requestText(
   if (request.body)
     return `${line}\n\n${JSON.stringify(request.body, null, 2)}`;
   return line;
+}
+
+/** The page of one exercise. */
+export function exerciseHref(exerciseId: string): string {
+  return `${EXERCISES_PATH}/${encodeURIComponent(exerciseId)}`;
+}
+
+/**
+ * The exercises that name `lessonId` as a prerequisite: where a lesson page
+ * sends the learner to practise it (PRD §16, modules attached to courses).
+ * In the catalogue's order of labs, then by PRD item.
+ */
+export function exercisesForLesson(
+  listing: Pick<ExerciseListing, "exercises">,
+  lessonId: string,
+): ExerciseSummary[] {
+  return sortByLab(
+    listing.exercises.filter((e) => e.prerequisites.includes(lessonId)),
+  );
+}
+
+export type CourseLab = {
+  lab: LabInfo;
+  /** The lab lists the course among its related courses. */
+  related: boolean;
+  /** Its exercises that build on one of the course's lessons. */
+  exercises: ExerciseSummary[];
+};
+
+/**
+ * The labs a course attaches to: those that list it as a related course, and
+ * those with an exercise built on one of its lessons. Each lab with the
+ * exercises that use the course's lessons, in the catalogue's order of labs.
+ */
+export function labsForCourse(
+  listing: Pick<ExerciseListing, "labs" | "exercises">,
+  courseId: string,
+  lessonIds: string[],
+): CourseLab[] {
+  const lessons = new Set(lessonIds);
+  return LAB_IDS.flatMap((id) => {
+    const lab = listing.labs.find((l) => l.id === id);
+    if (!lab) return [];
+    const related = lab.related_courses.includes(courseId);
+    const exercises = sortByLab(
+      listing.exercises.filter(
+        (e) => e.lab === id && e.prerequisites.some((p) => lessons.has(p)),
+      ),
+    );
+    return related || exercises.length ? [{ lab, related, exercises }] : [];
+  });
+}
+
+function sortByLab<T extends ExerciseSummary>(exercises: T[]): T[] {
+  const order = (lab: LabId) =>
+    LAB_IDS.indexOf(lab as (typeof LAB_IDS)[number]);
+  return [...exercises].sort(
+    (a, b) =>
+      order(a.lab) - order(b.lab) ||
+      a.prd_item - b.prd_item ||
+      MODE_IDS.indexOf(a.mode as (typeof MODE_IDS)[number]) -
+        MODE_IDS.indexOf(b.mode as (typeof MODE_IDS)[number]) ||
+      a.id.localeCompare(b.id),
+  );
 }

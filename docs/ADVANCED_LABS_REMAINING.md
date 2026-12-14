@@ -2,7 +2,7 @@
 
 This lists every requirement of the Advanced Practical Laboratories PRD ([ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md)) that is not fully implemented, taken from the audited status table in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). That file holds the evidence (file and test references) for every row, done ones included; this one only collects the gaps so they can be planned.
 
-Status of the 536 requirements: 503 done, 21 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
+Status of the 536 requirements: 508 done, 16 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
 
 ## Missing (0)
 
@@ -11,7 +11,7 @@ Nothing of these exists yet.
 | PRD section | Requirement | What is missing |
 | --- | --- | --- |
 
-## Partly done (21)
+## Partly done (16)
 
 Some of the requirement works; the note says what does not.
 
@@ -32,11 +32,6 @@ Some of the requirement works; the note says what does not.
 | §11.3 UX requirements | Dockable and resizable panels | Side-by-side panes resize by drag or arrow keys (Home resets) on the Pipeline designer, the Data Lab explorer and the simulation workspace; they stack below 1024 or 1100 px. Panels collapse on the Workbench overview. Nothing docks into another place. |
 | §12.1 Security | Isolated computation workers | With `QUANTA_WORKER=external`, research runs and lab jobs (simulations, risk reports, ingestion) run in the worker process, not the API. Research code runs in a sandboxed subprocess with CPU, memory and file limits and the network flag. Lab jobs run configuration, not user code, in worker threads. Container isolation waits on the pending container-runtime decision. |
 | §12.1 Security | Secure credential storage | No store for data-source credentials. The REST adapter takes a URL only (`services/adapters.py:99-101`). |
-| §16 Educational integration | Practical modules attachable to courses | Exercises name prerequisite lessons and related courses. No course or lesson page links to them. |
-| §16 Educational integration | Market Simulator ↔ trading, microstructure, execution courses | Metadata only. |
-| §16 Educational integration | Research Workbench ↔ QIA, financial ML, econometrics | Metadata only. |
-| §16 Educational integration | Risk ↔ portfolio theory, derivatives, QRM | Metadata only. |
-| §16 Educational integration | Data Engineering ↔ data analysis, research, econometrics | Metadata only. |
 | §16 Educational integration | Challenge Mode | Shown on the web with criteria the learner ticks. No automatic evaluation of a submission. |
 
 ## Deferred by a user decision (12)

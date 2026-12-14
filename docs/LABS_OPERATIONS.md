@@ -254,6 +254,8 @@ Every exercise has learning objectives, prerequisite lessons from `content/catal
 | `GET /api/v1/labs/exercises/{exercise_id}` | One exercise, in full |
 | `GET /api/v1/labs/exercises/schema` | The JSON schema |
 
+Course and lesson pages link to the exercises (PRD §16, modules attached to courses; `features/labs/components/CourseLabs.tsx`). A lesson page lists the exercises that name the lesson as a prerequisite. A course page lists each lab that names the course in `related_courses`, and each lab with an exercise built on one of the course's lessons, with those exercises and a link to all of the lab's exercises. Both read the listing above once per page load and show nothing when the API cannot be reached.
+
 The routes are read-only and need no sign-in. `backend/tests/test_lab_exercises.py` checks that every prerequisite is a lesson, every endpoint a route of the app, every page a route of the web app, and every reference a citation in its doc. It checks that every request body is accepted whole by its route's model. It also runs at least one guided exercise per lab end to end (five in all), from the exercise's own steps, and asserts each of its evaluation criteria by id. Each such exercise names its test in `verified_by`.
 
 The Docker image copies the exercises with the catalogue (`backend/Dockerfile`).

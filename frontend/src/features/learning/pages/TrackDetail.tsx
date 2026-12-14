@@ -7,6 +7,7 @@ import { TrackArt } from "@/features/learning/components/TrackVisuals";
 import { trackLabel, tracks } from "@/features/learning/model/catalog";
 import { examPassed, trackProgress } from "@/features/learning/model/progress";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { CourseLabExercises } from "@/features/labs/components/CourseLabs";
 import { useI18n } from "@/i8n/I18nProvider";
 import {
   ArrowLeft,
@@ -175,6 +176,10 @@ export default function TrackDetail() {
         <CourseAssistant course={track} />
       </section>
       <CourseCases track={track} />
+      <CourseLabExercises
+        courseId={track.id}
+        lessonIds={track.modules.map((m) => m.id)}
+      />
       {track.outcomes ? (
         <section className="course-outcomes">
           <h2>What you will learn</h2>

@@ -51,9 +51,9 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
 | §12 Security, reliability, integrity | 24 | 2 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
-| §16 Education | 3 | 6 | 0 | 0 | 9 |
+| §16 Education | 8 | 1 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **503** | **21** | **0** | **12** | **536** |
+| **Total** | **508** | **16** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -823,11 +823,11 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Practical modules attachable to courses | Partial | `content/labs/exercises.json` (`related_courses`); `services/lab_exercises.py:102`, `:136` | Exercises name prerequisite lessons and related courses. No course or lesson page links to them. |
-| Market Simulator ↔ trading, microstructure, execution courses | Partial | `exercises.json` lab `market-simulator`: `microstructure-execution`, `stock-bots`, `rl-trading-agents` | Metadata only. |
-| Research Workbench ↔ QIA, financial ML, econometrics | Partial | `exercises.json` lab `research-workbench`: `statistical-foundations`, `stock-machine-learning`, `econometrics`, `strategy-lab` | Metadata only. |
-| Risk ↔ portfolio theory, derivatives, QRM | Partial | `exercises.json` lab `risk-lab`: `portfolio-optimization`, `derivatives-risk`, `fixed-income`, `statistical-foundations` | Metadata only. |
-| Data Engineering ↔ data analysis, research, econometrics | Partial | `exercises.json` lab `data-lab`: `data-hygiene`, `statistical-foundations`, `strategy-lab` | Metadata only. |
+| Practical modules attachable to courses | Done | `content/labs/exercises.json` (`related_courses`, `prerequisites`); `features/labs/components/CourseLabs.tsx`, `features/labs/model/exercises.ts` (`exercisesForLesson`, `labsForCourse`); mounted in `LessonReader.tsx` and `TrackDetail.tsx` | A lesson page lists the exercises that name it as a prerequisite; a course page lists the labs that name the course, each with the exercises built on its lessons, and links to them. Tests: `exercises.test.ts`; e2e "course and lesson pages link to the lab exercises built on them". |
+| Market Simulator ↔ trading, microstructure, execution courses | Done | `exercises.json` lab `market-simulator`: `microstructure-execution`, `stock-bots`, `rl-trading-agents`; `CourseLabs.tsx` | Each related course's page shows the lab with its exercises and a link to all of them; each lesson an exercise builds on links to it. |
+| Research Workbench ↔ QIA, financial ML, econometrics | Done | `exercises.json` lab `research-workbench`: `statistical-foundations`, `stock-machine-learning`, `econometrics`, `strategy-lab`; `CourseLabs.tsx` | Each related course's page shows the lab with its exercises and a link to all of them; each lesson an exercise builds on links to it. |
+| Risk ↔ portfolio theory, derivatives, QRM | Done | `exercises.json` lab `risk-lab`: `portfolio-optimization`, `derivatives-risk`, `fixed-income`, `statistical-foundations`; `CourseLabs.tsx` | Each related course's page shows the lab with its exercises and a link to all of them; each lesson an exercise builds on links to it. |
+| Data Engineering ↔ data analysis, research, econometrics | Done | `exercises.json` lab `data-lab`: `data-hygiene`, `statistical-foundations`, `strategy-lab`; `CourseLabs.tsx` | Each related course's page shows the lab with its exercises and a link to all of them; each lesson an exercise builds on links to it. |
 | Guided Lab mode | Done | `/labs/exercises` (`ExercisesPage.tsx`, `ExerciseDetail.tsx`); `test_each_lab_has_a_guided_exercise_this_module_runs_end_to_end`; `labs.spec.ts` ("the lab exercises filter, open a guided exercise…") | 11 guided exercises with steps, shown on the web. |
 | Research Mode | Done | `/labs/exercises`; 12 research exercises in `exercises.json` | Shown on the web. |
 | Challenge Mode | Partial | `/labs/exercises`; 6 challenge exercises in `exercises.json` | Shown on the web with criteria the learner ticks. No automatic evaluation of a submission. |

@@ -153,6 +153,36 @@ test("the market simulator runs a simulation and replays its snapshots", async (
   expect(errors).toEqual([]);
 });
 
+test("course and lesson pages link to the lab exercises built on them", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // A lesson lists every exercise that names it as a prerequisite.
+  await page.goto("/learn/29.4");
+  const lesson = page.getByRole("region", {
+    name: "Lab exercises for this lesson",
+  });
+  await expect(lesson.getByRole("listitem")).toHaveCount(4);
+  await expect(lesson).toContainText("labelled synthetic data");
+  // A course lists its labs: those that name it, with the exercises on its lessons.
+  await page.goto("/curriculum/microstructure-execution");
+  const course = page.getByRole("region", { name: "Practical lab exercises" });
+  await expect(
+    course.getByRole("heading", { level: 3, name: "Market Simulator" }),
+  ).toBeVisible();
+  await course
+    .getByRole("link", {
+      name: "Compare price-time priority against pro-rata allocation",
+    })
+    .click();
+  await expect(page).toHaveURL(/\/labs\/exercises\/sim-matching-rules$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "price-time priority",
+  );
+  expect(errors).toEqual([]);
+});
+
 test("the lab exercises filter, open a guided exercise and keep a ticked criterion", async ({
   page,
 }) => {
