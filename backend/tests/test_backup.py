@@ -180,3 +180,65 @@ def test_the_command_line_reports_with_exit_codes(state, tmp_path, capsys):
     assert (
         backup.main(["create", str(tmp_path / "x.tar.gz"), "--storage", str(tmp_path / "no")]) == 2
     )
+
+
+def _archive_with(path, name, data=b"x", kind=tarfile.REGTYPE, link=""):
+    """A minimal archive whose one extra entry is `name`, manifest included."""
+    manifest = {"format": backup.FORMAT, "revision": None, "rows": {}, "files": []}
+    if kind == tarfile.REGTYPE:
+        manifest["files"] = [{"path": name, "size": len(data), "sha256": sha(data)}]
+    body = json.dumps(manifest).encode()
+    with tarfile.open(path, "w:gz") as tar:
+        info = tarfile.TarInfo(backup.MANIFEST)
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+        entry = tarfile.TarInfo(name)
+        entry.type, entry.linkname = kind, link
+        entry.size = len(data) if kind == tarfile.REGTYPE else 0
+        tar.addfile(entry, io.BytesIO(data) if kind == tarfile.REGTYPE else None)
+    return path
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "storage/../escape",
+        "/etc/escape",
+        "storage//double",
+        "storage/./dot",
+        "storage/",
+        "storage\\..\\escape",
+        "elsewhere/file",
+        "storage/a/../../escape",
+    ],
+)
+def test_restore_refuses_entry_names_that_could_leave_the_target(tmp_path, name):
+    archive = _archive_with(tmp_path / "evil.tar.gz", name)
+    target = tmp_path / "target"
+    with pytest.raises(backup.BackupError, match="unexpected archive entry"):
+        backup.restore(archive, target, f"sqlite:///{tmp_path}/db.sqlite")
+    assert not (tmp_path / "escape").exists()
+
+
+def test_restore_refuses_links_in_the_archive_and_in_the_target(tmp_path):
+    archive = _archive_with(tmp_path / "link.tar.gz", "storage/x", kind=tarfile.SYMTYPE, link="/")
+    with pytest.raises(backup.BackupError, match="unexpected archive entry"):
+        backup.restore(archive, tmp_path / "t1", None)
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = tmp_path / "t2"
+    target.mkdir()
+    (target / "datasets").symlink_to(outside, target_is_directory=True)
+    archive = _archive_with(tmp_path / "plain.tar.gz", "storage/datasets/blob")
+    with pytest.raises(backup.BackupError, match="symbolic link"):
+        backup.restore(archive, target, None, force=True)
+    assert list(outside.iterdir()) == []
+
+    target = tmp_path / "t3"
+    target.mkdir()
+    (target / "blob").symlink_to(outside / "planted")
+    archive = _archive_with(tmp_path / "file.tar.gz", "storage/blob")
+    with pytest.raises(backup.BackupError, match="symbolic link"):
+        backup.restore(archive, target, None, force=True)
+    assert not (outside / "planted").exists()

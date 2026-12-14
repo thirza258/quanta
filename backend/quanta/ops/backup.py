@@ -33,7 +33,7 @@ import sys
 import tarfile
 import tempfile
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 FORMAT = 1
 DATABASE = "database/quanta.db"
@@ -133,14 +133,55 @@ def create(out: Path, storage: Path, database_url: str | None, storage_only: boo
     return manifest
 
 
+def _safe_name(name: str) -> bool:
+    """A relative POSIX path in normal form: no absolute path, no empty, '.' or '..'
+    part, no backslash, and the name as written is the name as normalised."""
+    path = PurePosixPath(name)
+    return (
+        bool(name)
+        and "\\" not in name
+        and "\x00" not in name
+        and not path.is_absolute()
+        and path.as_posix() == name
+        and all(part not in ("", ".", "..") for part in name.split("/"))
+    )
+
+
 def _members(tar: tarfile.TarFile) -> dict[str, tarfile.TarInfo]:
+    """Every entry, refusing anything but regular files with safe, unique names."""
     members = {}
     for member in tar.getmembers():
         name = member.name
-        if not member.isfile() or name.startswith("/") or ".." in Path(name).parts:
+        if not member.isfile() or not _safe_name(name) or name in members:
+            raise BackupError(f"unexpected archive entry {name!r}")
+        if name != MANIFEST and name != DATABASE and not name.startswith("storage/"):
             raise BackupError(f"unexpected archive entry {name!r}")
         members[name] = member
     return members
+
+
+def _confined(root: Path, relative: str) -> Path:
+    """`root / relative`, refused when it leaves `root` or passes through a symlink."""
+    if not _safe_name(relative):
+        raise BackupError(f"unexpected archive entry {relative!r}")
+    target = root / relative
+    step = root
+    for part in PurePosixPath(relative).parts:
+        step = step / part
+        if step.is_symlink():
+            raise BackupError(f"{step} is a symbolic link; refusing to write through it")
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise BackupError(f"unexpected archive entry {relative!r}")
+    return target
+
+
+def _write(target: Path, source) -> None:
+    """Write a restored file without following a link at its own name."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(target, flags, 0o600)
+    with os.fdopen(fd, "wb") as sink:
+        shutil.copyfileobj(source, sink)
+    os.chmod(target, 0o600)
 
 
 def _expected_files(database: Path) -> set[str]:
@@ -238,17 +279,21 @@ def restore(archive: Path, storage: Path, database_url: str | None, force: bool 
             # restored file when it is next opened, corrupting it.
             for suffix in SQLITE_SIDECARS[1:]:
                 Path(str(database) + suffix).unlink(missing_ok=True)
+        storage.mkdir(parents=True, exist_ok=True)
+        if storage.is_symlink():
+            raise BackupError(f"{storage} is a symbolic link; give the real folder")
         for name, member in sorted(members.items()):
             if name.startswith("storage/"):
-                target = storage / name.removeprefix("storage/")
+                target = _confined(storage, name.removeprefix("storage/"))
             elif name == DATABASE:
                 target = database
+                if target.is_symlink():
+                    raise BackupError(f"{target} is a symbolic link; refusing to write it")
             else:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            with tar.extractfile(member) as source, open(target, "wb") as sink:
-                shutil.copyfileobj(source, sink)
-            os.chmod(target, 0o600)
+            with tar.extractfile(member) as source:
+                _write(target, source)
     return report
 
 
