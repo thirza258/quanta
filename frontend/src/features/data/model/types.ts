@@ -92,6 +92,7 @@ export type VersionDetail = {
     universe?: string;
     as_of?: string;
     view?: string;
+    layers?: Partial<Record<LayerKind, LayerInfo>>;
   };
   lineage: VersionLineage;
   created_at: string;
@@ -501,7 +502,42 @@ export type Usage = {
 };
 
 /** What an uploaded file holds. */
-export type IngestKind = "bars" | "actions" | "statements";
+export type IngestKind = "bars" | "actions" | "statements" | LayerKind;
+
+/** A layer of intraday events or macro series kept by a store version. */
+export type LayerKind = "trades" | "quotes" | "book" | "indicators" | "rates";
+
+export type LayerInfo = {
+  kind: LayerKind;
+  sha256: string;
+  rows: number;
+  size: number;
+};
+
+/** One row of a layer: its columns depend on the kind (backend LAYER_TYPES). */
+export type LayerRow = Record<string, string | number | null>;
+
+export type LayerList = Labelled & {
+  dataset_id: string;
+  number: number;
+  kind: LayerKind;
+  layer: LayerInfo;
+  as_of: string | null;
+  total: number;
+  offset: number;
+  rows: LayerRow[];
+};
+
+export type LayerQuery = {
+  version?: number;
+  security_id?: string;
+  series?: string;
+  start?: string;
+  end?: string;
+  as_of?: string;
+  limit?: number;
+  offset?: number;
+};
 
 /** How an uploaded file is read (backend adapters.py). */
 export type FileFormat = "csv" | "parquet" | "sqlite";
@@ -511,6 +547,8 @@ export type IngestOptions = {
   format: FileFormat;
   /** The base table of a SQLite file; required for it, unused else. */
   table?: string;
+  /** What a rates file's values are; stored as decimal fractions. */
+  rate_unit?: "percent" | "decimal" | "bps";
   /** Bars by default; actions and statements need `dataset_id`. */
   kind?: IngestKind;
   name?: string;

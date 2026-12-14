@@ -8,6 +8,8 @@ import type {
   DatasetDetail,
   FileFormat,
   IngestKind,
+  LayerInfo,
+  LayerKind,
   SectorClass,
   StoreSource,
   Validation,
@@ -139,6 +141,53 @@ export const INGEST_KINDS: Record<
       "reason",
     ],
   },
+  trades: {
+    label: "Trades (ticks)",
+    help:
+      "One trade per row: time (with a time of day), symbol, price and size; optional side, " +
+      "trade_id and venue. Epoch numbers are read as seconds, ms, µs or ns by size. " +
+      "Becomes the trades layer of an uploaded dataset, as a new version.",
+    fields: ["time", "symbol", "price", "size", "side", "trade_id", "venue"],
+  },
+  quotes: {
+    label: "Quotes (ticks)",
+    help:
+      "One quote per row: time, symbol, bid, ask, bid_size and ask_size; optional venue. " +
+      "Crossed and locked quotes are kept and counted. Becomes the quotes layer.",
+    fields: ["time", "symbol", "bid", "ask", "bid_size", "ask_size", "venue"],
+  },
+  book: {
+    label: "Order-book snapshots",
+    help:
+      "One price level per row: time, symbol, side (bid or ask), level (1 is the best), " +
+      "price and size. Gaps, unordered levels and crossed snapshots are counted. Becomes " +
+      "the book layer.",
+    fields: ["time", "symbol", "side", "level", "price", "size"],
+  },
+  indicators: {
+    label: "Economic indicators",
+    help:
+      "One release per row: series_id, period, value, event_time (the period end) and " +
+      "published_at; optional effective_at and unit. A later publication of the same " +
+      "period is a revision, read point in time.",
+    fields: [
+      "series_id",
+      "period",
+      "value",
+      "event_time",
+      "published_at",
+      "effective_at",
+      "unit",
+    ],
+  },
+  rates: {
+    label: "Interest rates",
+    help:
+      "One curve point per row: curve_id, tenor (ON, TN, SN or 3M, 10Y…), as_of (the curve " +
+      "date), value and published_at. Values are read in the unit below and stored as " +
+      "decimals; corrections are read point in time.",
+    fields: ["curve_id", "tenor", "as_of", "value", "published_at"],
+  },
   statements: {
     label: "Financial statements",
     help:
@@ -233,3 +282,58 @@ export function isDatabase(format: FileFormat): boolean {
 
 /** A table name the server accepts: an identifier of at most 64 characters. */
 export const TABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/** The layer kinds, in the order the panel lists them. */
+export const LAYER_KINDS: LayerKind[] = [
+  "trades",
+  "quotes",
+  "book",
+  "indicators",
+  "rates",
+];
+
+/** Whether a layer is read as of an instant (indicators, rates) or by time (events). */
+export function isSeriesLayer(kind: LayerKind): boolean {
+  return kind === "indicators" || kind === "rates";
+}
+
+/** The columns a layer's table shows, in order. */
+export function layerColumns(kind: LayerKind): string[] {
+  return {
+    trades: [
+      "time",
+      "security_id",
+      "price",
+      "size",
+      "side",
+      "trade_id",
+      "venue",
+    ],
+    quotes: [
+      "time",
+      "security_id",
+      "bid",
+      "ask",
+      "bid_size",
+      "ask_size",
+      "venue",
+    ],
+    book: ["time", "security_id", "side", "level", "price", "size"],
+    indicators: [
+      "series_id",
+      "period",
+      "value",
+      "event_time",
+      "published_at",
+      "unit",
+    ],
+    rates: ["curve_id", "tenor", "years", "as_of", "value", "published_at"],
+  }[kind];
+}
+
+/** The layers a version keeps, in panel order. */
+export function versionLayers(
+  layers: Partial<Record<LayerKind, LayerInfo>> | undefined,
+): LayerInfo[] {
+  return LAYER_KINDS.flatMap((kind) => (layers?.[kind] ? [layers[kind]!] : []));
+}

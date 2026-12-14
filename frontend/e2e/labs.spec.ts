@@ -452,6 +452,71 @@ test("an earlier dataset version is restored after an in-app confirmation", asyn
   expect(errors).toEqual([]);
 });
 
+test("uploaded trades and rates become layers the Explorer reads", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/data-lab");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  const post = async (params: string, body: string) => {
+    const response = await page.request.post(
+      `/api/v1/data/ingest?format=csv&${params}`,
+      { data: body, headers: { "Content-Type": "application/octet-stream" } },
+    );
+    expect(response.status()).toBe(201);
+    const job = (await response.json()) as {
+      dataset_id: string;
+      state: string;
+    };
+    expect(job.state).toBe("completed");
+    return job;
+  };
+  const bars =
+    "date,symbol,open,high,low,close,volume\n" +
+    ["2024-01-02", "2024-01-03"]
+      .map((d) => `${d},LYR.A,10,11,9,10,1000`)
+      .join("\n");
+  const store = await post(`name=e2e-layers-${Date.now()}`, bars);
+  await post(
+    `kind=trades&dataset_id=${store.dataset_id}`,
+    "time,symbol,price,size,side,trade_id\n" +
+      "2024-01-02T14:30:00.123456Z,LYR.A,10.5,100,buy,t1\n" +
+      "2024-01-02T14:31:00Z,LYR.A,10.6,50,sell,t2\n",
+  );
+  await post(
+    `kind=rates&rate_unit=bps&dataset_id=${store.dataset_id}`,
+    "curve_id,tenor,as_of,value,published_at\n" +
+      "USD-OIS,3M,2024-01-02,525,2024-01-02T22:00:00Z\n",
+  );
+
+  await page.goto(`/data-lab/explorer?dataset=${store.dataset_id}`);
+  const panel = page.getByRole("region", { name: /Events and series/ });
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("Trades (ticks): 2 rows");
+  const trades = panel.getByRole("table", {
+    name: /Trades \(ticks\) of version 3/,
+  });
+  await expect(trades).toContainText("2024-01-02T14:30:00.123456+00:00");
+  await expect(trades).toContainText("t2");
+
+  await panel.getByLabel("Layer").selectOption("rates");
+  const rates = panel.getByRole("table", {
+    name: /Interest rates of version 3/,
+  });
+  await expect(rates).toContainText("0.0525");
+  await panel.getByLabel("As of").fill("2024-01-02T21:00Z");
+  await expect(panel.getByText("No row matches")).toBeVisible();
+
+  // The upload form offers the new kinds, and a rates file asks for its unit.
+  await page.goto("/data-lab/ingestion");
+  await page.getByLabel("The file holds").selectOption("rates");
+  await expect(page.getByLabel("Rate values are in")).toHaveValue("percent");
+  expect(errors).toEqual([]);
+});
+
 test("the workbench compares runs of two experiments with their prediction metrics in and out of sample", async ({
   page,
 }) => {

@@ -56,7 +56,7 @@ from sqlmodel import Session
 
 from quanta.core import cancel
 from quanta.db.models import Artifact
-from quanta.domain.data import ingest, ingest_reference
+from quanta.domain.data import ingest, ingest_events, ingest_reference
 from quanta.execution.control import Stopped
 from quanta.services import adapters, blob_store, datasets, labjobs, market_sim
 from quanta.services import jobs as job_queue
@@ -473,6 +473,10 @@ def _run(
                         columns = _columns(settings, adapters._keys(page.records), rules)
                     if settings.kind == "bars":
                         accepted, dead, counts = ingest.normalize(page.records, columns, rules)
+                    elif settings.kind in ingest_events.KINDS:
+                        accepted, dead, counts = ingest_events.normalize(
+                            settings.kind, page.records, columns, rules, _now()
+                        )
                     else:
                         accepted, dead, counts = ingest_reference.normalize(
                             settings.kind, page.records, columns, rules, _now()
@@ -564,6 +568,8 @@ def _stopped(db: Session, row: Artifact, state: dict, reason: str, caps: dict) -
 def _columns(settings: IngestSettings, available, rules: ingest.Rules) -> dict[str, str]:
     if settings.kind == "bars":
         return ingest.resolve_columns(available, settings.columns, rules)
+    if settings.kind in ingest_events.KINDS:
+        return ingest_events.resolve_columns(settings.kind, available, settings.columns, rules)
     return ingest_reference.resolve_columns(settings.kind, available, settings.columns, rules)
 
 
@@ -580,6 +586,8 @@ def _finish(db: Session, row: Artifact, state: dict) -> dict:
     for index in range(pages):
         accepted += _lines(blob_store.SCRATCH.read(job_id, f"page-{index:06d}.jsonl"))
     settings = IngestSettings(**state["settings"])
+    if settings.kind in ingest_events.KINDS:
+        return _finish_layer(db, row, state, settings, accepted)
     if settings.kind != "bars":
         return _finish_reference(db, row, state, settings, accepted)
     bars, conflicts, counts = ingest.assemble(accepted)
@@ -756,6 +764,96 @@ def _finish_reference(
     return _completed(db, row, state, stats, result)
 
 
+def _finish_layer(
+    db: Session, row: Artifact, state: dict, settings: IngestSettings, accepted: list[dict]
+) -> dict:
+    """Register an events or series file's records as a store version's layer."""
+    job_id, kind = row.id, settings.kind
+    records, conflicts, counts = ingest_events.assemble(kind, accepted)
+    stats = {
+        **state["stats"],
+        **counts,
+        "accepted": len(records),
+        "dead_letters": state["stats"]["dead_letters"] + len(conflicts),
+    }
+    blob_store.SCRATCH.write(job_id, "dead-final.jsonl", _jsonl(conflicts))
+    if not records:
+        raise _Stop("No record could be ingested; the dead letters say why.", False)
+    warnings = ingest_events.checks(kind, records)
+    suspicious = sum(v for k, v in warnings.items() if k != "snapshots")
+    validation = {
+        "kind": kind,
+        "job_id": job_id,
+        "rows_read": stats["rows_read"],
+        "accepted": stats["accepted"],
+        "dead_letters": stats["dead_letters"],
+        "reasons": _reasons(job_id),
+        "checks": warnings,
+        "status": "warn" if stats["dead_letters"] or suspicious else "pass",
+    }
+    timing = (
+        "Tick times are instants normalised to UTC with microseconds; a bare date is a dead "
+        "letter and longer fractions are cut (counted as converted)."
+        if kind in ingest_events.EVENTS
+        else "Instants normalised to UTC. A bare publication or event date is the end of "
+        "that day (in the timezone setting, else UTC); a bare effective date its start."
+    )
+    steps = [
+        {
+            "step": "fetch",
+            "adapter": settings.format,
+            "source": state["source"]["name"],
+            "pages": state["checkpoint"]["pages_done"],
+            "rows_read": stats["rows_read"],
+            "retries": stats["retries"],
+            "attempts": state["attempts"],
+        },
+        {
+            "step": "validate_schema",
+            "kind": kind,
+            "columns": state["columns"],
+            "required": list(ingest_events.REQUIRED[kind]),
+        },
+        {"step": "normalize_timestamps", "timezone": settings.timezone, "convention": timing},
+        *(
+            [{"step": "normalize_units", "rate_unit": settings.rate_unit, "stored": "decimal"}]
+            if kind == "rates"
+            else []
+        ),
+        {
+            "step": "stamp_ingestion_time",
+            "field": "ingested_at",
+            "rule": "Each accepted record carries the time Quanta first read it.",
+        },
+        {
+            "step": "deduplicate",
+            "key": list(ingest_events.KEYS.get(kind, ingest_events.COLUMNS[kind])),
+            "dropped": counts["duplicates_dropped"],
+            "conflicts": counts["conflicts"],
+        },
+        {
+            "step": "order",
+            "by": list(ingest_events.ORDER[kind]),
+            "out_of_order": counts["out_of_order"],
+        },
+        {"step": "check", "counts": warnings},
+        {"step": "dead_letters", "count": stats["dead_letters"], "job_id": job_id},
+    ]
+    result = datasets.register_layer(
+        db,
+        row.owner,
+        dataset_id=settings.dataset_id,
+        kind=kind,
+        records=records,
+        settings=settings.recorded(),
+        source=state["source"],
+        steps=steps,
+        job_id=job_id,
+        validation=validation,
+    )
+    return _completed(db, row, state, stats, result)
+
+
 # ---------------------------------------------------------------- reads and deletion
 
 
@@ -788,7 +886,7 @@ def dead_letters(db: Session, owner: str, job_id: str, offset: int = 0, limit: i
         "offset": offset,
         "limit": limit,
         "counts": counts,
-        "reasons": ingest_reference.REASONS,
+        "reasons": {**ingest_reference.REASONS, **ingest_events.REASONS},
         "dead_letters": letters[offset : offset + limit],
     }
 

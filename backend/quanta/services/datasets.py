@@ -95,6 +95,7 @@ from quanta.domain.data import (
     drift,
     fixtures,
     ingest,
+    ingest_events,
     ingest_reference,
     pit,
     quality,
@@ -398,8 +399,7 @@ def _detail(db: Session, dataset: Dataset) -> dict:
 def _summary(db: Session, dataset: Dataset) -> dict:
     versions = _versions(db, dataset.id)
     latest = versions[-1][1] if versions else None
-    blobs = dict(_blob_of(version) for _, version in versions)
-    blobs.pop(None, None)
+    blobs = dict(blob for _, version in versions for blob in _blobs_of(version))
     return _labelled(
         dataset,
         {
@@ -1504,10 +1504,13 @@ def register_ingested(
     bars_bytes = _parquet(rows, INGESTED_TYPES)
     bars_sha = hashlib.sha256(bars_bytes).hexdigest()
     content = {"schema_version": SCHEMA_VERSION, "bars_sha256": bars_sha, "reference": reference}
-    base_sha = provenance.digest(content)
+    raw_base = provenance.digest(content)
     added = _added_rows(db, dataset.id) if dataset is not None else _no_rows()
-    version_sha = _version_digest(base_sha, added)
     existing = _versions(db, dataset.id) if dataset is not None else []
+    # Layers of events and series stay, as added actions and statements do.
+    carried = _layers(existing[-1][1]) if existing else {}
+    base_sha = _with_layers(raw_base, carried)
+    version_sha = _version_digest(base_sha, added)
     # The newest version holding this content: a restore, when one repeated it.
     for link, version in reversed(existing):
         if content_sha256(version) == version_sha:
@@ -1559,6 +1562,7 @@ def register_ingested(
             "source_file": {k: source.get(k) for k in ("sha256", "size", "filename", "url")},
             "ingestion": {"job_id": job_id, "format": fmt},
             "base_sha256": base_sha,
+            **({"layers": carried, "layers_base_sha256": raw_base} if carried else {}),
         },
     )
     saved, config_version = quality.saved_config(dataset.lineage)
@@ -1655,6 +1659,78 @@ def _default_universe() -> dict:
 # the M5 digest byte for byte.
 
 FILES = {"actions": ("actions", CorporateAction), "statements": ("observations", PitObservation)}
+# Layers (build-queue item 15): a store version may keep one Parquet file per kind of
+# intraday event or macro series (domain/data/ingest_events.py). Times are naive UTC
+# with microseconds; point-in-time instants are ISO strings, as in the tables.
+LAYER_TYPES = {
+    "trades": {
+        "security_id": "VARCHAR",
+        "ticker": "VARCHAR",
+        "time": "TIMESTAMP",
+        "price": "DOUBLE",
+        "size": "DOUBLE",
+        "side": "VARCHAR",
+        "trade_id": "VARCHAR",
+        "venue": "VARCHAR",
+        "ingested_at": "VARCHAR",
+    },
+    "quotes": {
+        "security_id": "VARCHAR",
+        "ticker": "VARCHAR",
+        "time": "TIMESTAMP",
+        "bid": "DOUBLE",
+        "ask": "DOUBLE",
+        "bid_size": "DOUBLE",
+        "ask_size": "DOUBLE",
+        "venue": "VARCHAR",
+        "ingested_at": "VARCHAR",
+    },
+    "book": {
+        "security_id": "VARCHAR",
+        "ticker": "VARCHAR",
+        "time": "TIMESTAMP",
+        "side": "VARCHAR",
+        "level": "INTEGER",
+        "price": "DOUBLE",
+        "size": "DOUBLE",
+        "ingested_at": "VARCHAR",
+    },
+    "indicators": {
+        "series_id": "VARCHAR",
+        "period": "VARCHAR",
+        "value": "DOUBLE",
+        "event_time": "VARCHAR",
+        "published_at": "VARCHAR",
+        "effective_at": "VARCHAR",
+        "unit": "VARCHAR",
+        "ingested_at": "VARCHAR",
+    },
+    "rates": {
+        "curve_id": "VARCHAR",
+        "tenor": "VARCHAR",
+        "years": "DOUBLE",
+        "as_of": "DATE",
+        "value": "DOUBLE",
+        "published_at": "VARCHAR",
+        "ingested_at": "VARCHAR",
+    },
+}
+
+
+def _with_layers(base_sha256: str, layers: dict[str, dict]) -> str:
+    """A version's base digest with its layers folded in; unchanged without layers, so
+    every version made before layers keeps its digest."""
+    if not layers:
+        return base_sha256
+    return provenance.digest(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "base_sha256": base_sha256,
+            "layers": {kind: layers[kind]["sha256"] for kind in sorted(layers)},
+        }
+    )
+
+
 ADDED = (("actions", CorporateAction), ("observations", PitObservation))
 
 
@@ -1886,6 +1962,309 @@ def register_reference(
     }
 
 
+# ---------------------------------------------------------------- event and series layers
+
+
+def _layer_cell(field: str, kind: str, value):
+    """A record's value as written to its layer file."""
+    if field == "time" and isinstance(value, str):
+        return value.removesuffix("+00:00")  # naive UTC, microseconds kept
+    return value
+
+
+def _layer_out(field: str, value):
+    if value is None:
+        return None
+    if field == "time" and isinstance(value, datetime):
+        return value.replace(tzinfo=timezone.utc).isoformat(timespec="microseconds")
+    if field == "as_of" and hasattr(value, "isoformat"):
+        return value.isoformat()
+    return value
+
+
+def read_layer(
+    sha256: str,
+    kind: str,
+    *,
+    security_id: str | None = None,
+    series: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Rows of a layer file, verified first, in stored order: (rows, rows matched).
+
+    Events filter by security and by time (`start` inclusive, `end` exclusive, ISO
+    instants); indicators by series and rates by curve (`series`)."""
+    artifacts.read_dataset(sha256)
+    types = LAYER_TYPES[kind]
+    names = list(types)
+    where, params = [], [str(artifacts.dataset_path(sha256))]
+    if security_id is not None and "security_id" in types:
+        where.append("security_id = ?")
+        params.append(security_id)
+    if series is not None:
+        where.append(("series_id" if kind == "indicators" else "curve_id") + " = ?")
+        params.append(series)
+    for bound, operator in ((start, ">="), (end, "<")):
+        if bound is not None and "time" in types:
+            moment = timeline.instant(bound).astimezone(timezone.utc).replace(tzinfo=None)
+            where.append(f"time {operator} ?")
+            params.append(moment)
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    source = "read_parquet(?, file_row_number = true)"
+    with duckdb.connect() as db:
+        total = db.execute(f"SELECT count(*) FROM {source}{clause}", params).fetchone()[0]
+        query = f"SELECT {', '.join(names)} FROM {source}{clause} ORDER BY file_row_number"
+        page = list(params)
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            page += [limit, offset]
+        rows = db.execute(query, page).fetchall()
+    return [{n: _layer_out(n, v) for n, v in zip(names, row)} for row in rows], total
+
+
+def _first_received(kind: str, record: dict) -> tuple:
+    return tuple(record.get(f) for f in ingest_events.COLUMNS[kind])
+
+
+def register_layer(
+    db: Session,
+    owner: str,
+    *,
+    dataset_id: str,
+    kind: str,
+    records: list[dict],
+    settings: dict,
+    source: dict,
+    steps: list[dict],
+    job_id: str,
+    validation: dict,
+) -> dict:
+    """Register ingested events or series as a new version of a user-supplied store, with
+    this kind's layer replaced by `records` and everything else kept.
+
+    A record already in the layer keeps the ingestion time it was first received at, so
+    ingesting the same file again registers nothing (`unchanged` true)."""
+    dataset = ingestion_target(db, owner, None, dataset_id)
+    versions = _versions(db, dataset.id)
+    if not versions:
+        raise HTTPException(409, "This dataset has no version.")
+    _, latest = versions[-1]
+    types = LAYER_TYPES[kind]
+    previous = _layers(latest).get(kind)
+    if previous:
+        try:
+            stored, _ = read_layer(previous["sha256"], kind)
+        except artifacts.ContentNotRetained, artifacts.ContentMismatch:
+            stored = []
+        first: dict[tuple, str] = {}
+        for row in stored:
+            first.setdefault(_first_received(kind, row), row["ingested_at"])
+        for record in records:
+            record["ingested_at"] = first.get(_first_received(kind, record), record["ingested_at"])
+    rows = [{f: _layer_cell(f, kind, record.get(f)) for f in types} for record in records]
+    data = _parquet(rows, types)
+    sha = hashlib.sha256(data).hexdigest()
+    layer = {"kind": kind, "sha256": sha, "rows": len(rows), "size": len(data)}
+    layers = {**_layers(latest), kind: layer}
+    raw = latest.meta.get("layers_base_sha256") or latest.meta.get("base_sha256") or latest.sha256
+    base = _with_layers(raw, layers)
+    added = _added_rows(db, dataset.id)
+    version_sha = _version_digest(base, added)
+    for link, version in reversed(versions):
+        if content_sha256(version) == version_sha:
+            return {
+                "dataset_id": dataset.id,
+                "number": link.number,
+                "version_id": version.id,
+                "sha256": version.sha256,
+                "unchanged": True,
+            }
+    ensure_room(db, owner, len(data), sha=sha, exclude_job=job_id)
+    issued = max([dataset.lineage.get("last_version", 0), *(link.number for link, _ in versions)])
+    number = issued + 1
+    counts = {**(latest.meta.get("rows") or {}), kind: len(rows)}
+    version = DatasetVersion(
+        id=str(uuid.uuid4()),
+        key=f"store:{dataset.id}",
+        version=number,
+        sha256=version_sha,
+        kind=STORE,
+        meta={
+            **latest.meta,
+            "rows": counts,
+            "layers": layers,
+            "layers_base_sha256": raw,
+            "base_sha256": base,
+            "source_file": {k: source.get(k) for k in ("sha256", "size", "filename", "url")},
+            "ingestion": {"job_id": job_id, "format": settings["format"], "kind": kind},
+        },
+    )
+    tables = {
+        "securities": _rows(db, Security, dataset.id),
+        "symbol_history": _rows(db, SymbolHistory, dataset.id),
+        "bars": _read(latest.meta["bars"]["sha256"], BAR_TYPES),
+        "membership": [],
+        **added,
+    }
+    saved, config_version = quality.saved_config(dataset.lineage)
+    checked = _run_rules(
+        db, dataset, number, tables, quality.write_config(saved), _schema_step(steps)
+    )
+    version.quality = {"status": checked["status"], "config_sha256": checked["config_sha256"]}
+    result = _store_quality(
+        db,
+        owner,
+        dataset,
+        version,
+        checked,
+        "ingestion",
+        validation,
+        config_version=config_version,
+    )
+    code, _ = provenance.code_revision()
+    link = DatasetVersionLink(
+        dataset_id=dataset.id,
+        number=number,
+        version_id=version.id,
+        lineage={
+            "source": source["name"],
+            "source_ids": source["ids"],
+            "provenance": "user-supplied",
+            "schema_version": SCHEMA_VERSION,
+            "parents": [],
+            "previous": _version_ref(latest),
+            "code_revision": code,
+            "adjustment": "None: raw records only.",
+            "adapter": {"kind": settings["format"], "version": ADAPTER_VERSION},
+            "settings": settings,
+            "checksum": {
+                "source_sha256": source["sha256"],
+                "layer_sha256": sha,
+                "base_sha256": base,
+                "version_sha256": version_sha,
+            },
+            "ingestion": {"job_id": job_id, "kind": kind},
+            "default_universe": _default_universe(),
+            "steps": [
+                *steps,
+                {
+                    "step": "store_layer",
+                    "layer": kind,
+                    "rows": len(rows),
+                    "sha256": sha,
+                    "replaces": previous["sha256"] if previous else None,
+                    "reuses_bars_of": _version_ref(latest),
+                    "rule": "The layer is replaced as a whole; other layers, the bars and "
+                    "added rows are kept. An earlier version keeps its own layer file.",
+                },
+                {"step": "quality", "result_id": result.id, "status": checked["status"]},
+            ],
+        },
+    )
+    dataset.lineage = {**dataset.lineage, "last_version": number}
+    with blob_store.BLOBS.guard():
+        blob_store.BLOBS.put(data)
+        db.add(version)
+        db.add(link)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            collect(db, {sha})  # unless a committed version shares it
+            raise HTTPException(
+                409, "The dataset changed while this version was registered. Resume the job."
+            ) from None
+    return {
+        "dataset_id": dataset.id,
+        "number": number,
+        "version_id": version.id,
+        "sha256": version_sha,
+        "unchanged": False,
+        "quality": checked["status"],
+    }
+
+
+def layer_view(
+    db: Session,
+    owner: str,
+    dataset_id: str,
+    kind: str,
+    *,
+    version: int | None = None,
+    security_id: str | None = None,
+    series: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    as_of: str | None = None,
+    limit: int = 500,
+    offset: int = 0,
+) -> dict:
+    """A store version's layer rows, filtered; indicators and rates as of an instant
+    (the latest revision of each fact published by then)."""
+    dataset = _owned(db, owner, dataset_id, STORE)
+    versions = _versions(db, dataset.id)
+    if not versions:
+        raise HTTPException(404, "This dataset has no version.")
+    chosen = (
+        versions[-1]
+        if version is None
+        else next((pair for pair in versions if pair[0].number == version), None)
+    )
+    if chosen is None:
+        raise HTTPException(404, f"Version {version} not found.")
+    link, found = chosen
+    layer = _layers(found).get(kind)
+    if layer is None:
+        raise HTTPException(404, f"Version {link.number} keeps no {kind}.")
+    if (as_of is not None or series is not None) and kind not in ingest_events.SERIES:
+        raise HTTPException(
+            422, "as_of and series apply to indicators and rates; filter events by time."
+        )
+    if kind in ingest_events.SERIES and (security_id, start, end) != (None, None, None):
+        raise HTTPException(
+            422, "security_id, start and end apply to events; read a series with as_of."
+        )
+    try:
+        if as_of is not None:
+            rows, _ = read_layer(layer["sha256"], kind, series=series)
+            try:
+                rows = ingest_events.as_of(kind, rows, as_of)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            total, rows = len(rows), rows[offset : offset + limit]
+        else:
+            rows, total = read_layer(
+                layer["sha256"],
+                kind,
+                security_id=security_id,
+                series=series,
+                start=start,
+                end=end,
+                limit=limit,
+                offset=offset,
+            )
+    except (artifacts.ContentNotRetained, artifacts.ContentMismatch) as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(422, f"A time bound is not an ISO date or time: {error}") from None
+    return _labelled(
+        dataset,
+        {
+            "dataset_id": dataset.id,
+            "number": link.number,
+            "kind": kind,
+            "layer": layer,
+            "as_of": as_of,
+            "total": total,
+            "offset": offset,
+            "rows": rows,
+        },
+    )
+
+
 # ---------------------------------------------------------------- usage and quotas (M5)
 
 
@@ -1911,8 +2290,24 @@ def quota(owner: str) -> int:
         return default
 
 
+def _blobs_of(version: DatasetVersion) -> list[tuple[str, int]]:
+    """Every content-addressed file a version keeps, with its size: the bars or snapshot
+    file and each layer's file. Collection, quotas, restores and backups use this;
+    the bars diff uses `_blob_of`."""
+    found = [
+        _blob_of(version),
+        *((layer["sha256"], int(layer.get("size") or 0)) for layer in _layers(version).values()),
+    ]
+    return [(sha, size) for sha, size in found if sha]
+
+
+def _layers(version: DatasetVersion) -> dict[str, dict]:
+    """A store version's layers of intraday events and macro series, by kind."""
+    return dict((version.meta or {}).get("layers") or {})
+
+
 def _blob_of(version: DatasetVersion) -> tuple[str | None, int]:
-    """The content-addressed file a version keeps, and its size."""
+    """The bars or snapshot file a version keeps, and its size (not its layers')."""
     meta = version.meta or {}
     if version.kind == STORE:
         bars = meta.get("bars") if isinstance(meta.get("bars"), dict) else {}
@@ -1939,9 +2334,7 @@ def _owner_blobs(db: Session, owner: str) -> dict[str, int]:
     ).all()
     blobs: dict[str, int] = {}
     for version in versions:
-        sha, size = _blob_of(version)
-        if sha:
-            blobs[sha] = size
+        blobs.update(_blobs_of(version))
     return blobs
 
 
@@ -2076,7 +2469,7 @@ def _blob_referenced(db: Session, sha: str) -> bool:
     metas = db.exec(
         select(DatasetVersion).where(cast(DatasetVersion.meta, String).contains(sha))
     ).all()
-    return any(_blob_of(version)[0] == sha for version in metas)
+    return any(sha in dict(_blobs_of(version)) for version in metas)
 
 
 def collect(db: Session, candidates: set[str]) -> dict:
@@ -2100,7 +2493,7 @@ def delete_dataset(db: Session, owner: str, dataset_id: str) -> dict:
     dataset = _owned(db, owner, dataset_id)
     versions = _versions(db, dataset.id)
     _refuse_if_referenced(db, owner, dataset, {v.id for _, v in versions}, "This dataset")
-    candidates = {_blob_of(version)[0] for _, version in versions}
+    candidates = {sha for _, version in versions for sha, _ in _blobs_of(version)}
     for _, model in REFERENCE:
         for row in db.exec(select(model).where(model.dataset_id == dataset.id)).all():
             db.delete(row)
@@ -2150,10 +2543,10 @@ def delete_version(db: Session, owner: str, dataset_id: str, number: int) -> dic
     ).all():
         db.delete(row)
     db.delete(db.get(DatasetVersionLink, (dataset.id, number)))
-    candidate = _blob_of(version)[0]
+    candidates = {sha for sha, _ in _blobs_of(version)}
     db.delete(version)
     db.commit()
-    return {"dataset_id": dataset_id, "number": number, **collect(db, {candidate})}
+    return {"dataset_id": dataset_id, "number": number, **collect(db, candidates)}
 
 
 # ---------------------------------------------------------------- the simulator's bars (M5)
@@ -2383,11 +2776,12 @@ def restore_version(
     )
     dataset.lineage = {**dataset.lineage, "last_version": restored}
     with blob_store.BLOBS.guard():
-        # The restored version names its source's blob: verify it is still retained and
-        # intact, under the guard, so collection cannot remove it before the commit.
-        if blob is not None:
+        # The restored version names its source's blobs (bars and any layers): verify
+        # they are still retained and intact, under the guard, so collection cannot
+        # remove them before the commit.
+        for kept, _ in _blobs_of(source):
             try:
-                blob_store.BLOBS.get(blob)
+                blob_store.BLOBS.get(kept)
             except (artifacts.ContentNotRetained, artifacts.ContentMismatch) as error:
                 raise HTTPException(409, f"Version {number} cannot be restored: {error}") from None
         db.add(version)

@@ -44,6 +44,9 @@ export default function Ingestion() {
   const [timezone, setTimezone] = useState("");
   const [delimiter, setDelimiter] = useState(",");
   const [table, setTable] = useState("");
+  const [rateUnit, setRateUnit] = useState<"percent" | "decimal" | "bps">(
+    "percent",
+  );
   const [columns, setColumns] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState<LabJob | null>(null);
@@ -119,6 +122,7 @@ export default function Ingestion() {
       timezone: timezone.trim() || undefined,
       delimiter: format === "csv" && delimiter !== "," ? delimiter : undefined,
       table: isDatabase(format) ? table.trim() : undefined,
+      rate_unit: kind === "rates" ? rateUnit : undefined,
       columns: mapped,
     };
     void act(() => dataApi.upload(chosen, options, undefined, setQueued));
@@ -224,6 +228,21 @@ export default function Ingestion() {
                 ))}
               </select>
             </label>
+            {kind === "rates" ? (
+              <label>
+                Rate values are in
+                <select
+                  value={rateUnit}
+                  onChange={(e) =>
+                    setRateUnit(e.target.value as "percent" | "decimal" | "bps")
+                  }
+                >
+                  <option value="percent">Percent (5.25)</option>
+                  <option value="decimal">Decimals (0.0525)</option>
+                  <option value="bps">Basis points (525)</option>
+                </select>
+              </label>
+            ) : null}
             <label className="dl-wide">
               File (CSV, Parquet or SQLite)
               <input

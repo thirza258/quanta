@@ -575,6 +575,29 @@ Build-queue item 2. `kind=actions` or `kind=statements` reads a CSV or Parquet f
 - **Validation.** The validation summary goes into the version's quality result (above).
 - **Deletion.** Deleting a version deletes the rows it added. A version whose rows a later version includes is refused (409) until the later versions are deleted.
 
+### Event and series layers
+
+Build-queue item 15. Five more kinds go into an ingested store (`dataset_id`) as a new version: `trades`, `quotes`, `book` (order-book levels), `indicators` (economic series) and `rates` (interest-rate curve points). The pure module is `domain/data/ingest_events.py`. Like actions and statements, it reuses the bar rules for numbers, symbols, time zones and dead letters.
+
+| Kind | Required columns | Optional |
+| --- | --- | --- |
+| `trades` | `time`, `price`, `size`, and `symbol` or `security_id` | `side` (buy, sell, B, S), `trade_id`, `venue` |
+| `quotes` | `time`, `bid`, `ask`, `bid_size`, `ask_size`, and `symbol` or `security_id` | `venue` |
+| `book` | `time`, `side` (bid, ask), `level` (1 is the best), `price`, `size`, and `symbol` or `security_id` | |
+| `indicators` | `series_id`, `period`, `value`, `event_time`, `published_at` | `effective_at`, `unit` |
+| `rates` | `curve_id`, `tenor`, `as_of` (the curve date), `value`, `published_at` | |
+
+- **Storage.** A layer is one Parquet file per kind on the store version: `meta.layers[kind] = {sha256, rows, size}`. The file holds the whole layer. A new file of a kind replaces that kind's layer in the new version; the earlier version keeps its own file. Later versions of any kind (new bars, actions, statements, restores) keep every layer. A version digest folds its layers in (`layers_base_sha256` is the digest without them), so a store without layers keeps the digest it always had.
+- **Tick time.** Event times are instants in UTC with microseconds. Epoch numbers are read as seconds, milliseconds, microseconds or nanoseconds by their size. A longer fraction is cut to microseconds and counted as `converted`. A bare date is not a tick: it is a `date_only` dead letter.
+- **Point in time.** Indicators and rates follow the statement rules: a bare `published_at` or `event_time` is the end of that day, a bare `effective_at` its start. A later publication of the same series and period (or curve, tenor and date) is a revision. `as_of` returns the latest revision of each fact published by then, never a later one.
+- **Units.** Rates are stored as decimal fractions. `rate_unit` (`percent`, the default; `decimal`; `bps`) says what the file's values are, and the lineage records it. A tenor is `ON`, `TN`, `SN` (also `O/N`) or a count of days, weeks, months or years (`3M`, `10Y`), and is stored with its length in years (ON is 1/365; a month is 1/12).
+- **Dead letters.** `date_only`, `bad_price`, `bad_size`, `bad_side`, `bad_level`, `bad_tenor`, and the bar reasons. Within a file, two records with the same key but different values are a `duplicate_conflict`; exact repeats are dropped and counted. A trade's key is its `trade_id` when it has one, else every column.
+- **Checks, not rejections.** Crossed and locked quotes are kept and counted. Each book snapshot (security and time) is checked for gaps in its levels, prices out of order and a best bid at or above the best ask. The counts go into the version's quality result and the `check` step of its lineage.
+- **Ingestion time.** Every record carries the time Quanta first read it. Ingesting the same file again registers nothing (`unchanged`). A changed file keeps the first ingestion time of each record it repeats.
+- **Reads.** `GET /datasets/{id}/layers/{kind}` returns a version's rows (latest by default, or `version`). Events filter by `security_id` and by time (`start` inclusive, `end` exclusive). Indicators and rates filter by `series` (the indicator or curve id) and take `as_of`. A filter that does not apply to the kind is refused (422). `limit` (up to 5000) and `offset` page the rows. The Explorer page shows a version's layers in the same way.
+- **Quota, deletion and backups.** A layer file is a content-addressed blob like the bars: it counts toward the owner's quota once, it is collected only when no remaining version names it, a restore checks it is still kept, and the backup tool's `verify` expects it in the archive.
+- **Not yet.** FX and commodity data have no schema of their own; they still go in as daily bars. No adjustment applies to ticks, and the simulator does not replay ingested ticks. The version diff compares bars only, so two versions that differ only in a layer show no bar changes; their `meta.layers` digests show the difference.
+
 ### REST sources
 
 A server-side fetch is a request-forgery risk, so REST ingestion is off by default. `QUANTA_INGEST_REST_HOSTS` lists the allowed host names (comma-separated); when it is empty every REST request returns 403. The URL must be https, on a listed host, without credentials. Guests cannot use it.

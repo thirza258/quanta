@@ -33,6 +33,9 @@ import type {
   FixtureName,
   IngestOptions,
   IngestionJob,
+  LayerKind,
+  LayerList,
+  LayerQuery,
   ObservationList,
   QualityList,
   QualityResult,
@@ -191,6 +194,10 @@ export const dataApi = {
   universe: (datasetId: string, universe: string, asOf?: string) =>
     api<UniverseMembers>(
       `${BASE}/datasets/${id(datasetId)}/universes/${id(universe)}${query({ as_of: asOf })}`,
+    ),
+  layer: (datasetId: string, kind: LayerKind, params: LayerQuery = {}) =>
+    api<LayerList>(
+      `${BASE}/datasets/${id(datasetId)}/layers/${kind}${query(params)}`,
     ),
   observations: (
     datasetId: string,

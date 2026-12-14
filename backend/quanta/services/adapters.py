@@ -42,7 +42,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from quanta.domain.analytics import DatasetParams
-from quanta.domain.data import ingest, ingest_reference
+from quanta.domain.data import ingest, ingest_events, ingest_reference
 
 # Replaced in tests: an httpx transport, or None for the network.
 TRANSPORT: httpx.BaseTransport | None = None
@@ -71,9 +71,14 @@ class IngestSettings(BaseModel):
     # The base table a SQLite file is read from; required for it, unused else.
     table: str | None = Field(None, pattern=TABLE)
     # What the records are: bars (the M5 default), corporate actions or financial
-    # statements (domain/data/ingest_reference.py). Actions and statements go into an
-    # existing ingested store, as a new version.
-    kind: Literal["bars", "actions", "statements"] = "bars"
+    # statements (domain/data/ingest_reference.py), or a layer of intraday events or macro
+    # series (domain/data/ingest_events.py). Everything but bars goes into an existing
+    # ingested store, as a new version.
+    kind: Literal[
+        "bars", "actions", "statements", "trades", "quotes", "book", "indicators", "rates"
+    ] = "bars"
+    # What the values of a rates file are; stored as decimal fractions.
+    rate_unit: Literal["percent", "decimal", "bps"] = "percent"
     symbol: str | None = Field(None, pattern=ingest.SYMBOL.pattern)
     timezone: str | None = Field(None, max_length=64)
     columns: dict[str, str] = Field(default_factory=dict)
@@ -100,7 +105,11 @@ class IngestSettings(BaseModel):
 
     @model_validator(mode="after")
     def target(self):
-        fields = ingest_reference.fields(self.kind)
+        fields = (
+            ingest_events.fields(self.kind)
+            if self.kind in ingest_events.KINDS
+            else ingest_reference.fields(self.kind)
+        )
         unknown = sorted(set(self.columns) - set(fields))
         if unknown:
             raise ValueError(
@@ -108,7 +117,7 @@ class IngestSettings(BaseModel):
                 f"{', '.join(fields)}."
             )
         if self.kind != "bars" and not self.dataset_id:
-            article = "An" if self.kind == "actions" else "A"
+            article = "An" if self.kind[0] in "aeiou" else "A"
             raise ValueError(
                 f"{article} {self.kind} file goes into an ingested dataset: give its dataset_id."
             )
@@ -121,6 +130,10 @@ class IngestSettings(BaseModel):
         return self
 
     def rules(self) -> ingest.Rules:
+        if self.kind in ingest_events.KINDS:
+            return ingest_events.Rules(
+                timezone=self.timezone, symbol=self.symbol, rate_unit=self.rate_unit
+            )
         return ingest.Rules(timezone=self.timezone, symbol=self.symbol)
 
     def recorded(self) -> dict:
@@ -129,6 +142,8 @@ class IngestSettings(BaseModel):
         exclude = {"name", "dataset_id"} | ({"kind"} if self.kind == "bars" else set())
         if self.table is None:  # files and REST sources record what they always did
             exclude.add("table")
+        if self.kind != "rates":  # only a rates file's values have a unit
+            exclude.add("rate_unit")
         return self.model_dump(mode="json", exclude=exclude)
 
 

@@ -144,6 +144,40 @@ def observations(
     return service.observations(db, account, dataset_id, as_of, security_id, field)
 
 
+@router.get("/datasets/{dataset_id}/layers/{kind}")
+def layer(
+    dataset_id: str,
+    kind: Literal["trades", "quotes", "book", "indicators", "rates"],
+    version: int | None = Query(None, ge=1),
+    security_id: str | None = Query(None, max_length=80),
+    series: str | None = Query(None, max_length=40, description="Indicator or curve id."),
+    start: str | None = Query(None, max_length=40, description="Events from (inclusive)."),
+    end: str | None = Query(None, max_length=40, description="Events until (exclusive)."),
+    as_of: str | None = Query(None, max_length=40, description="Indicators and rates."),
+    limit: int = Query(500, ge=1, le=5000),
+    offset: int = Query(0, ge=0),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """A store version's layer of trades, quotes, book levels, indicators or rates.
+    Events filter by security and time; indicators and rates by series, and `as_of`
+    gives the latest revision of each fact published by then."""
+    return service.layer_view(
+        db,
+        account,
+        dataset_id,
+        kind,
+        version=version,
+        security_id=security_id,
+        series=series,
+        start=start,
+        end=end,
+        as_of=as_of,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/quality/rules")
 def quality_rules():
     """Every quality rule: label, description, defaults, bounds, whether it is a default
@@ -357,7 +391,10 @@ async def ingest(
     request: Request,
     response: Response,
     format: Literal["csv", "parquet", "sqlite"] = "csv",
-    kind: Literal["bars", "actions", "statements"] = "bars",
+    kind: Literal[
+        "bars", "actions", "statements", "trades", "quotes", "book", "indicators", "rates"
+    ] = "bars",
+    rate_unit: Literal["percent", "decimal", "bps"] | None = None,
     table: str | None = Query(None, max_length=64, description="The SQLite file's table."),
     name: str | None = Query(None, max_length=120),
     dataset_id: str | None = Query(None, max_length=80),
@@ -382,8 +419,10 @@ async def ingest(
     the record once the job ends within `wait` seconds: `completed`, `paused` (resume
     it) or `failed` (see `error`); otherwise 202 with the lab job.
 
-    `kind` says what the file holds: bars (the default), corporate actions or financial
-    statements. Actions and statements go into an ingested dataset (`dataset_id`)."""
+    `kind` says what the file holds: bars (the default), corporate actions, financial
+    statements, trades, quotes, order-book levels, economic indicators or interest
+    rates (`rate_unit` says what a rates file's values are). All but bars go into an
+    ingested dataset (`dataset_id`)."""
     _limit(request, user)
     caps = ingestion.limits(account)
     declared = request.headers.get("content-length")
@@ -408,6 +447,7 @@ async def ingest(
         dataset_id=dataset_id,
         format=format,
         kind=kind,
+        rate_unit=rate_unit,
         table=table,
         symbol=symbol,
         timezone=timezone,

@@ -5,7 +5,10 @@ import {
   exitTitle,
   factorLine,
   INGEST_KINDS,
+  isSeriesLayer,
+  layerColumns,
   needsDataset,
+  versionLayers,
   plain,
   sectorSpan,
   storeRunRequest,
@@ -232,6 +235,23 @@ describe("sectors and uploads", () => {
     expect(needsDataset("bars")).toBe(false);
     expect(needsDataset("actions")).toBe(true);
     expect(needsDataset("statements")).toBe(true);
+    for (const kind of [
+      "trades",
+      "quotes",
+      "book",
+      "indicators",
+      "rates",
+    ] as const) {
+      expect(needsDataset(kind)).toBe(true);
+      expect(INGEST_KINDS[kind].fields.length).toBeGreaterThan(3);
+    }
+    expect(INGEST_KINDS.rates.fields).toEqual([
+      "curve_id",
+      "tenor",
+      "as_of",
+      "value",
+      "published_at",
+    ]);
     expect(plain(1.6000000000000014)).toBe("1.6");
     expect(plain(null)).toBe("—");
   });
@@ -296,5 +316,36 @@ describe("upload formats", () => {
     expect(TABLE_NAME.test('prices"; DROP')).toBe(false);
     expect(TABLE_NAME.test("1prices")).toBe(false);
     expect(FORMAT_LABELS.sqlite).toBe("SQLite");
+  });
+});
+
+describe("layers", () => {
+  it("reads series layers as of an instant and events by time", () => {
+    expect(isSeriesLayer("rates")).toBe(true);
+    expect(isSeriesLayer("indicators")).toBe(true);
+    expect(isSeriesLayer("trades")).toBe(false);
+    expect(layerColumns("book")).toEqual([
+      "time",
+      "security_id",
+      "side",
+      "level",
+      "price",
+      "size",
+    ]);
+  });
+
+  it("lists a version's layers in panel order", () => {
+    const info = (kind: "trades" | "rates") => ({
+      kind,
+      sha256: kind,
+      rows: 1,
+      size: 1,
+    });
+    expect(versionLayers(undefined)).toEqual([]);
+    expect(
+      versionLayers({ rates: info("rates"), trades: info("trades") }).map(
+        (l) => l.kind,
+      ),
+    ).toEqual(["trades", "rates"]);
   });
 });

@@ -2,20 +2,14 @@
 
 This lists every requirement of the Advanced Practical Laboratories PRD ([ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md)) that is not fully implemented, taken from the audited status table in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). That file holds the evidence (file and test references) for every row, done ones included; this one only collects the gaps so they can be planned.
 
-Status of the 536 requirements: 491 done, 27 partly done, 6 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
+Status of the 536 requirements: 497 done, 27 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
 
-## Missing (6)
+## Missing (0)
 
 Nothing of these exists yet.
 
 | PRD section | Requirement | What is missing |
 | --- | --- | --- |
-| §8.2D Ingestion | Tick data | Schema is OHLCV only. |
-| §8.2D Ingestion | Trades | Not ingested: the ingestion schema is daily OHLCV only. |
-| §8.2D Ingestion | Quotes | Not ingested: the ingestion schema is daily OHLCV only. |
-| §8.2D Ingestion | Order-book snapshots | Not ingested from outside; the simulator records its own L2 snapshots, which the risk lab can read. |
-| §8.2D Ingestion | Economic indicators | Not ingested: no schema for indicator series. |
-| §8.2D Ingestion | Interest-rate data | Not ingested: no schema for rates or curves. |
 
 ## Partly done (27)
 

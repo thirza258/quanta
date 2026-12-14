@@ -11,7 +11,7 @@ own), `storage/...` (every file of the storage volume except the live database) 
 
 `verify` checks the manifest against the bytes, and that every stored file a row of the
 archived database names (a dataset version's blob, a simulation's or stream's result)
-is in the archive. A copy taken while the API was writing can miss a file collected
+is in the archive (a store version's bars and layer files). A copy taken while the API was writing can miss a file collected
 between the database snapshot and the storage copy: verify reports it, so stop the API
 and workers for a backup you will rely on.
 
@@ -198,8 +198,7 @@ def _expected_files(database: Path) -> set[str]:
     try:
         with Session(engine) as db:
             for version in db.exec(select(DatasetVersion)).all():
-                sha, _ = datasets._blob_of(version)
-                if sha:
+                for sha, _ in datasets._blobs_of(version):
                     expected.add(f"storage/datasets/{sha[:2]}/{sha}")
             for ref in db.exec(select(Artifact.storage_ref)).all():
                 if ref and FILE_REF.fullmatch(ref):

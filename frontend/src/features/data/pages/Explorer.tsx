@@ -7,6 +7,7 @@ import {
   NoDataset,
   useChosenDataset,
 } from "@/features/data/components/DatasetPicker";
+import { LayersPanel } from "@/features/data/components/LayersPanel";
 import { SeriesChart } from "@/features/data/components/SeriesChart";
 import { useDataLab } from "@/features/data/context";
 import { useLoad } from "@/features/data/hooks/useLoad";
@@ -257,6 +258,13 @@ export default function Explorer() {
           />
         </>
       )}
+      {id && detail.data ? (
+        <LayersPanel
+          datasetId={id}
+          versions={detail.data.versions}
+          version={v}
+        />
+      ) : null}
     </>
   );
 }

@@ -51,6 +51,14 @@ describe("query", () => {
     expect(
       ingestQuery({ format: "csv", kind: "actions", dataset_id: "d" }),
     ).toBe("?format=csv&kind=actions&dataset_id=d");
+    expect(
+      ingestQuery({
+        format: "csv",
+        kind: "rates",
+        dataset_id: "d",
+        rate_unit: "bps",
+      }),
+    ).toBe("?format=csv&kind=rates&dataset_id=d&rate_unit=bps");
   });
 });
 
@@ -73,6 +81,22 @@ describe("dataApi", () => {
     await dataApi.series("d", "s/1", "total_return", "2024-01-02T00:00:00Z", 3);
     expect(calls[0].url).toBe(
       "/api/v1/data/datasets/d/securities/s%2F1/series?view=total_return&as_of=2024-01-02T00%3A00%3A00Z&version=3",
+    );
+  });
+
+  it("reads a layer with its filters", async () => {
+    const calls = mockFetch(200, { rows: [] });
+    await dataApi.layer("d 1", "trades", {
+      version: 3,
+      security_id: "A",
+      start: "2024-01-02T14:30Z",
+    });
+    expect(calls[0].url).toBe(
+      "/api/v1/data/datasets/d%201/layers/trades?version=3&security_id=A&start=2024-01-02T14%3A30Z",
+    );
+    await dataApi.layer("d", "rates", { series: "USD", as_of: "2024-01-03" });
+    expect(calls[1].url).toBe(
+      "/api/v1/data/datasets/d/layers/rates?series=USD&as_of=2024-01-03",
     );
   });
 
