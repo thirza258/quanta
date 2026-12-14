@@ -253,6 +253,17 @@ test("a scripted user order rests in the book and shows in the L3 queue", async 
   await expect(
     page.getByRole("table", { name: "Your order events" }),
   ).toContainText("Accepted: 100 at 98.00");
+
+  // Indicator overlays on the candles: off by default, drawn with a legend.
+  const candles = page.getByRole("region", { name: "Candles" });
+  await expect(candles.getByText("SMA 5")).toHaveCount(0);
+  await candles.getByLabel("Overlay period in bars").fill("5");
+  await candles.getByLabel("SMA").check();
+  await candles.getByLabel("Session VWAP").check();
+  await expect(candles.getByText("SMA 5")).toBeVisible();
+  await expect(candles.locator(".recharts-legend-wrapper")).toContainText(
+    "Session VWAP",
+  );
   expect(errors).toEqual([]);
 });
 

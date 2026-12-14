@@ -365,6 +365,27 @@
   align-items: baseline;
   justify-content: space-between;
 }
+.ms-overlays {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  font-size: 0.85rem;
+}
+
+.ms-overlays legend {
+  float: left;
+  margin-right: 4px;
+  padding: 0;
+}
+
+.ms-overlays input[type="number"] {
+  width: 4.5em;
+}
+
 .ms-heading h2 {
   margin: 0;
 }

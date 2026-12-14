@@ -43,7 +43,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
-| §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
+| §5 Market Simulator | 84 | 5 | 0 | 2 | 91 |
 | §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
 | §8 Data Engineering | 111 | 5 | 0 | 0 | 116 |
@@ -53,7 +53,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **499** | **25** | **0** | **12** | **536** |
+| **Total** | **500** | **24** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -177,7 +177,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 
 | Requirement | Status | Evidence | Note |
 | --- | --- | --- | --- |
-| Price chart | Partial | `WorkspacePage.tsx:540` (mid and trades), `:564` (`Candles`); `components/charts.tsx:349` | Mid line with trades, and OHLC candles with volume from the tape. No indicator overlays. |
+| Price chart | Done | `WorkspacePage.tsx:540` (mid and trades), `:564` (`Candles`); `components/charts.tsx` (`CandleChart` overlays); `model/indicators.ts` | Mid line with trades; OHLC candles with volume from the tape; SMA, EMA, Bollinger and session VWAP overlays, each using only its bar and earlier ones. Tests: `indicators.test.ts`; e2e "a scripted user order rests in the book and shows in the L3 queue". |
 | Order book | Done | `WorkspacePage.tsx:555` (L2), `:573` (L3 queues) | L2 depth and L3 individual orders. |
 | Trade tape | Done | `WorkspacePage.tsx:521-524` | |
 | Order entry | Deferred by decision | `marketsim/config.py:394` (`UserParticipant`); `test_the_scripted_user_submits_amends_and_cancels`; `test_the_scripted_user_is_refused_by_tick_lot_band_and_session_rules` | Decision 11 keeps batch runs with replay. The learner's orders are a script of timed submits, amends and cancels run with the simulation, not live entry. |
@@ -879,7 +879,7 @@ The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come fro
 14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Left: call-auction uncross in C++. A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
 15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates (done as store layers in `ade0ffb`; see DATA_LAB.md); financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema (done as store layers); a local SQLite file adapter (done in `348a184`; native DuckDB files refused). Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
-17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays; the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script.
+17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays (done); the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script.
 
 ## Needs a user decision
 

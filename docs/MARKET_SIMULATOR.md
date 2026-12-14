@@ -632,6 +632,7 @@ M13 added the lab pages of PRD §5.3 in `frontend/src/features/marketsim/`. They
   - the price chart, mid with trades up to the cursor and later trades greyed, with call phases and halts shaded;
   - the L2 ladder with cumulative depth, spread, imbalance and the indicative price during a call;
   - candles and volume built from the tape, with a bar interval to choose (1 s to 15 min, offering between 4 and 720 bars), bars after the cursor greyed;
+  - indicator overlays on the candles, off by default (`model/indicators.ts`): a simple and an exponential moving average of the closes, Bollinger bands (the SMA plus and minus two population standard deviations of the same closes) and the session VWAP from every trade up to each bar's end. The period is 2 to 200 bars (default 20). The EMA uses alpha = 2/(n+1), seeded with the SMA of the first n closes. Every value uses its bar and earlier bars only, and a unit test checks that changing a later bar leaves earlier values unchanged;
   - the [L3 queues](#l3) of the top 3, 5 or 10 levels, fetched for the cursor's snapshot (while playing, once the cursor rests for 250 ms) and kept per snapshot, with others' hidden quantity shown as "hidden" and the user's orders highlighted;
   - with a scripted user, **Your orders**: the blotter with each order's state at the cursor and at the end, and the user's order-event tape to the cursor, each refusal with its code and meaning; clicking a reference jumps to the snapshot where it was sent;
   - the trade tape, newest first;

@@ -200,6 +200,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `348a184` | 2026-12-14 | Item 15     | One table of an uploaded SQLite file ingested through the file adapters | |
 | `279ed9f` | 2026-12-14 | Security    | Native DuckDB files refused; SQLite reads checked against the `main` schema's own tables | |
 | `ade0ffb` | 2026-12-14 | Item 15     | Trades, quotes, book snapshots, economic indicators and interest rates as store layers, read by events or as of an instant; layer files kept, counted and backed up like bars | |
+| `5e54bc7` | 2026-12-14 | Item 15     | FX rates and commodity prices as point-in-time store layers; negative futures settlements kept and counted | |
 
 ## Verification
 
@@ -221,7 +222,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 
 ## Requirement status
 
-[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 499 done, 25 partial, 0 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
+[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 500 done, 24 partial, 0 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
 
 ## Known limitations
 

@@ -3,6 +3,11 @@
 // candles with their interval.
 import { marketApi } from "@/features/marketsim/api/client";
 import { CandleChart } from "@/features/marketsim/components/charts";
+import {
+  OVERLAY_LABELS,
+  overlayLines,
+  type Overlay,
+} from "@/features/marketsim/model/indicators";
 import { reasonText } from "@/features/marketsim/model/codes";
 import { priceText, simTime, whole } from "@/features/marketsim/model/format";
 import {
@@ -46,6 +51,16 @@ export function Candles({
     () => options.find((ms) => endMs / ms <= 120) ?? options.at(-1)!,
   );
   const bars = useMemo(() => ohlcv(tape, interval), [tape, interval]);
+  const [chosen, setChosen] = useState<Overlay[]>([]);
+  const [period, setPeriod] = useState(20);
+  const lines = useMemo(
+    () => overlayLines(chosen, bars, tape, interval, period),
+    [chosen, bars, tape, interval, period],
+  );
+  const toggle = (overlay: Overlay, on: boolean) =>
+    setChosen((now) =>
+      on ? [...now, overlay] : now.filter((item) => item !== overlay),
+    );
   return (
     <>
       <div className="ms-heading">
@@ -65,6 +80,38 @@ export function Candles({
           </select>
         </label>
       </div>
+      <fieldset className="ms-overlays">
+        <legend className="dl-muted">Overlays</legend>
+        {(Object.keys(OVERLAY_LABELS) as Overlay[]).map((overlay) => (
+          <label key={overlay}>
+            <input
+              type="checkbox"
+              checked={chosen.includes(overlay)}
+              onChange={(e) => toggle(overlay, e.target.checked)}
+            />{" "}
+            {OVERLAY_LABELS[overlay]}
+          </label>
+        ))}
+        <label>
+          Period{" "}
+          <input
+            type="number"
+            min={2}
+            max={200}
+            value={period}
+            aria-label="Overlay period in bars"
+            onChange={(e) =>
+              setPeriod(
+                Math.min(
+                  200,
+                  Math.max(2, Math.round(Number(e.target.value) || 2)),
+                ),
+              )
+            }
+          />{" "}
+          bars
+        </label>
+      </fieldset>
       {bars.length ? (
         <CandleChart
           bars={bars}
@@ -72,6 +119,7 @@ export function Candles({
           cursor={cursor}
           intervalMs={interval}
           digits={digits}
+          overlays={lines}
         />
       ) : (
         <p className="dl-muted">No trade in this session.</p>
@@ -79,6 +127,9 @@ export function Candles({
       <p className="dl-muted" style={{ marginBottom: 0 }}>
         Open, high, low and close of the trades in each bar, auction prints
         included; no bar where nothing traded. Bars after the cursor are grey.
+        Overlays use each bar's close and earlier bars only (the session VWAP
+        uses every trade up to the bar's end); a moving average starts once its
+        period of bars has traded.
       </p>
     </>
   );

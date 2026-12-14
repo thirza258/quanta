@@ -2,6 +2,7 @@
 // milliseconds from the session start, shown as a session clock, never a date.
 import { tooltipStyle } from "@/features/risk/components/charts";
 import { simTime } from "@/features/marketsim/model/format";
+import type { OverlayLine } from "@/features/marketsim/model/indicators";
 import type { Bar as OhlcvBar } from "@/features/marketsim/model/orders";
 import type { ReactNode } from "react";
 import {
@@ -298,7 +299,11 @@ export function ImpactChart({
   );
 }
 
-type CandleRow = OhlcvBar & { range: [number, number]; later: boolean };
+type CandleRow = OhlcvBar & {
+  range: [number, number];
+  later: boolean;
+  [overlay: string]: unknown;
+};
 
 /** One candle drawn in the box recharts gives a [low, high] range bar: the wick is
  * the box's height, the body is open to close within it. */
@@ -353,14 +358,17 @@ export function CandleChart({
   cursor,
   intervalMs,
   digits,
+  overlays = [],
 }: {
   bars: OhlcvBar[];
   scale: number;
   cursor: number;
   intervalMs: number;
   digits: number;
+  /** Indicator lines over the candles, in ticks like the bars. */
+  overlays?: OverlayLine[];
 }) {
-  const rows: CandleRow[] = bars.map((bar) => ({
+  const rows: CandleRow[] = bars.map((bar, i) => ({
     ...bar,
     open: bar.open / scale,
     high: bar.high / scale,
@@ -368,7 +376,14 @@ export function CandleChart({
     close: bar.close / scale,
     range: [bar.low / scale, bar.high / scale],
     later: bar.time > cursor,
+    ...Object.fromEntries(
+      overlays.map((line) => {
+        const value = line.values[i];
+        return [line.key, value == null ? null : value / scale];
+      }),
+    ),
   }));
+  const names = new Set(overlays.map((line) => line.name));
   const volume = Math.max(1, ...bars.map((bar) => bar.volume));
   const price = (v: number) => v.toFixed(digits);
   const current = Math.floor(cursor / intervalMs) * intervalMs;
@@ -410,6 +425,9 @@ export function CandleChart({
           formatter={(value, name, item) => {
             const row = (item as { payload?: CandleRow }).payload;
             if (name === "Volume") return [String(value), name];
+            if (names.has(String(name))) {
+              return [value == null ? "—" : price(Number(value)), String(name)];
+            }
             return row
               ? [
                   `O ${price(row.open)} H ${price(row.high)} L ${price(row.low)} C ${price(row.close)}`,
@@ -433,6 +451,21 @@ export function CandleChart({
           shape={<Candle />}
           isAnimationActive={false}
         />
+        {overlays.map((line) => (
+          <Line
+            key={line.key}
+            yAxisId="price"
+            dataKey={line.key}
+            name={line.name}
+            stroke={line.color}
+            strokeWidth={1.5}
+            strokeDasharray={line.dashed ? "4 3" : undefined}
+            dot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        ))}
+        {overlays.length ? <Legend wrapperStyle={{ fontSize: 11 }} /> : null}
         {rows.some((row) => row.time === current) ? (
           <ReferenceLine
             yAxisId="price"
