@@ -7,6 +7,7 @@ import { TrackArt } from "@/features/learning/components/TrackVisuals";
 import { trackLabel, tracks } from "@/features/learning/model/catalog";
 import { examPassed, trackProgress } from "@/features/learning/model/progress";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,6 +23,7 @@ import { Fragment } from "react";
 import MarkdownRenderer from "@/shared/components/MarkdownRenderer";
 import { Link, useParams } from "react-router-dom";
 export default function TrackDetail() {
+  const i18n = useI18n();
   const { trackId } = useParams(),
     track = tracks.find((t) => t.id === trackId),
     { state } = useWorkspace();
@@ -101,9 +103,9 @@ export default function TrackDetail() {
               </span>
             ))}
           </div>
-          <h1>{track.title}</h1>
+          <h1>{i18n.t(track.title)}</h1>
           <p className="page-subtitle">
-            <MarkdownRenderer content={track.description} inline />
+            <MarkdownRenderer content={i18n.t(track.description)} inline />
           </p>
           <p className="source-line">{track.source}</p>
           <div className="inline-meta">

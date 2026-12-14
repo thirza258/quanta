@@ -194,6 +194,9 @@
   ".sidebar-close": [
     "app/layout/Layout.tsx"
   ],
+  ".well-known": [
+    "i8n/routing.ts"
+  ],
   "· {0} daily bars": [
     "features/data/pages/Streams.tsx"
   ],
@@ -2446,6 +2449,9 @@
   "Back to": [
     "features/assessments/pages/ExamRoom.tsx"
   ],
+  "Back to overview": [
+    "app/App.tsx"
+  ],
   "Back to the experiment": [
     "features/research/pages/NewExperiment.tsx",
     "features/research/pages/ReproducibilityReport.tsx"
@@ -3920,6 +3926,9 @@
   ],
   "costs.{0}": [
     "features/research/model/grid.ts"
+  ],
+  "Could not load the {0} messages": [
+    "i8n/messages.ts"
   ],
   "Count": [
     "features/data/pages/Quality.tsx"
@@ -7208,6 +7217,9 @@
   "Know where the data came from.": [
     "features/references/pages/Library.tsx"
   ],
+  "Knowledge": [
+    "app/layout/navigation.ts"
+  ],
   "KNOWLEDGE": [
     "app/layout/navigation.ts"
   ],
@@ -7249,6 +7261,9 @@
   ],
   "Lag p95 (ms)": [
     "features/data/pages/Streams.tsx"
+  ],
+  "Language": [
+    "i8n/LanguageSwitcher.tsx"
   ],
   "largest {0}": [
     "features/risk/pages/CounterpartyPage.tsx",
@@ -8100,6 +8115,9 @@
   "Message the course assistant": [
     "features/assistant/components/CourseAssistant.tsx"
   ],
+  "meta[{0}=\"{1}\"]": [
+    "i8n/LocaleHead.tsx"
+  ],
   "Method": [
     "features/research/components/experiment/NotebookSection.tsx",
     "features/risk/pages/LiquidityPage.tsx",
@@ -8943,6 +8961,9 @@
   "No volatility or correlation shock: no stressed VaR.": [
     "features/risk/pages/StressPage.tsx"
   ],
+  "noindex, follow": [
+    "i8n/LocaleHead.tsx"
+  ],
   "Nominal Yield Curve (Gürkaynak, Sack & Wright)": [
     "features/references/model/resources.ts"
   ],
@@ -9287,6 +9308,9 @@
   ],
   "OFI and mid change per bar": [
     "features/marketsim/components/microstructure.tsx"
+  ],
+  "og:locale": [
+    "i8n/LocaleHead.tsx"
   ],
   "OHLC bars": [
     "features/simulator/components/TerminalToolbar.tsx"
@@ -10586,6 +10610,12 @@
     "features/certifications/pages/CertificateDetail.tsx",
     "features/simulator/components/TerminalToolbar.tsx"
   ],
+  "Quanta — a focused workspace for fundamental valuation, quantitative finance, and reproducible investment research.": [
+    "i8n/seo.ts"
+  ],
+  "Quanta — Investment learning, in practice": [
+    "i8n/seo.ts"
+  ],
   "Quanta API version": [
     "features/research/model/reproducibility.ts"
   ],
@@ -11378,6 +11408,9 @@
   "Research Overview": [
     "features/research/components/workbench/OverviewPanel.tsx"
   ],
+  "Research platform": [
+    "app/layout/navigation.ts"
+  ],
   "RESEARCH PLATFORM": [
     "app/layout/navigation.ts"
   ],
@@ -11612,6 +11645,9 @@
   ],
   "Return to latest bar": [
     "features/simulator/components/TerminalToolbar.tsx"
+  ],
+  "Return to your workspace and pick up a new idea.": [
+    "app/App.tsx"
   ],
   "Return, cost, and execution literacy.": [
     "features/learning/model/connections.ts"
@@ -14267,6 +14303,9 @@
   "This model was not found.": [
     "features/research/pages/ModelDetail.tsx"
   ],
+  "This page is outside the curriculum.": [
+    "app/App.tsx"
+  ],
   "this portfolio": [
     "features/risk/pages/ReportsPage.tsx"
   ],
@@ -15334,6 +15373,9 @@
   ],
   "virtual:curriculum-search": [
     "types/virtual-curriculum.d.ts"
+  ],
+  "virtual:i8n-messages": [
+    "types/virtual-i8n.d.ts"
   ],
   "Visit official page": [
     "features/references/pages/Resources.tsx"

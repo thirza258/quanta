@@ -1,0 +1,2775 @@
+{
+  "$schema": "./exercises.schema.json",
+  "version": 1,
+  "note": "चार प्रयोगशालाओं के लिए प्रैक्टिकल एक्सरसाइज (PRD §16). हर डेटासेट एक लेबल सिंथेटिक स्थिरता या सिंथेटिक डेटा सीखने वाला उत्पन्न करता है; नकली और काल्पनिक परिणाम कभी वास्तविक प्रदर्शन नहीं होते हैं।",
+  "modes": {
+    "guided": "पूर्वनिर्धारित सिंथेटिक डेटासेट और निर्देश के साथ चरण-दर-चरण अभ्यास (PRD §16, निर्देशित लैब)।",
+    "research": "नि: शुल्क प्रयोग: व्यायाम नाम क्या भिन्न हो सकता है; शिक्षार्थी मूल्यों और रिपोर्टों को चुनता है जो बदलता है (पीआरडी) §16अनुसंधान मोड",
+    "challenge": "निर्दिष्ट उद्देश्यों और बाधाओं के खिलाफ न्याय करने वाले खुले अंत में असाइनमेंट (पीआरडी) §16, चैलेंज मोड।"
+  },
+  "labs": [
+    {
+      "id": "market-simulator",
+      "title": "संस्थागत बाज़ार सिम्युलेटर",
+      "prd_section": "§5",
+      "purpose": "एक्सचेंज मैकेनिक्स: एक बहु स्तरीय आदेश पुस्तक, मिलान नियम, प्रतिस्पर्धी प्रतिभागियों, बाजार प्रभाव, नीलामी और बाजार बनाने, सभी नकली।",
+      "related_courses": [
+        "microstructure-execution",
+        "stock-bots",
+        "rl-trading-agents"
+      ]
+    },
+    {
+      "id": "research-workbench",
+      "title": "क्वांटिटेटिव रिसर्च वर्कबेंच",
+      "prd_section": "§6",
+      "purpose": "कठोर, पुन: प्रयोज्य अनुसंधान: अतिपरामीटर अध्ययन, घोंसला चलना-आगे सत्यापन, प्रयोग तुलना, वंशज और एक मॉडल रजिस्ट्री।",
+      "related_courses": [
+        "statistical-foundations",
+        "stock-machine-learning",
+        "econometrics",
+        "strategy-lab"
+      ]
+    },
+    {
+      "id": "risk-lab",
+      "title": "संस्थागत जोखिम प्रबंधन लैब",
+      "prd_section": "§7",
+      "purpose": "पोर्टफोलियो की क्षमता के तहत कहा गया धारणा: VaR और ES, Monte Carlo, hypothetical तनाव, कारक, तरलता और प्रतिपक्ष जोखिम।",
+      "related_courses": [
+        "portfolio-optimization",
+        "derivatives-risk",
+        "fixed-income",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "data-lab",
+      "title": "वित्तीय डेटा इंजीनियरिंग लैब",
+      "prd_section": "§8",
+      "purpose": "पॉइंट-इन-टाइम फाइनेंशियल डेटा: लिस्टिंग, कॉर्पोरेट एक्शन, ब्रह्मांड, ingestion, गुणवत्ता नियम, संस्करण और lineage के साथ एक सुरक्षा मास्टर।",
+      "related_courses": [
+        "data-hygiene",
+        "statistical-foundations",
+        "strategy-lab"
+      ]
+    }
+  ],
+  "exercises": [
+    {
+      "id": "sim-matching-rules",
+      "lab": "market-simulator",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "प्रो-राटा आवंटन के खिलाफ मूल्य-समय की प्राथमिकता की तुलना",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "समझाओ कि किस कीमत समय की प्राथमिकता और प्रो-रत आवंटन ने उसी कीमत पर ऑर्डर देने के लिए एक आने वाले आदेश को विभाजित किया है।",
+        "कैसे मिलान नियम प्रत्येक प्रतिभागी के भरण, भरने की दर और उसी बीज और एजेंटों के लिए P&L में बदलता है।"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "variables": [
+        "market.matching: price_time या pro_rata",
+        "निर्माताओं का आकार और half_spread_ticks",
+        "seed (सिर के प्रभाव को अलग करने के लिए)"
+      ],
+      "steps": [
+        {
+          "text": "डिफ़ॉल्ट विन्यास, एजेंट प्रकार और हार्ड सीमा पढ़ें।",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "दो निर्माताओं, खुदरा प्रवाह और एक TWAP विक्रेता के साथ एक लघु सत्र को मूल्य-समय पर प्राथमिकता के तहत चलाएं।",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "निर्माता",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "जैसा",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "swap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "खुदरा",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "price_time"
+            }
+          }
+        },
+        {
+          "text": "समान विन्यास और बीज को प्रो-रताम आवंटन के साथ चलाएं।",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "निर्माता",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "जैसा",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "swap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "खुदरा",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "pro_rata"
+            }
+          }
+        },
+        {
+          "text": "दोनों एनालिटिक्स रिपोर्ट पढ़ें और प्रत्येक भागीदार के भरण, भरण दर, चोटी सूची और P&L को लाइन करें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "यह देखने के लिए कि कैसे एक कीमत पर भरण निर्माताओं के बीच विभाजित हैं।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape",
+          "query": {
+            "offset": 0,
+            "limit": 500
+          }
+        },
+        {
+          "text": "तीन से अधिक बीजों के साथ दोहराएं और प्रत्येक अंतर के प्रसार की रिपोर्ट करें।"
+        }
+      ],
+      "expected_outputs": [
+        "दो संग्रहित अनुकार जिनकी विन्यास केवल market.matching में भिन्न होते हैं।",
+        "प्रति प्रतिभागी तालिका: भरा मात्रा, भरने की दर, max_abs_inventory और P&L प्रत्येक नियम के तहत।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-inputs",
+          "text": "दो विन्यास config_sha256 भिन्न, और उनके विन्यास केवल में भिन्न होते हैं market.matching।"
+        },
+        {
+          "id": "conservation",
+          "text": "प्रत्येक रिपोर्ट में, प्रतिभागियों की स्थिति 0 को बताती है और प्रत्येक निष्पादन एजेंट की भरी हुई मात्रा इसकी माता-पिता की मात्रा पर निर्भर करती है।"
+        },
+        {
+          "id": "reported-across-seeds",
+          "text": "प्रत्येक दावा किया गया अंतर कम से कम चार बीजों के लिए रिपोर्ट किया जाता है, जिसमें प्रत्येक में इसके संकेत होते हैं।"
+        }
+      ],
+      "failure_modes": [
+        "विभिन्न बीजों या एजेंटों के साथ रनों की तुलना करना और मिलान नियम के अंतर को बढ़ावा देना।",
+        "एक बीज के अंतर को सामान्य परिणाम के रूप में पढ़ना।",
+        "नकली इलाज P&L वास्तविक प्रदर्शन के रूप में।"
+      ],
+      "references": [
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "मूल्य-समय प्राथमिकता (`matching = 0`)"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "प्रो-rata (`matching = 1`)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "एनालिटिक्स"
+        }
+      ]
+    },
+    {
+      "id": "sim-book-imbalance",
+      "lab": "market-simulator",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "ऑर्डर बुक असंतुलन और अल्पकालिक मूल्य आंदोलन का विश्लेषण करें",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Compute top ofbook immunition (बिस्तर आकार - पूछो आकार) / (बिस्तर आकार + पूछो आकार) L2 स्नैपशॉट से।",
+        "टेस्ट क्या असंतुलन अगले स्नैपशॉट के मध्य परिवर्तन की भविष्यवाणी करता है, नमूना से बाहर।"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "variables": [
+        "output.snapshot_interval_ms और output.snapshot_depth",
+        "खुदरा प्रवाह तीव्रता (interval_ms, max_lots) और गति व्यापारी के data_delay_ms",
+        "The first time of the first time, in the snapshots."
+      ],
+      "steps": [
+        {
+          "text": "निर्माताओं, खुदरा प्रवाह और एक पल व्यापारी के साथ एक सत्र चलाएं, जिसमें एक सेकंड L2 ने पांच स्तरों को गहरा झटका दिया।",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 11,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "output": {
+              "snapshot_interval_ms": 1000,
+              "snapshot_depth": 5
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "निर्माता",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "जैसा",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "खुदरा",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "momentum",
+                "name": "पल",
+                "interval_ms": 1000,
+                "lookback_ms": 10000,
+                "threshold_bps": 2,
+                "information": "l2"
+              }
+            ]
+          }
+        },
+        {
+          "text": "सतत चरण के स्नैपशॉट पढ़ें; असंतुलन और प्रत्येक के लिए अगले मध्य परिवर्तन की गणना करें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots",
+          "query": {
+            "offset": 0,
+            "limit": 5000
+          }
+        },
+        {
+          "text": "सत्र के पहले आधे हिस्से पर संबंध फिट और दूसरे आधे पर इसका मूल्यांकन; कई बीजों के लिए दोहराएं।"
+        }
+      ],
+      "expected_outputs": [
+        "सतत चरण के लिए असंतुलन और अगली-मध्य-परिवर्तन श्रृंखला।",
+        "एक बाहरी-नमूना सहसंबंध या हिट दर प्रति बीज, क्षितिज के साथ इस्तेमाल किया।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "continuous-only",
+          "text": "केवल स्नैपशॉट जिनका चरण निरंतर है, विश्लेषण में प्रवेश करते हैं (नीलामी स्नैपशॉट इसके बजाय एक संकेत मूल्य लेते हैं)।"
+        },
+        {
+          "id": "no-lookahead",
+          "text": "प्रत्येक भविष्यवाणी केवल स्नैपशॉट का उपयोग करता है या उसके समय से पहले; मूल्यांकन आधा कभी फिट करने के लिए प्रयोग किया जाता है।"
+        },
+        {
+          "id": "seeds",
+          "text": "परिणाम कम से कम पांच बीजों के लिए उनके मतलब और रेंज के साथ रिपोर्ट किए जाते हैं।"
+        }
+      ],
+      "failure_modes": [
+        "नीलामी चरण स्नैपशॉट्स मिश्रण, जिसका पुस्तक एक कॉल है, निरंतर व्यापार के साथ।",
+        "उसी स्नैपशॉट पर फिटिंग और मूल्यांकन करना।",
+        "खाली बुक पक्षों को पहचानना, जहां असंतुलन को अपरिभाषित किया गया है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "समय और कारण"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "दृष्टिकोण"
+        }
+      ]
+    },
+    {
+      "id": "sim-large-order-cost",
+      "lab": "market-simulator",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "बड़े ऑर्डर के लिए निष्पादन लागत को मापें",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "एक माता-पिता के आदेश के फिसलन, स्प्रेड लागत और स्थायी और अस्थायी प्रभाव को मापें।",
+        "वर्ग-रूट संदर्भ वक्र के साथ मापा लागत की तुलना करें और अंतर को समझाएं।"
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.5"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "variables": [
+        "कार्यान्वयन-शॉर्फ एजेंट की मूल मात्रा (उदाहरण के लिए) 1,000 to 20,000(a)",
+        "इसका risk_aversion और स्लाइस",
+        "निर्माता का आकार"
+      ],
+      "steps": [
+        {
+          "text": "निर्माताओं, खुदरा प्रवाह और कार्यान्वयन-छोटा विक्रेता के साथ एक सत्र चलाएं।",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 7,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "निर्माता",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "जैसा",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "खुदरा",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "implementation_shortfall",
+                "name": "है",
+                "side": "sell",
+                "quantity": 5000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 10,
+                "risk_aversion": 1e-05
+              }
+            ]
+          }
+        },
+        {
+          "text": "निष्पादन पंक्तियों और वर्ग-दर-दर-साल संदर्भ पढ़ें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "बड़ी माता-पिता की मात्रा और भागीदारी के खिलाफ साजिश लागत के साथ दोहराएं।"
+        }
+      ],
+      "expected_outputs": [
+        "प्रति मात्रा में स्लिपेज, स्प्रेड कॉस्ट, परमानेंट, अस्थायी और तत्काल प्रभाव।",
+        "उसी भागीदारी पर वर्ग-मूल संदर्भ के खिलाफ मापा गया लागत।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "decomposition",
+          "text": "प्रत्येक निष्पादन पंक्ति के लिए, अस्थायी प्रभाव स्लिपेज माइनस स्थायी प्रभाव के बराबर होता है।"
+        },
+        {
+          "id": "fill-rate",
+          "text": "प्रत्येक रन में इसकी भरण दर की रिपोर्ट होती है; एक ऐसा रन जो उसके आदेश को नहीं भरता, ऐसी सूचना नहीं दी जाती है।"
+        },
+        {
+          "id": "reference-assumptions",
+          "text": "तुलना में रिपोर्ट से संदर्भ वक्र की धारणाओं (Y = 1, मापा σ, सत्र मात्रा) को इंगित करता है।"
+        }
+      ],
+      "failure_modes": [
+        "रनों की तुलना में जो बिना कहे अलग-अलग मात्रा में भरी हुई।",
+        "इस बाजार में फिट होने के रूप में वर्ग-रूट वक्र का इलाज करना; यह एक संदर्भ है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Almgren, R. और Chriss, N. (A).2000/2001(a)"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Anomalous मूल्य प्रभाव और तरलता की क्रिटिकल प्रकृति"
+        }
+      ]
+    },
+    {
+      "id": "sim-twap",
+      "lab": "market-simulator",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "एक TWAP निष्पादन एल्गोरिथ्म लागू करें",
+      "estimated_minutes": 45,
+      "learning_objectives": [
+        "एक TWAP अनुसूची को कॉन्फ़िगर करें: माता-पिता की मात्रा, खिड़की और समान स्लाइस की संख्या।",
+        "निष्पादन रिपोर्ट पढ़ें: भरने की दर, आगमन के मध्य के खिलाफ फिसल जाती है और इसकी अपघटन स्थायी और अस्थायी प्रभाव में होती है।",
+        "जांचें कि एक संग्रहित सिमुलेशन अपने विन्यास और बीज से बिट के लिए बिट को फिर से चला जाता है।"
+      ],
+      "prerequisites": [
+        "29.6",
+        "5.14"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "डिफ़ॉल्ट पढ़ें: एजेंट प्रकार, सीमा और इनकार कोड।",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "एक रन 300-एकल सतत सत्र जहां एक TWAP एजेंट बेचता है 3,000 बीच 60 S and S. 300 s in 12 दो निर्माताओं और खुदरा विक्रेताओं के खिलाफ स्लाइस प्रवाह।",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "निर्माता",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "जैसा",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "swap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "खुदरा",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "एनालिटिक्स पढ़ें: TWAP एजेंट की निष्पादन पंक्ति और इसकी प्रतिभागी पंक्ति।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "संग्रहीत विन्यास और बीज को फिर से खेलना और परिणाम की तुलना करना।",
+          "endpoint": "POST /api/v1/simulator/markets/{simulation_id}/replay"
+        }
+      ],
+      "expected_outputs": [
+        "एक संग्रहित अनुकार लेबल नकली, इसके परिणाम के साथ पचाना।",
+        "TWAP निष्पादन पंक्ति: 3,000 of 3,000, स्लिपेज, स्प्रेड कॉस्ट और इम्पैक्ट इन बेस्ड पॉइंट्स के साथ भरा हुआ है।",
+        "एक समान के साथ खेलना: सच।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "सिमुलेशन और इसकी रिपोर्ट का कहना है: सच, लेबल के साथ।"
+        },
+        {
+          "id": "slices",
+          "text": "TWAP प्रतिभागी ने वास्तव में 12 आदेश को 3,000 शेयरों के लिए जमा किया।"
+        },
+        {
+          "id": "filled",
+          "text": "The execution row shows filled = 3,000 and fill_rate = 1."
+        },
+        {
+          "id": "window",
+          "text": "आगमन 60,000 एमएस पर है और अंतिम भरण 300,000 एमएस से बाद में नहीं है।"
+        },
+        {
+          "id": "decomposition",
+          "text": "अस्थायी प्रभाव 1e-9 bps के भीतर फिसलन माइनस स्थायी प्रभाव के बराबर होता है।"
+        },
+        {
+          "id": "replay",
+          "text": "फिर से खेलना समान रिपोर्ट करता है: संग्रहीत परिणाम के साथ सच है।"
+        }
+      ],
+      "failure_modes": [
+        "सतत सत्र की तुलना में अधिक लंबा एक खिड़की: अनुसूची समापन नीलामी में चली जाती है।",
+        "गलत संकेत के साथ फिसलन पढ़ना: जब वे एजेंट को चोट पहुंचाते हैं तो लागत सकारात्मक होती है।",
+        "बहुत कम आराम तरलता, इसलिए स्लाइस पुस्तक चलाते हैं और लागत पुस्तक की है, अनुसूची नहीं है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "संस्थागत निष्पादन एजेंट"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "एनालिटिक्स"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_market_simulator_twap"
+    },
+    {
+      "id": "sim-inventory-market-maker",
+      "lab": "market-simulator",
+      "prd_item": 5,
+      "mode": "challenge",
+      "title": "एक सूची-जारी बाजार निर्माता को लागू करें",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "समझाओ कि कैसे Avellaneda-Stoikov आरक्षण मूल्य skews सूची के साथ उद्धरण।",
+        "एक निर्माता को ट्यून करें ताकि यह अपनी सूची को बाध्य रखते हुए फैल गया।"
+      ],
+      "prerequisites": [
+        "29.7",
+        "5.40"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "constraints": [
+        "उसी बीज, खुदरा प्रवाह और एक समान निर्माता बेसलाइन के रूप में निष्पादन एजेंटों के खिलाफ एक avellaneda_stoikov निर्माता का उपयोग करें।",
+        "निर्माता के max_abs_inventory को 1,000 शेयरों पर या नीचे रहना चाहिए।",
+        "कम से कम पांच बीजों की रिपोर्ट करें; रिपोर्ट करने के लिए इस्तेमाल किए गए बीजों पर कोई पैरामीटर नहीं चुना जा सकता है।"
+      ],
+      "steps": [
+        {
+          "text": "एक सममित निर्माता, खुदरा प्रवाह और एक TWAP विक्रेता के साथ बेसलाइन चलाएं।",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "एक avellaneda_stoikov निर्माता के साथ एक ही सत्र चलाएं; केवल ट्यूनिंग बीज पर गामा, कश्मीर और आकार चुनें।",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "प्रत्येक प्रतिभागी के P&L, चोटी की सूची और भरने की दर को पढ़ें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "दोनों निर्माताओं को पांच ताजा बीजों पर रिपोर्ट करें।"
+        }
+      ],
+      "expected_outputs": [
+        "प्रति बीज: प्रत्येक निर्माता के P&L, max_abs_inventory और भरने की दर।",
+        "उनके द्वारा बनाए गए धुनों के मापदंडों और बीजों को देखते हुए।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "inventory-bound",
+          "text": "हर व्यक्ति ने बीज की सूचना दी, जिसमें सूची-जारी निर्माता के max_abs_inventory सबसे अधिक 1,000 पर है।"
+        },
+        {
+          "id": "pnl-vs-baseline",
+          "text": "इसका मतलब है P&L रिपोर्ट किए गए बीजों पर बेसलाइन के बगल में बताया गया है, जिसमें सीमा होती है।"
+        },
+        {
+          "id": "fresh-seeds",
+          "text": "रिपोर्ट किए गए बीज ट्यूनिंग बीज से असंबद्ध हैं।"
+        }
+      ],
+      "failure_modes": [
+        "बीजों पर ट्यूनिंग की रिपोर्ट करने के लिए इस्तेमाल किया।",
+        "एक निर्माता जो कभी उद्धरणों में कोई सूची जोखिम नहीं है और कोई P&L: इसकी भरण दर की जाँच करें।"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Abellaneda, M. और Stoikov, S. (2008)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "बाजार निर्माता"
+        }
+      ]
+    },
+    {
+      "id": "sim-auctions",
+      "lab": "market-simulator",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "निरंतर ट्रेडिंग और कॉल नीलामी की तुलना",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "यह बता दें कि कैसे एक कॉल नीलामी ऑर्डर एकत्र करता है और एक क्लियरिंग कीमत पर अप्रवासी होता है।",
+        "इसके आसपास निरंतर व्यापार के साथ इंट्राडे कॉल में मूल्य निर्माण की तुलना करें।"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "एक उद्घाटन नीलामी के साथ एक सत्र चलाएं, 150 s और एक बंद नीलामी में एक इंट्राडे कॉल करें।",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 3,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20,
+              "auctions": [
+                {
+                  "at_s": 150,
+                  "call_s": 30
+                }
+              ]
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "निर्माता",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "जैसा",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "खुदरा",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "सत्र के चरणों और नीलामी को उनके समाशोधन मूल्य, मात्रा और असंतुलन के साथ पढ़ें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}"
+        },
+        {
+          "text": "स्नैपशॉट पढ़ें: कॉल के दौरान वे संकेत मूल्य और मात्रा ले जाते हैं।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        },
+        {
+          "text": "टेप (venue open, intraday या बंद) पर नीलामी प्रिंट की तुलना उनके आसपास निरंतर व्यापार के साथ।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        }
+      ],
+      "expected_outputs": [
+        "क्रम में चरण: पूर्व-खुले, खोलना, निरंतर, इंट्राडे कॉल, निरंतर, बंद नीलामी।",
+        "प्रत्येक नीलामी की मंजूरी की कीमत और मात्रा, और इससे पहले और उसके बाद फैल गया।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "phases",
+          "text": "चरणों में 150 पर शुरू होने वाली अनुसूचित इंट्राडे कॉल शामिल हैं।"
+        },
+        {
+          "id": "one-price",
+          "text": "एक नीलामी के प्रत्येक प्रिंट में नीलामी की मंजूरी की कीमत होती है।"
+        },
+        {
+          "id": "indicative",
+          "text": "एक कॉल रिपोर्ट के दौरान ली गई स्नैपशॉट्स एक संकेत मूल्य की रिपोर्ट करते हैं; निरंतर स्नैपशॉट्स एक मध्य रिपोर्ट करते हैं।"
+        }
+      ],
+      "failure_modes": [
+        "प्रसार को मापने के दौरान निरंतर ट्रेडों के रूप में नीलामी प्रिंट की गिनती।",
+        "एक व्यापार के रूप में संकेत मूल्य पढ़ना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "कॉल नीलामी"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "सत्र"
+        }
+      ]
+    },
+    {
+      "id": "sim-liquidity-stress",
+      "lab": "market-simulator",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "नकली बाजार तनाव के दौरान तरलता की कमी",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "एक तनाव सत्र बनाएँ: एक बड़े एक तरफा आदेश, पतली निर्माताओं और तंग मूल्य बैंड।",
+        "कैसे गहराई, फैलने और अस्थिरता रुकावट प्रतिक्रिया को मापने के लिए।"
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.8"
+      ],
+      "datasets": [
+        {
+          "name": "नकली बाजार: क्वांटा की ऑर्डर बुक (कोई बाजार डेटा नहीं) पर सिंथेटिक एजेंट",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "प्रत्येक सिमुलेशन प्रतिक्रिया का अनुकरण किया जाता है: सच और एक लेबल यह कह रहा है कि यह बाजार डेटा नहीं है, पूर्वानुमान नहीं है और वास्तविक प्रदर्शन नहीं है।"
+        }
+      ],
+      "constraints": [
+        "बीज और हर एजेंट को शांत और तनावग्रस्त रनों के बीच तय तनाव विक्रेता को छोड़कर रखें।",
+        "हार्ड सीमाओं के भीतर रहें: 24 एजेंट, एक 4-घंटे सत्र, 150,000 घटनाओं।",
+        "रिपोर्ट ने सबसे अच्छा पांच स्तरों पर फैलने, गहराई और हर रुकावट को उद्धृत किया।"
+      ],
+      "steps": [
+        {
+          "text": "निर्माताओं और खुदरा प्रवाह के साथ एक शांत सत्र चलाएं।",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "एक बड़े आक्रामक विशेष कोण विक्रेता और 100 bps का एक अस्थिरता बैंड के साथ एक ही सत्र चलाएं।",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "बाज़ारों की औसत उद्धृत फैलाव, सत्र अस्थिरता और रुकावट की तुलना करें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "प्रत्येक पक्ष की गहराई को पहले, दौरान और बाद में स्नैपशॉट से पढ़ें।",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        }
+      ],
+      "expected_outputs": [
+        "दोनों रनों के लिए स्प्रेड और गहराई श्रृंखला।",
+        "रुकावट (वोलाटिलिटी नीलामी या एक हाल्ट) के कारण तनाव, समय के साथ।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "controlled",
+          "text": "दो विन्यास केवल तनाव एजेंट और बैंड सेटिंग में भिन्न होते हैं।"
+        },
+        {
+          "id": "interruptions",
+          "text": "हर तरह की अस्थिरता में व्यसन को अपने समय से सूचित किया जाता है।"
+        },
+        {
+          "id": "no-stop",
+          "text": "न तो घटना बजट (रोकना बंद करना) पर रोक लगा दी जाती है, या रोक की सूचना दी जाती है।"
+        }
+      ],
+      "failure_modes": [
+        "कई चीजें एक बार में बदलकर उनमें से एक के लिए परिणाम को बढ़ावा देने के लिए।",
+        "एक ऐसा रन जो अपने इवेंट बजट में रुक जाता है, एक ट्रैंकेटेड सत्र की रिपोर्ट करता है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "मूल्य बैंड, अस्थिरता रुकावट और सर्किट ब्रेकर"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "सीमा"
+        }
+      ]
+    },
+    {
+      "id": "res-bayesian-momentum",
+      "lab": "research-workbench",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "बेयेशियन अनुकूलन (TPE) के साथ एक गति रणनीति का अनुकूलन",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "एक क्षणिक नियम के दृष्टिकोण और सीमा पर एक वृक्ष-संरचनात्मक पर्ज़न अनुमानक अध्ययन चलाएं।",
+        "परीक्षण, सर्वश्रेष्ठ परीक्षण और पैरामीटर महत्व को पढ़ें और परीक्षण विंडो पर सर्वश्रेष्ठ जांचें।"
+      ],
+      "prerequisites": [
+        "7.13",
+        "4.22"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "variables": [
+        "खोज स्थान: lookback (integer) 21 to 252), threshold (a)0 to 0.1(a)",
+        "max_trials और अध्ययन seed",
+        "उद्देश्य: शार्प, sortino या cost_adjusted_return"
+      ],
+      "steps": [
+        {
+          "text": "समय-सीरीज़ के समय से एक प्रयोग को सिंथेटिक डेटा पर क्षणिक टेम्पलेट से बनाया गया है, बिना इसे चलाने के।",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "एक TPE अध्ययन कतार। Gaussian-प्रक्रिया अनुकूलन PyTorch, जो एक क्वांटा निर्भरता नहीं है की जरूरत है, तो यह मना कर दिया है; TPE बायेसियन अनुकूलन की पेशकश की है।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "tpe",
+            "search_space": {
+              "lookback": {
+                "type": "integer",
+                "low": 21,
+                "high": 252
+              },
+              "threshold": {
+                "type": "float",
+                "low": 0.0,
+                "high": 0.1
+              }
+            },
+            "max_trials": 30,
+            "seed": 1
+          }
+        },
+        {
+          "text": "अपने मूल्यों और स्थिति के साथ, परीक्षण को क्रम में पढ़ें।",
+          "endpoint": "GET /api/v1/research/runs/{run_id}/trials"
+        },
+        {
+          "text": "प्रयोग पृष्ठ पर अध्ययन खोलें।",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "इसके परीक्षण और सर्वोत्तम परीक्षण के साथ एक पूर्ण अध्ययन रन।",
+        "सबसे अच्छा परीक्षण के परीक्षण के परिणाम के बाद अपने सत्यापन मूल्य है।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "reproducible",
+          "text": "उसी बीज और सेटिंग्स उसी परीक्षण अनुक्रम देते हैं।"
+        },
+        {
+          "id": "test-window",
+          "text": "रिपोर्ट में सबसे अच्छा परीक्षण के परिणाम का नमूना (टेस्ट-विंडो) का उल्लेख है, न केवल इसकी वैधता मान।"
+        }
+      ],
+      "failure_modes": [
+        "अपेक्षित प्रदर्शन के रूप में सर्वश्रेष्ठ मान्यता मान की रिपोर्ट करना।",
+        "जी.पी. के लिए पूछते हुए: अनुरोध 422 के साथ मना कर दिया गया है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M7 hyperparameter अध्ययन और तुलना"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "अल्गोरिथम"
+        }
+      ]
+    },
+    {
+      "id": "res-grid-vs-tpe",
+      "lab": "research-workbench",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "ग्रिड खोज और TPE तुलना",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "एक ही स्थान और बजट पर एक ग्रिड अध्ययन और एक टीपीई अध्ययन चलाएं।",
+        "तुलना करें कि प्रत्येक कितनी तेजी से एक अच्छा विन्यास पाता है, और प्रत्येक ओवरफिट कितनी है।"
+      ],
+      "prerequisites": [
+        "7.13",
+        "10.10"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "variables": [
+        "एल्गोरिथ्म: grid, random या tpe",
+        "max_trials",
+        "अध्ययन seed"
+      ],
+      "steps": [
+        {
+          "text": "एक दो-परामीटर ग्रिड के साथ एक प्रयोग करें।",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "TPE के खिलाफ ग्रिड",
+            "hypothesis": "TPE ग्रिड के सर्वश्रेष्ठ सत्यापन शार्प को कम परीक्षणों में पहुंचता है।",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "तेज",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "धीमी गति",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": false
+          }
+        },
+        {
+          "text": "एक ग्रिड अध्ययन का सवाल।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "grid",
+            "seed": 0
+          }
+        },
+        {
+          "text": "Queue a TPE अध्ययन with the same number of test.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies"
+        },
+        {
+          "text": "दोनों अध्ययनों की तुलना में साइड-इन करके की जाती है।",
+          "endpoint": "GET /api/v1/research/compare",
+          "query": {
+            "runs": "{grid_run_id},{tpe_run_id}"
+          }
+        },
+        {
+          "text": "तुलना पृष्ठ खोलें।",
+          "page": "/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "दोनों अध्ययनों के परीक्षण और सर्वोत्तम मूल्यों, और तुलना तालिका।",
+        "प्रत्येक एल्गोरिथ्म के लिए परीक्षण संख्या के खिलाफ सबसे अच्छा मूल्य।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-budget",
+          "text": "दोनों अध्ययनों में समान खोज स्थान और परीक्षणों की संख्या का उपयोग किया जाता है।"
+        },
+        {
+          "id": "trials-counted",
+          "text": "बाद में रन के डीफ्लैटेड शार्प अनुपात को पहले के परीक्षणों के रूप में अध्ययन परीक्षणों की गणना करता है।"
+        }
+      ],
+      "failure_modes": [
+        "विभिन्न स्थानों या बजटों के साथ अध्ययन की तुलना करना।",
+        "एक बीज की तुलना में, एक बीज के साथ, एक निश्चित ग्रिड है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "अल्गोरिथम"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "बेली और लोपेज़ डे प्राडो (2014)"
+        }
+      ]
+    },
+    {
+      "id": "res-nested-walk-forward",
+      "lab": "research-workbench",
+      "prd_item": 3,
+      "mode": "guided",
+      "title": "घोंसले चलना-forward सत्यापन को लागू करना",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "एक आंतरिक वॉक-फॉरवर्ड लूप सेट करें जो प्रत्येक बाहरी प्रशिक्षण विंडो के अंदर एक विन्यास का चयन करता है।",
+        "प्रति-विंडो चयन और बाहरी-नमूना परिणाम को अस्थायी रिसाव के बिना पढ़ें।"
+      ],
+      "prerequisites": [
+        "4.22",
+        "5.41"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "नेस्टेड सत्यापन के साथ एक प्रयोग को बनाया और चलाएं: 126-bar आंतरिक प्रशिक्षण, 63-bar आंतरिक सत्यापन, एक 5-bar प्रतीक।",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "नेस्टेड वॉक-फ़ॉरवर्ड",
+            "hypothesis": "क्रॉसओवर के नेस्टेड आउट-ऑफ-सैंपल शार्प शून्य से ऊपर रहता है।",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "तेज",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "धीमी गति",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1,
+                "nested": {
+                  "inner_train_bars": 126,
+                  "inner_validation_bars": 63,
+                  "embargo_bars": 5
+                }
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "अपने परिणाम को पूरा करने और पढ़ने के लिए रन की प्रतीक्षा करें।",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "प्रयोग के सत्यापन अनुभाग को खोलें।",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "बाहरी विंडो के अनुसार: कॉन्फ़िगरेशन को आंतरिक लूप और इसके परीक्षण परिणाम द्वारा चुना गया है।",
+        "सिलाई के बाहर के नमूना वक्र और मीट्रिक।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "no-leakage",
+          "text": "प्रत्येक आंतरिक सत्यापन विंडो अपने बाहरी परीक्षण विंडो शुरू होने से पहले समाप्त होती है, उनके बीच का प्रतीक होता है।"
+        },
+        {
+          "id": "selection-per-window",
+          "text": "प्रत्येक बाहरी विंडो अपने स्वयं के चयनित विन्यास रिकॉर्ड करता है।"
+        }
+      ],
+      "failure_modes": [
+        "एक आम या लेबल क्षितिज कम से कम जब तक आंतरिक प्रशिक्षण विंडो (पुनः उपयोग किया जाता है)।",
+        "नमूना चयन परिणाम के रूप में नमूना से बाहर पढ़ना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "नेस्टेड वॉक-फ़ॉरवर्ड (M6)"
+        }
+      ]
+    },
+    {
+      "id": "res-overfitting",
+      "lab": "research-workbench",
+      "prd_item": 4,
+      "mode": "challenge",
+      "title": "कई मापदंडों के साथ एक रणनीति में ओवरफिटिंग का पता लगाएं",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "समझाओ कि कई विन्यास कैसे खोज रहे हैं, सबसे अच्छा में नमूना शार्प अनुपात को बढ़ा देता है।",
+        "Deflated शार्प अनुपात का प्रयोग करें और एक चयनित विन्यास का न्याय करने के लिए बैकटेस्ट ओवरफिटिंग की संभावना का प्रयोग करें।"
+      ],
+      "prerequisites": [
+        "3.5",
+        "12.10",
+        "26.10"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "constraints": [
+        "शून्य बहाव (24) के साथ सिंथेटिक डेटा पर कम से कम dataset.params.mu = 0) के ग्रिड का उपयोग करें।",
+        "यह तय करने से पहले कि क्या हुआ है शार्प अनुपात और PBO आपको रणनीति को अस्वीकार कर देगा।",
+        "प्रत्येक विन्यास की कोशिश की रिपोर्ट, जिसमें पहले रन और अध्ययन परीक्षण शामिल हैं।"
+      ],
+      "steps": [
+        {
+          "text": "कई पैरामीटर प्रयोगों को बनाएं और चलाएं।",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "नैदानिक पढ़ें: शार्प अनुपात, PBO और परीक्षण गिनती को घटा दिया गया।",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "अनुसंधान रिपोर्ट के अनुसंधान जोखिम अनुभाग को पढ़ें।",
+          "endpoint": "GET /api/v1/research/experiments/{experiment_id}/report"
+        }
+      ],
+      "expected_outputs": [
+        "सबसे अच्छा में नमूना शार्प अनुपात, deflated शार्प अनुपात और PBO.",
+        "चल जाने से पहले निर्धारित सीमा के खिलाफ एक फैसले।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "thresholds-first",
+          "text": "परिणाम (हाइपोथेसिस या नोटबुक में, जो रिकॉर्ड जब यह लिखा गया था) से पहले अस्वीकृति सीमा को बताया जाता है।"
+        },
+        {
+          "id": "trial-count",
+          "text": "फैसले ने घोषणा की कि जांच की संख्या की गिनती की गई है।"
+        }
+      ],
+      "failure_modes": [
+        "सबसे अच्छा में नमूना शार्प अनुपात की रिपोर्ट के बिना इसके पीछे परीक्षणों की संख्या।",
+        "एक नए ग्रिड के साथ फिर से चल रहा है जब तक कुछ गुजरता है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "बेली और लोपेज़ डे प्राडो (2014)"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "बेली, बोरविन, लोपेज़ डे प्राडो और झू (2017)"
+        }
+      ]
+    },
+    {
+      "id": "res-regime-stability",
+      "lab": "research-workbench",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "बाजार व्यवस्था में मॉडल स्थिरता की तुलना करें",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "रेजिमेंट स्विचिंग के साथ सिंथेटिक पथ उत्पन्न करें और एक नियम के परिणामों की तुलना एक एकल-रिज़मी पथ पर करें।",
+        "वॉक- फॉरवर्ड विंडो और वैकल्पिक पथ को स्थिरता के सबूत के रूप में पढ़ें।"
+      ],
+      "prerequisites": [
+        "3.37",
+        "7.19"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "variables": [
+        "dataset.params.model: gbm या regime (भी) merton या heston(a)",
+        "dataset.params.seed",
+        "validation.train_bars और test_bars"
+      ],
+      "steps": [
+        {
+          "text": "एक ज्यामितीय ब्राउनियन गति पथ पर प्रयोग को चलाएं।",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "इसे फोर्क करें और डेटासेट मॉडल को शासन करने के लिए स्विच करें।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "कांटा चलायें।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "दोनों रनों की वॉक-फॉरवर्ड विंडो और वैकल्पिक पथों की तुलना करें।",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "प्रति-विंडो आउट-ऑफ-सैंपल परिणाम दोनों रनों के लिए।",
+        "वैकल्पिक उत्पन्न पथ पर परिणाम का प्रसार।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-rule",
+          "text": "दोनों रन समान रणनीति, ग्रिड, लागत और सत्यापन सेटिंग्स का उपयोग करते हैं।"
+        },
+        {
+          "id": "per-window",
+          "text": "स्थिरता प्रति वॉक-फॉरवर्ड विंडो की सूचना दी जाती है, न केवल कुल में।"
+        }
+      ],
+      "failure_modes": [
+        "रणनीति और डेटा को एक साथ बदल रहा है।",
+        "एक कृत्रिम व्यवस्था पथ ऐतिहासिक कॉलिंग।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "वैकल्पिक बाज़ार पथ"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "वॉक-फ़ोर्ड"
+        }
+      ]
+    },
+    {
+      "id": "res-reproduce",
+      "lab": "research-workbench",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "इसके संग्रहीत मेटाडाटा से एक प्रयोग को फिर से शुरू करें",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "नाम क्या एक रन की सिद्धता फ्रीज: विनिर्देश, डेटासेट संस्करण, रणनीति संस्करण, कोड संशोधन और पर्यावरण।",
+        "अपने संग्रहीत मेटाडाटा से एक पूर्ण रन को फिर से शुरू करें और फैसले को पढ़ें।"
+      ],
+      "prerequisites": [
+        "4.8",
+        "25.5"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "एक प्रयोग को सिंथेटिक डेटा पर रजिस्टर करें और इसे चलायें।",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Reproducible crossover",
+            "hypothesis": "A 20/150 मूविंग-ओवरेज क्रॉसओवर लागत के बाद नकदी को हराया।",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "तेज",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "धीमी गति",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "जब तक कि रन पूरा नहीं होता तब तक प्रतीक्षा करें; इसकी सिद्धि और परिणाम को पढ़ें।",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "रन को फिर से शुरू करें: डेटासेट संस्करण पर समान जमे हुए विनिर्देश जिसे यह पढ़ता है।",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "प्रजनन (अपने आप का एक रन) और इसके फैसले को पढ़ें।",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "प्रयोग की सिद्धता खंड खोलें।",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "एक प्रजनन रन जिस तरह से मूल नामों में नाम दिया गया है rerun_of।",
+        "समान की प्रजनन verdict, प्रत्येक इनपुट के साथ समान है।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kind",
+          "text": "प्रजनन में तरह की पुन: उत्पन्न होती है और rerun_of मूल रन का id होता है।"
+        },
+        {
+          "id": "pinned",
+          "text": "प्रजनन के spec.dataset_version ने डेटासेट संस्करण को मूल रूप से पढ़ा नाम दिया।"
+        },
+        {
+          "id": "identical",
+          "text": "फैसले समान है: output_identical सही है और changed_inputs खाली है।"
+        },
+        {
+          "id": "same-result",
+          "text": "प्रजनन की result_sha256 मूल के बराबर है।"
+        }
+      ],
+      "failure_modes": [
+        "Reproducing के बजाय Rerving: एक Rerun वर्तमान डेटा को पढ़ता है।",
+        "एक बदली हुई रणनीति एक नया रणनीति संस्करण पंजीकृत करती है; फैसले तब इसे नाम देता है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M2 पुन: उत्पन्न और कांटा"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "सिद्धि और प्रजनन"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_research_workbench_reproduce"
+    },
+    {
+      "id": "res-transaction-costs",
+      "lab": "research-workbench",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "कैसे लेनदेन की लागत रणनीति चयन को प्रभावित करता है",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "यह दर्शाता है कि कैसे चयनित विन्यास लागत में वृद्धि के रूप में बदल जाता है।",
+        "लागत तनाव के परिणाम का उपयोग एक लागत स्तर का नाम देने के लिए जिस पर रणनीति विफल हो जाती है।"
+      ],
+      "prerequisites": [
+        "4.27",
+        "10.8"
+      ],
+      "datasets": [
+        {
+          "name": "प्रयोग की डेटासेट सेटिंग्स (जियोमेट्रिक ब्राउनियन गति, बीज 42, 3 वर्षों) से उत्पन्न सिंथेटिक मूल्य पथ",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "रन ने अपनी संग्रहीत सेटिंग्स से पथ को फिर से उत्पन्न किया, इसलिए प्रजनन उसी बार को पढ़ता है। यह ऐतिहासिक डेटा नहीं है।"
+        }
+      ],
+      "constraints": [
+        "डेटा, रणनीति और ग्रिड को निश्चित रूप से पकड़ो; केवल commission_bps और slippage_bps को भिन्नता है।",
+        "चयनित विन्यास और उसके परिणाम के परिणाम को तीन या अधिक लागत स्तरों पर रिपोर्ट करें।",
+        "नाम ब्रेक-ईवन लागत, या कहते हैं कि किसी को भी परीक्षण की सीमा में नहीं मिला था।"
+      ],
+      "steps": [
+        {
+          "text": "डिफ़ॉल्ट लागत पर प्रयोग को चलाएं।",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "इसे उच्च लागत के साथ फोर्क करें और प्रत्येक कांटा चलाएं।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "प्रत्येक रन के लेनदेन लागत तनाव को पढ़ें।",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "रनों की तुलना करें।",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "प्रत्येक लागत स्तर पर चयनित विन्यास और इसके टर्नओवर।",
+        "जिस पर परिणाम के परिणाम शून्य हो जाता है उस पर लागत का स्तर।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "fixed-inputs",
+          "text": "केवल लागत सेटिंग्स रनों के बीच भिन्न होती हैं।"
+        },
+        {
+          "id": "turnover",
+          "text": "प्रत्येक स्तर की रिपोर्ट नेट परिणाम के बगल में टर्नओवर होती है।"
+        }
+      ],
+      "failure_modes": [
+        "शून्य लागत पर कॉन्फ़िगरेशन का चयन करना और केवल उस पर जोर देना।",
+        "विन्यास की तुलना करते समय टर्नओवर को पहचानना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "लेनदेन लागत तनाव"
+        }
+      ]
+    },
+    {
+      "id": "risk-historical-vs-parametric",
+      "lab": "risk-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "ऐतिहासिक VaR और पैरामीट्रिक VaR की तुलना",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "ऐतिहासिक अनुकरण और उसी रिटर्न इतिहास पर पैरामीट्रिक सामान्य विधि द्वारा एक दिवसीय VaR और ES को पूरा करें।",
+        "यह समझाना कि दोनों अलग क्यों हैं और कौन-सा अनुमान प्रत्येक बनाता है।",
+        "जांचें कि एक रिपोर्ट इसके विन्यास और बीज से प्रत्यावर्ती है।"
+      ],
+      "prerequisites": [
+        "2.25",
+        "2.40"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक पोर्टफोलियो को लोड करें।",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "ऐतिहासिक और पैरामीट्रिक तरीकों के साथ एक रिपोर्ट का मुकाबला करें 95% और 99%।",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "उसी रिपोर्ट को फिर से पूरा करें।",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "दोनों तरफ से रिपोर्ट करते हैं।",
+          "endpoint": "GET /api/v1/risk/reports/compare",
+          "query": {
+            "ids": [
+              "{report_id}",
+              "{second_report_id}"
+            ]
+          }
+        }
+      ],
+      "expected_outputs": [
+        "एनएवी के भिन्न और आधार मुद्रा में, दोनों विधियों और विश्वास स्तरों के लिए एएसआर और ईएस।",
+        "एक ही विन्यास के साथ दो रिपोर्ट और एक ही आंकड़े।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "रिपोर्ट में कहा गया है सिंथेटिक: सच और प्रकृति simulated_hypothetical।"
+        },
+        {
+          "id": "both-methods",
+          "text": "दोनों तरीकों को 756-return नमूना 95% और 99% पर जोड़ा जाता है।"
+        },
+        {
+          "id": "es-at-least-var",
+          "text": "प्रत्येक विधि और स्तर के लिए, ES कम से कम VaR है।"
+        },
+        {
+          "id": "var-rises",
+          "text": "प्रत्येक विधि के लिए, 99% VaR ऊपर है 95% डब्लू.आर."
+        },
+        {
+          "id": "reproducible",
+          "text": "दूसरी रिपोर्ट में एक ही config_sha256 और उसी VaR सेक्शन है।"
+        },
+        {
+          "id": "compared",
+          "text": "तुलना दोनों रिपोर्टों के लिए 99% पर ऐतिहासिक और पैरामीट्रिक VaR को सूचीबद्ध करती है।"
+        }
+      ],
+      "failure_modes": [
+        "पढ़ना VaR सबसे खराब नुकसान के रूप में: ES इसके अलावा पूंछ का वर्णन करता है।",
+        "विभिन्न इतिहास या क्षितिज पर गणना की गई विधियों की तुलना करना।",
+        "एक वास्तविक जोखिम के रूप में एक सिंथेटिक पोर्टफोलियो के VAR प्रस्तुत करना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "डब्लू.ए."
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "सिंथेटिक स्थिरता"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_risk_lab_historical_vs_parametric"
+    },
+    {
+      "id": "risk-monte-carlo",
+      "lab": "risk-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "मोन्टे कार्लो पोर्टफोलियो सिमुलेशन को कार्यान्वित करें",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "पोर्टफोलियो को सामान्य, छात्र टी और बूटस्ट्रैप मॉडल के साथ रिटर्न का अनुकरण करें।",
+        "मोन्टे कार्लो वा आर और ES को उनके विश्वास अंतराल के साथ पढ़ें और बीजों की जांच करें।"
+      ],
+      "prerequisites": [
+        "2.34",
+        "28.6"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक पोर्टफोलियो को लोड करें।",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Monte Carlo विधि और ब्लॉक बूटस्ट्रैप के साथ एक रिपोर्ट का मुकाबला करें।",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "parametric",
+                "monte_carlo"
+              ],
+              "horizon_days": 10,
+              "monte_carlo": {
+                "model": "block_bootstrap",
+                "simulations": 5000
+              },
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "मॉन्टे कार्लो सेक्शन और इसके अंतराल को पढ़ें।",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        },
+        {
+          "text": "दूसरे बीज के साथ दोहराएं और तुलना करें।",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "मोन्टे कार्लो VaR और ES प्रत्येक स्तर पर उनके आत्मविश्वास अंतराल के साथ।",
+        "नकली हानि वितरण सारांश।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "seeded",
+          "text": "उसी बीज में मोन्टे कार्लो के आंकड़े भी मिलते हैं।"
+        },
+        {
+          "id": "intervals",
+          "text": "प्रत्येक मोंटे कार्लो आंकड़े को इसके अंतराल के साथ रिपोर्ट किया जाता है।"
+        }
+      ],
+      "failure_modes": [
+        "99% पूंछ के लिए बहुत कम सिमुलेशन: कुछ ड्रॉ इसके आगे गिरते हैं।",
+        "तुलना करना 10दिन Monte Carlo VaR साथ 1-दिन ऐतिहासिक VaR।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "मोंटे कार्लो"
+        }
+      ]
+    },
+    {
+      "id": "risk-correlation-breakdown",
+      "lab": "risk-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "एक पोर्टफोलियो को एक सहसंबंध टूटने के तहत मूल्यांकन करें",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "एक काल्पनिक परिदृश्य को लागू करें जो हर जोड़ी को एक मूल्य और पैमाने पर अस्थिरता के लिए सहसंबंधित करता है।",
+        "तनावग्रस्त और असंतोषजनक पैरामीट्रिक VAR की तुलना में और लघु स्थिति के प्रभाव को समझाते हैं।"
+      ],
+      "prerequisites": [
+        "2.26",
+        "2.5"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "variables": [
+        "shocks.correlation (a)−1 to 1(a)",
+        "shocks.volatility (एक एकाधिक)",
+        "संघननन स्तर"
+      ],
+      "steps": [
+        {
+          "text": "पैराग्राफिक टेम्पलेट्स को पढ़ें, जिसमें कोरिलेशन ब्रेकडाउन शामिल है।",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "टेम्पलेट से परिदृश्य बनाएं, फिर वेरिएंट।",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "प्रति परिदृश्य एक रिपोर्ट का समाधान करें।",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "रिपोर्टों के तनावग्रस्त VaR की तुलना करें।",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "प्रत्येक सहसंबंध परीक्षण के लिए अटैच पैरामीट्रिक VAR के खिलाफ तनावग्रस्त।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "hypothetical",
+          "text": "हर परिदृश्य काल्पनिक है और ऐसा कहते हैं।"
+        },
+        {
+          "id": "one-change",
+          "text": "प्रत्येक संस्करण टेम्पलेट से एक सदमे बदलता है।"
+        }
+      ],
+      "failure_modes": [
+        "एक पूर्वानुमान या ऐतिहासिक प्रकरण के रूप में एक काल्पनिक परिदृश्य को पढ़ना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "तनावग्रस्त VaR"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "परिदृश्य"
+        }
+      ]
+    },
+    {
+      "id": "risk-liquidity-adjusted",
+      "lab": "risk-lab",
+      "prd_item": 4,
+      "mode": "research",
+      "title": "तरलता-समायोजित नुकसान को मापें",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "VaR (liquidity-adjusted VaR) में स्प्रेड कॉस्ट और मार्केट इम्पैक्ट जोड़ें।",
+        "प्रत्येक स्थिति को एक भागीदारी दर पर तरल बनाने के लिए आवश्यक दिनों को मापें।"
+      ],
+      "prerequisites": [
+        "2.26",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "variables": [
+        "liquidity.participation",
+        "liquidity.spread_multiple",
+        "liquidity.impact_coefficient"
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक पोर्टफोलियो को लोड करें।",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "जुड़नार की तरलता इनपुट के साथ एक रिपोर्ट को पूरा करें।",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "liquidity": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "भागीदारी दर को भिन्न करें और फिर से गणना करें।",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "तरलता वर्गों की तुलना करें।",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "LVAR, स्प्रेड लागत, प्रभाव लागत और प्रति स्थिति पर तरल बनाने के लिए दिन।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "recorded",
+          "text": "प्रत्येक रिपोर्ट में इसकी तरलता की धारणाओं को रिकॉर्ड किया गया है।"
+        },
+        {
+          "id": "days",
+          "text": "दिन को तरलीकृत करने के लिए, क्योंकि भागीदारी दर बढ़ जाती है।"
+        }
+      ],
+      "failure_modes": [
+        "तरलता इनपुट के बिना किसी स्थिति का इलाज करना तरल पदार्थ के लिए स्वतंत्र है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "A. Bangia, F. X. Diebold, T. Schuermann और J.D. Stroughair"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "तरलता (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-factor-decomposition",
+      "lab": "risk-lab",
+      "prd_item": 5,
+      "mode": "guided",
+      "title": "कारक जोखिम विघटन",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "रिटर्न इतिहास से कारक जोखिम का अनुमान लगाएं और कारक और अवशिष्ट योगदान में परिवर्तन को विघटित करें।",
+        "यह जाँच करें कि योगदान कुल भिन्नता को राशि प्रदान करता है।"
+      ],
+      "prerequisites": [
+        "2.23",
+        "2.24"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक पोर्टफोलियो को लोड करें।",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "सिंथेटिक कारकों पर कारक अनुभाग के साथ एक रिपोर्ट का समाधान करें।",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "factors": {}
+            }
+          }
+        },
+        {
+          "text": "जोखिम, योगदान और आर 2 पढ़ें।",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "प्रति कारक, परिवर्तन और अस्थिरता में योगदान, और आर 2 के लिए एक्सपोजर।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "sums",
+          "text": "कारक और शेष योगदान कुल भिन्नता को राशि प्रदान करते हैं।"
+        },
+        {
+          "id": "labelled",
+          "text": "कारक डेटा को सिंथेटिक लेबल किया गया है।"
+        }
+      ],
+      "failure_modes": [
+        "ज्ञात संवेदनशीलता के रूप में अनुमानित जोखिम पढ़ना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "फैक्टर जोखिम (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-counterparty-stress",
+      "lab": "risk-lab",
+      "prd_item": 6,
+      "mode": "research",
+      "title": "तनाव के तहत प्रतिपक्ष जोखिम का विश्लेषण करें",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "अपेक्षित और संभावित भविष्य के जोखिम को शुद्ध करने और संपार्श्विक के साथ अनुकरण करें।",
+        "कैसे गलत तरीके से जोखिम और कारक सहसंबंध परिवर्तन CVA उपाय."
+      ],
+      "prerequisites": [
+        "30.6",
+        "30.7"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "variables": [
+        "counterparty.factor_correlation",
+        "counterparty.wrong_way.spread_multiplier",
+        "संपार्श्विक threshold जोखिम की सीमा"
+      ],
+      "steps": [
+        {
+          "text": "जुड़नार के प्रतिपक्षियों और जाल सेट के साथ एक रिपोर्ट का मुकाबला करें।",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "counterparty": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "गलत तरीके से गुणक और फिर से गणना करें।",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "ईई, पीएफई और सीवीए की तुलना करें।",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "EE, PFE और CVA प्रति नेटिंग सेट, साथ में और बिना गलत तरीके से जोखिम के।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "netting",
+          "text": "प्रत्येक जाल सेट अपने जोखिम के आगे अपने सकल सकारात्मक मूल्य और जाल लाभ की रिपोर्ट करता है।"
+        },
+        {
+          "id": "educational",
+          "text": "यह अनुभाग एक सरलीकृत शैक्षिक मॉडल के रूप में लेबल किया गया है।"
+        }
+      ],
+      "failure_modes": [
+        "शैक्षिक मॉडल के CVA को एक नियामक आकृति के रूप में पढ़ना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "काउंटरपार्टी एक्सपोजर (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-multi-factor-scenario",
+      "lab": "risk-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "एक बहु-फैक्टर पोर्टफोलियो तनाव परिदृश्य का निर्माण",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "एक सुसंगत परिकल्पना में इक्विटी, दर, स्प्रेड, FX और वस्तु झटके को मिलाएं।",
+        "स्थिति और झटके के लिए परिदृश्य हानि को बढ़ावा देना।"
+      ],
+      "prerequisites": [
+        "2.26",
+        "30.2"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक बहु-asset पोर्टफोलियो (seed 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "मेड-अप यंत्र, कीमतों और विनिमय दर के साथ 756 दैनिक रिटर्न के बीज; वास्तविक होल्डिंग्स नहीं और ऐतिहासिक नहीं।"
+        }
+      ],
+      "constraints": [
+        "परिदृश्य hypothetical है और इसके स्रोत और पद्धतियों को दस्तावेज करता है।",
+        "कम से कम चार प्रकार के झटके का प्रयोग करें, जिसमें स्पष्ट इकाईयां शामिल हैं।",
+        "परिदृश्य हानि को 99% ऐतिहासिक VaR से अधिक होना चाहिए; यह समझाना कि कौन से झटके इसे ड्राइव करते हैं।"
+      ],
+      "steps": [
+        {
+          "text": "टेम्पलेट्स और उनकी इकाइयों को पढ़ें।",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "परिदृश्य बनाएँ।",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "परिदृश्य के साथ एक रिपोर्ट का समाधान करें।",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "परिदृश्य अनुभाग के प्रति स्थिति हानि को पढ़ें।",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "परिदृश्य P&L स्थिति और सदमे से, 99% VaR के बगल में।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "units",
+          "text": "प्रत्येक सदमे को इकाइयों में परिदृश्य एपीआई दस्तावेजों में दिया जाता है।"
+        },
+        {
+          "id": "attribution",
+          "text": "प्रति-स्थिति P&L of the परिदृश्य योग इसकी कुल P&L को प्रस्तुत करता है।"
+        }
+      ],
+      "failure_modes": [
+        "आधार अंक और भिन्नता को सदमे के आकार में मिलाना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "सदमे और इकाइयों"
+        }
+      ]
+    },
+    {
+      "id": "data-delisted-universe",
+      "lab": "data-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "सूचीबद्ध प्रतिभूतियों के साथ एक ऐतिहासिक इक्विटी डेटासेट का निर्माण",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "सुरक्षा स्वामी में प्रतिभूतियों को सूचीबद्ध रखें ताकि इतिहास केवल जीवित नहीं है।",
+        "एक लिस्टिंग की वापसी पढ़ें और यह क्यों बताया गया है, नहीं गिरा दिया।"
+      ],
+      "prerequisites": [
+        "4.10",
+        "25.4"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक इक्विटी स्थिरता (बीज 7): 8 निर्मित कंपनियों के ऊपर 756 सत्र",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "रोपण कार्यक्रम: एक विभाजन, एक रिवर्स स्प्लिट, डिविडेंड, एक टिकर परिवर्तन, एक स्टॉक लाभांश, एक दिवालियापन डिलिस्टिंग, एक विश्राम और देर से लिस्टिंग।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक स्थिरता लोड करें।",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "दिवालियापन के बाद सुरक्षा मास्टर की सूची।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities",
+          "query": {
+            "as_of": "2022-06-01"
+          }
+        },
+        {
+          "text": "SYN.E श्रृंखला और इसकी सूची पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "पॉइंट-इन-टाइम पेज खोलें।",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "सिंधु-सेक0005 सूचीबद्ध के रूप में सूचीबद्ध 2021-09-24 साथ −100% रिटर्न को सूचीबद्ध करना।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kept",
+          "text": "मास्टर अभी भी अपनी सूची के बाद syn-sec-0005 को सूचीबद्ध करता है, जिसमें स्टेटस डिलिस्ट किया गया है।"
+        },
+        {
+          "id": "ends",
+          "text": "इसकी श्रृंखला 2021-09-23, अंतिम सत्र पर समाप्त होती है।"
+        }
+      ],
+      "failure_modes": [
+        "आज की सूचीबद्ध प्रतिभूतियों से ब्रह्मांड का निर्माण केवल।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "लिस्टिंग"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "ब्रह्मांड और पहचान"
+        }
+      ]
+    },
+    {
+      "id": "data-index-constituents",
+      "lab": "data-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "ऐतिहासिक तारीख के लिए सूचकांक घटक पुनर्निर्माण",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "ब्रह्मांड के सदस्यों को फिर से बनाना क्योंकि वे सदस्यता की घटनाओं से तारीख पर जाने जाते थे।",
+        "समझाना, घोषणा की गई कि हटाने, देर से लिस्टिंग और अंक समय में सदस्यता में लिस्टिंग की घोषणा की।"
+      ],
+      "prerequisites": [
+        "4.10",
+        "2.21"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक इक्विटी स्थिरता (बीज 7): 8 निर्मित कंपनियों के ऊपर 756 सत्र",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "रोपण कार्यक्रम: एक विभाजन, एक रिवर्स स्प्लिट, डिविडेंड, एक टिकर परिवर्तन, एक स्टॉक लाभांश, एक दिवालियापन डिलिस्टिंग, एक विश्राम और देर से लिस्टिंग।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक स्थिरता लोड करें।",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "देर से सूचीकरण के साथ जुड़ने से पहले ब्रह्मांड SYN-BROAD पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-24"
+          }
+        },
+        {
+          "text": "इसे दिन के अंत में सूचीबद्ध करने के लिए जोड़ा गया।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-25"
+          }
+        },
+        {
+          "text": "इसे दिवालियापन के पहले अंतिम सत्र पर पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-23"
+          }
+        },
+        {
+          "text": "इसे सूचीबद्ध करने की तारीख पर पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-24"
+          }
+        },
+        {
+          "text": "इसे एक घोषणा की हटाने से पहले दिन पढ़ें प्रभाव पड़ता है।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-20"
+          }
+        },
+        {
+          "text": "इसे हटाने की प्रभावी तारीख पर पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-21"
+          }
+        },
+        {
+          "text": "पॉइंट-इन-टाइम पेज पर उसी तारीख को चेक करें।",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "सात सदस्य 2021-03-24 आठ 2021-03-25 (syn-sec-)0007 जुड़ना).",
+        "Syn-sec-0005 एक सदस्य है जिसमे 2021-09-23 और नहीं पर 2021-09-24।",
+        "सिंधु-सेक0002 सदस्य 2022-04-20 नहीं 2022-04-21।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "हर ब्रह्मांड की प्रतिक्रिया सिंथेटिक कहते हैं: सच।"
+        },
+        {
+          "id": "late-listing",
+          "text": "सिंडिक-sec-0007 पर अनुपस्थित है 2021-03-24 और उपस्थित 2021-03-25।"
+        },
+        {
+          "id": "delisting",
+          "text": "सिंधु-सेक0005 पर उपस्थित होना 2021-09-23 और अनुपस्थित 2021-09-24।"
+        },
+        {
+          "id": "announced-removal",
+          "text": "सिंधु-सेक0002 पर उपस्थित होना 2022-04-20, हटाने की घोषणा के बाद, और उस पर अनुपस्थित 2022-04-21।"
+        },
+        {
+          "id": "counts",
+          "text": "छह तारीखों पर सदस्य गिनती होती है 7, 8, 8, 7, 7 और 6."
+        }
+      ],
+      "failure_modes": [
+        "अपनी घोषणा की तारीख पर अपनी प्रभावी तारीख के बजाय सुरक्षा को हटा दें।",
+        "आज के सदस्यों का उपयोग पिछली तारीख (उत्तरजीविता पूर्वाग्रह) के लिए करना।",
+        "एक समय में गुजरना: एपीआई एक क्षेत्र के बिना एक आईएसओ समय से इनकार कर दिया।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "ब्रह्मांड और पहचान"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "सिंथेटिक स्थिरता"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_index_constituents"
+    },
+    {
+      "id": "data-lookahead",
+      "lab": "data-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "वित्तीय डेटासेट में लुक-अहेड पूर्वाग्रह का पता लगाएं",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "जब यह प्रकाशित हुआ था तब से एक तथ्य की अवधि को नष्ट करना।",
+        "एक रेस्टेटेड फिगर ढूंढें और यह दिखाना कि क्या बाकी के पहले जाना जाता था।"
+      ],
+      "prerequisites": [
+        "2.21",
+        "34.8"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक इक्विटी स्थिरता (बीज 7): 8 निर्मित कंपनियों के ऊपर 756 सत्र",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "रोपण कार्यक्रम: एक विभाजन, एक रिवर्स स्प्लिट, डिविडेंड, एक टिकर परिवर्तन, एक स्टॉक लाभांश, एक दिवालियापन डिलिस्टिंग, एक विश्राम और देर से लिस्टिंग।"
+        }
+      ],
+      "variables": [
+        "as_of",
+        "security_id और अवलोकनों का क्षेत्र"
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक स्थिरता लोड करें।",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Read syn-sec-0006's 2021Q2 EPS as known on a date.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations",
+          "query": {
+            "security_id": "syn-sec-0006",
+            "field": "eps",
+            "as_of": "2021-09-01"
+          }
+        },
+        {
+          "text": "पुनर्स्थापन के बाद ज्ञात मूल्य के साथ तुलना करें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations"
+        }
+      ],
+      "expected_outputs": [
+        "मूल और बहाल ईपीएस, प्रत्येक क्षण के साथ दिखाई देता है।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "as-known",
+          "text": "प्रत्येक उत्तर केवल अपने as_of तत्काल द्वारा प्रकाशित संशोधनों का उपयोग करता है।"
+        }
+      ],
+      "failure_modes": [
+        "हर पिछली तारीख में नवीनतम संशोधन में शामिल होना।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "टाइमस्टैम्प सेमैनेटिक्स"
+        }
+      ]
+    },
+    {
+      "id": "data-adjustments",
+      "lab": "data-lab",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "विभाजन और लाभांश समायोजन को लागू करना",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "कच्चे कीमतों से पिछड़े विभाजन और लाभांश समायोजन लागू करें।",
+        "जांचें कि किसी कार्रवाई के पहले तारीख के रूप में एक दृश्य को कच्चे श्रृंखला के रूप में जाना जाता था।"
+      ],
+      "prerequisites": [
+        "5.33",
+        "8.8"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक इक्विटी स्थिरता (बीज 7): 8 निर्मित कंपनियों के ऊपर 756 सत्र",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "रोपण कार्यक्रम: एक विभाजन, एक रिवर्स स्प्लिट, डिविडेंड, एक टिकर परिवर्तन, एक स्टॉक लाभांश, एक दिवालियापन डिलिस्टिंग, एक विश्राम और देर से लिस्टिंग।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "सिंथेटिक स्थिरता लोड करें।",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "सिंधु-सेक-0001 के कच्चे और विभाजित-समायोजित श्रृंखला को इसके 2:1 विभाजित के आसपास पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series",
+          "query": {
+            "view": "split_adjusted"
+          }
+        },
+        {
+          "text": "लाभांश-समायोजित और कुल रिटर्न विचारों को पढ़ें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "एक तारीख में ज्ञात कॉर्पोरेट कार्यों की सूची।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/actions"
+        },
+        {
+          "text": "खोजकर्ता पृष्ठ पर विचारों की तुलना करें।",
+          "page": "/data-lab/explorer"
+        }
+      ],
+      "expected_outputs": [
+        "रॉ और लागू कार्रवाई ids के साथ समायोजित श्रृंखला।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "ratio",
+          "text": "विभाजन के पूर्व-तिथि से पहले, विभाजित-समायोजित कीमतों में कच्चे कीमतों को विभाजित किया गया है 2।"
+        },
+        {
+          "id": "as-of",
+          "text": "विभाजन की घोषणा करने से पहले तारीख के रूप में एक दृश्य कच्चे श्रृंखला है।"
+        }
+      ],
+      "failure_modes": [
+        "इससे पहले कि यह सार्वजनिक था, एक कार्रवाई के साथ समायोजन।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "समायोजित दृष्टिकोण"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "समय-बिंदु"
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "lab": "data-lab",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "एक OHLCV ingestion पाइपलाइन का निर्माण",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "स्कीमा चेक, टाइम-ज़ोन सामान्यीकरण और मृत अक्षरों के साथ दैनिक बार के CSV को सबसे अधिक प्रभावित करता है।",
+        "अपने चेकपॉइंट से एक प्यूज़्ड जॉब फिर से शुरू करें।"
+      ],
+      "prerequisites": [
+        "7.3",
+        "25.2"
+      ],
+      "datasets": [
+        {
+          "name": "एक सिंथेटिक OHLCV CSV शिक्षार्थी द्वारा लिखित, सिंथेटिक=true के साथ अपलोड",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "note": "केवल वही डेटा आपको उत्पन्न करता है; यह लेबल सिंथेटिक है।"
+        }
+      ],
+      "variables": [
+        "page_rows",
+        "समयक्षेत्र और स्तंभों का नक्शा",
+        "CSV में गलती की"
+      ],
+      "steps": [
+        {
+          "text": "CSV को एक नया डेटासेट के रूप में अपलोड करें।",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "मेरा बार",
+            "symbol": "SYN.X",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Read the job: राज्य, सांख्यिकी और चेकपॉइंट.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}"
+        },
+        {
+          "text": "अगर यह पलायन करता है तो इसे फिर से शुरू करें।",
+          "endpoint": "POST /api/v1/data/jobs/{job_id}/resume"
+        },
+        {
+          "text": "The ingestion page.",
+          "page": "/data-lab/ingestion"
+        }
+      ],
+      "expected_outputs": [
+        "एक पूरा काम, इसके आंकड़े और डेटासेट संस्करण जिसे यह पंजीकृत किया गया है।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "accounted",
+          "text": "पंक्तियाँ समान स्वीकृत पंक्तियों को पढ़ने के साथ-साथ मृत अक्षरों को डुप्लिकेट छोड़ दिया गया।"
+        }
+      ],
+      "failure_modes": [
+        "एक क्षेत्र के बिना टाइमस्टैम्प्स और कोई टाइमज़ोन सेटिंग: नेव के रूप में खारिज कर दिया।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Ingestion (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-duplicates",
+      "lab": "data-lab",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "डुप्लिकेट और असंगत मार्केट रिकॉर्ड का पता लगाएं",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "एक विवादित रिकॉर्ड (एक मृत पत्र) से एक सटीक डुप्लिकेट (ड्रॉप्ड) बताएं।",
+        "गुणवत्ता नियमों को चलाएं और अपने निष्कर्षों को पढ़ें।"
+      ],
+      "prerequisites": [
+        "25.3",
+        "7.3"
+      ],
+      "datasets": [
+        {
+          "name": "एक सटीक डुप्लिकेट के साथ दैनिक बार (निर्मित-अप कीमतों) के छह बार सिंथेटिक CSV (A)2024-01-03(in) और एक संघर्ष रिकॉर्ड (in the s)2024-01-04, एक अलग बंद",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "content": "date,open,high,low,close,volume\n2024-01-02,10.00,10.40,9.90,10.20,1000\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-04,10.50,10.70,10.30,10.40,900\n2024-01-04,10.50,10.70,10.30,10.45,900\n2024-01-05,10.40,10.80,10.35,10.70,1100\n",
+          "note": "अनुरोध निकाय के रूप में सामग्री को अपलोड करें। एक CSV मृत पत्र इसकी फ़ाइल लाइन का नाम देता है: शीर्षलेख पंक्ति 1 है।"
+        }
+      ],
+      "steps": [
+        {
+          "text": "CSV को एक सिंथेटिक डेटासेट के रूप में अपलोड करें, इसकी तारीख UTC में पढ़ी गई है।",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "डुप्स",
+            "symbol": "SYN.D2",
+            "timezone": "UTC",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "नौकरी के मृत अक्षरों और उनके कारणों को पढ़ें।",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}/dead-letters"
+        },
+        {
+          "text": "डेटासेट पर गुणवत्ता नियमों को चलाएं।",
+          "endpoint": "POST /api/v1/data/datasets/{dataset_id}/quality"
+        },
+        {
+          "text": "गुणवत्ता पृष्ठ खोलें।",
+          "page": "/data-lab/quality"
+        }
+      ],
+      "expected_outputs": [
+        "एक पूर्ण नौकरी: छह पंक्तियों को पढ़ा, चार बार स्वीकार किया, एक सटीक डुप्लिकेट गिरा दिया और एक मृत पत्र।",
+        "एक duplicate_conflict मृत पत्र SYN.D2 पर 2024-01-04 उस क्षेत्र को जो अलग-अलग (बंद) है, उस नाम को रखा गया है।",
+        "नए डेटासेट पर एक गुणवत्ता रन जिसका डुप्लिकेट नियम गुजरता है, क्योंकि संघर्ष कभी डेटासेट तक नहीं पहुंचता है।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "नई डेटासेट को सिंथेटिक लेबल किया गया है।"
+        },
+        {
+          "id": "dropped",
+          "text": "नौकरी के duplicates_dropped 1 है और इसकी स्वीकृत गिनती 4 है।"
+        },
+        {
+          "id": "conflict",
+          "text": "एकमात्र मृत अक्षर का कारण है duplicate_conflict, रेखा है 6 फ़ाइल और नाम लाइन 5पहला रिकॉर्ड (बंद) 10.40(d)) जैसा कि किसी ने रखा और उस क्षेत्र के करीब है जो अलग-अलग है।"
+        },
+        {
+          "id": "accounted",
+          "text": "पंक्तियाँ पढ़ी गई ()6) समान स्वीकृत बार प्लस मृत अक्षरों के साथ डुप्लिकेट को हटा दिया गया।"
+        },
+        {
+          "id": "clean",
+          "text": "गुणवत्ता रन का डुप्लिकेट नियम ingested संस्करण पर गुजरता है।"
+        }
+      ],
+      "failure_modes": [
+        "एक संघर्ष के अंतिम रिकॉर्ड को बनाए रखने: पहला रिकॉर्ड जीतता है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "मान्यता और सामान्यीकरण"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "गुणवत्ता नियम"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_duplicates"
+    },
+    {
+      "id": "data-reproduce-old-version",
+      "lab": "data-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "पुराने डेटासेट संस्करण का उपयोग करके एक ऐतिहासिक रणनीति को फिर से शुरू करें",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "एक शोध को एक अपरिवर्तनीय डेटासेट संस्करण में चलाने के लिए पिन करें और इसे पुन: उत्पन्न करें।",
+        "यह दर्शाता है कि एक नया डेटासेट संस्करण बदल नहीं देता है जो एक पुराने रिटर्न देता है।"
+      ],
+      "prerequisites": [
+        "25.5",
+        "4.8"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक इक्विटी स्थिरता (बीज 7): 8 निर्मित कंपनियों के ऊपर 756 सत्र",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "रोपण कार्यक्रम: एक विभाजन, एक रिवर्स स्प्लिट, डिविडेंड, एक टिकर परिवर्तन, एक स्टॉक लाभांश, एक दिवालियापन डिलिस्टिंग, एक विश्राम और देर से लिस्टिंग।"
+        }
+      ],
+      "constraints": [
+        "एक ही ब्रह्मांड पर रणनीति को चलाने के लिए स्थिरता की दुकान के स्नैपशॉट।",
+        "प्रजनन को पिन्ड स्नैपशॉट संस्करण को पढ़ना चाहिए और समान होना चाहिए।",
+        "अपने स्वयं के सिंथेटिक सलाखों के दो संस्करणों को भूल गए और एक diff और श्रृंखला के साथ प्रदर्शन? संस्करण 1 का अपरिवर्तित संस्करण है।"
+      ],
+      "steps": [
+        {
+          "text": "Syn-sec पर एक प्रयोग चलाएं-0001 SYN-BROAD में 2022-12-30।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs",
+          "body": {
+            "store": {
+              "dataset_id": "{dataset_id}",
+              "universe": "SYN-BROAD",
+              "as_of": "2022-12-30",
+              "view": "total_return",
+              "security_id": "syn-sec-0001"
+            }
+          }
+        },
+        {
+          "text": "रन को फिर से शुरू करें।",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "एक ingested डेटासेट के दो संस्करणों को अलग करें।",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/diff"
+        },
+        {
+          "text": "संस्करण पृष्ठ खोलें।",
+          "page": "/data-lab/versions"
+        }
+      ],
+      "expected_outputs": [
+        "एक समान प्रजनन और एक डिफ बदल रिकॉर्ड नामकरण।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "pinned",
+          "text": "प्रजनन नाम एक ही स्नैपशॉट संस्करण आईडी और SHA-256।"
+        },
+        {
+          "id": "identical",
+          "text": "फैसले समान है।"
+        }
+      ],
+      "failure_modes": [
+        "Reproducing (pinned डेटा) के बजाय Rerving (current डेटा)।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "रिसर्च एक ब्रह्मांड के रूप में रन"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "संस्करण diff (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-raw-vs-total-return",
+      "lab": "data-lab",
+      "prd_item": 8,
+      "mode": "research",
+      "title": "कच्चे मूल्य और कुल रिटर्न backtests की तुलना",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "समझाओ कि कैसे लाभांश और विभाजन एक कच्चे मूल्य के पीछे को विकृत करते हैं।",
+        "कच्चे और कुल रिटर्न स्नैपशॉट पर एक ही रणनीति चलाएं और तुलना करें।"
+      ],
+      "prerequisites": [
+        "4.10",
+        "5.33"
+      ],
+      "datasets": [
+        {
+          "name": "सिंथेटिक इक्विटी स्थिरता (बीज 7): 8 निर्मित कंपनियों के ऊपर 756 सत्र",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "रोपण कार्यक्रम: एक विभाजन, एक रिवर्स स्प्लिट, डिविडेंड, एक टिकर परिवर्तन, एक स्टॉक लाभांश, एक दिवालियापन डिलिस्टिंग, एक विश्राम और देर से लिस्टिंग।"
+        }
+      ],
+      "variables": [
+        "देखें: raw, split_adjusted, dividend_adjusted या total_return",
+        "security_id"
+      ],
+      "steps": [
+        {
+          "text": "Syn-sec- के कच्चे-view स्नैपशॉट पर रणनीति चलाएं0001।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "इसे कुल रिटर्न व्यू पर चलाएं।",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "दो रनों की तुलना करें।",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "दोनों रनों के मीट्रिक और समायोजन के अंतर को बनाते हैं।"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-spec",
+          "text": "दोनों ही रन समान प्रयोग का प्रयोग करते हैं; केवल दृश्य भिन्न होता है।"
+        }
+      ],
+      "failure_modes": [
+        "एक कच्ची श्रृंखला एक 50% हानि के रूप में एक विभाजन पढ़ाती है।"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "`total_return`"
+        }
+      ]
+    }
+  ]
+}

@@ -35,12 +35,17 @@ import {
  * how features are presented, not what exists.
  */
 
+/**
+ * `crumb` is the group's breadcrumb label: sentence case, because a
+ * breadcrumb is read as prose, not shouted. It is written out rather than
+ * derived so that it is a message the locale files can translate.
+ */
 export const navGroups = [
-  { id: "overview", label: "OVERVIEW" },
+  { id: "overview", label: "OVERVIEW", crumb: "Overview" },
   // PRD §11.2: the research platform, in the PRD's order.
-  { id: "platform", label: "RESEARCH PLATFORM" },
-  { id: "workspace", label: "WORKSPACE" },
-  { id: "knowledge", label: "KNOWLEDGE" },
+  { id: "platform", label: "RESEARCH PLATFORM", crumb: "Research platform" },
+  { id: "workspace", label: "WORKSPACE", crumb: "Workspace" },
+  { id: "knowledge", label: "KNOWLEDGE", crumb: "Knowledge" },
 ] as const;
 
 export type NavGroup = (typeof navGroups)[number]["id"];
@@ -242,13 +247,13 @@ export const nav: NavItem[] = [
   },
 ];
 
-const groupLabels = new Map<NavGroup, string>(
-  navGroups.map((group) => [group.id, group.label]),
+const groupCrumbs = new Map<NavGroup, string>(
+  navGroups.map((group) => [group.id, group.crumb]),
 );
 
 /**
- * Sentence case, because a breadcrumb is read as prose, not shouted: a group's
- * "RESEARCH PLATFORM" and a path's "point-in-time" both start with a capital.
+ * Sentence case, because a breadcrumb is read as prose, not shouted: a path's
+ * "point-in-time" starts with a capital.
  */
 function readable(label: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1).toLowerCase();
@@ -289,7 +294,7 @@ export function breadcrumbsFor(pathname: string): Crumb[] {
   }
 
   const crumbs: Crumb[] = [
-    { label: readable(groupLabels.get(item.group) ?? "Workspace") },
+    { label: groupCrumbs.get(item.group) ?? "Workspace" },
   ];
   if (item.path === "/") return [{ label: "Overview" }];
   const parent = item.parent

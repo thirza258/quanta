@@ -1,0 +1,2775 @@
+{
+  "$schema": "./exercises.schema.json",
+  "version": 1,
+  "note": "Ejercicios prácticos para los cuatro laboratorios (PRD §16). Cada conjunto de datos es un conjunto de datos sintético etiquetado o datos sintéticos que el alumno genera; los resultados simulados e hipotéticos nunca son rendimiento real.",
+  "modes": {
+    "guided": "Ejercicios paso a paso con conjuntos de datos e instrucciones sintéticos predefinidos (PRD §16, Guided Lab).",
+    "research": "Experimentación gratuita: el ejercicio denomina qué variar; el estudiante elige los valores e informa qué cambió (PRD §16, Modo de Investigación).",
+    "challenge": "Las asignaciones de participación abierta se juzgaron contra objetivos y limitaciones declarados (PRD §16, Modo de Desafío)."
+  },
+  "labs": [
+    {
+      "id": "market-simulator",
+      "title": "Simulador del mercado institucional",
+      "prd_section": "§5",
+      "purpose": "Mecánica de intercambio: un libro de pedidos multinivel, reglas de juego, participantes competidores, impacto de mercado, subastas y fabricación de mercados, todos simulados.",
+      "related_courses": [
+        "microstructure-execution",
+        "stock-bots",
+        "rl-trading-agents"
+      ]
+    },
+    {
+      "id": "research-workbench",
+      "title": "Quantitativa de investigación Workbench",
+      "prd_section": "§6",
+      "purpose": "Investigación rígora y reproducible: estudios de hiperparametro, validación anida de la marcha, comparación de experimentos, linaje y registro de modelos.",
+      "related_courses": [
+        "statistical-foundations",
+        "stock-machine-learning",
+        "econometrics",
+        "strategy-lab"
+      ]
+    },
+    {
+      "id": "risk-lab",
+      "title": "Laboratorio de Gestión de Riesgos Institucionales",
+      "prd_section": "§7",
+      "purpose": "vulnerabilidades de cartera bajo supuestos declarados: VaR y ES, Monte Carlo, estrés hipotético, factor, liquidez y riesgo de contraparte.",
+      "related_courses": [
+        "portfolio-optimization",
+        "derivatives-risk",
+        "fixed-income",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "data-lab",
+      "title": "Laboratorio de Ingeniería de Datos Financieros",
+      "prd_section": "§8",
+      "purpose": "Datos financieros puntuales: un maestro de seguridad con deslistas, acciones corporativas, universos, ingestión, reglas de calidad, versiones y linaje.",
+      "related_courses": [
+        "data-hygiene",
+        "statistical-foundations",
+        "strategy-lab"
+      ]
+    }
+  ],
+  "exercises": [
+    {
+      "id": "sim-matching-rules",
+      "lab": "market-simulator",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "Compare la prioridad de precios contra la asignación pro-rata",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Explique cómo la prioridad de precios y la asignación pro-rata dividen un orden entrante entre las órdenes de descanso al mismo precio.",
+        "Medir cómo la regla de juego cambia los rellenos de cada participante, la tasa de llenado y P&L para la misma semilla y agentes."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "variables": [
+        "market.matching: price_time o pro_rata",
+        "El tamaño de los fabricantes y half_spread_ticks",
+        "seed (para separar el efecto de la regla del ruido)"
+      ],
+      "steps": [
+        {
+          "text": "Lea la configuración predeterminada, los tipos de agente y los límites difíciles.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "Ejecutar una breve sesión con dos fabricantes, flujo de venta al por menor y un vendedor de TWAP bajo prioridad de precio.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "fabricante",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "como",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "twap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "minorista",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "price_time"
+            }
+          }
+        },
+        {
+          "text": "Ejecute la configuración idéntica y la semilla con asignación pro-rata.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "fabricante",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "como",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "twap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "minorista",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "pro_rata"
+            }
+          }
+        },
+        {
+          "text": "Lea tanto los informes de análisis como la alineación de los rellenos de cada participante, la tasa de llenado, el inventario máximo y P&L.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Pagina las cintas para ver cómo se dividen los rellenos a un precio entre los fabricantes.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape",
+          "query": {
+            "offset": 0,
+            "limit": 500
+          }
+        },
+        {
+          "text": "Repita con tres semillas más y informe la propagación de cada diferencia."
+        }
+      ],
+      "expected_outputs": [
+        "Dos simulaciones almacenadas cuyas configuraciones difieren solamente en market.matching.",
+        "Tabla por participante: cantidad llenada, tasa de llenado, max_abs_inventory y P&L bajo cada regla."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-inputs",
+          "text": "Las dos configuraciones de config_sha256 difieren, y sus configuraciones difieren sólo en market.matching."
+        },
+        {
+          "id": "conservation",
+          "text": "En cada informe, las posiciones de los participantes suman a 0 y la cantidad llena de cada agente de ejecución es en la mayoría de su cantidad de padre."
+        },
+        {
+          "id": "reported-across-seeds",
+          "text": "Cada diferencia reclamada se reporta por lo menos cuatro semillas, con su signo en cada una."
+        }
+      ],
+      "failure_modes": [
+        "Comparando las carreras con diferentes semillas o agentes y atribuyendo la diferencia a la regla de juego.",
+        "Leyendo la diferencia de una semilla como resultado general.",
+        "Tratamiento simulado P&L como rendimiento real."
+      ],
+      "references": [
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Prioridad de precio (`matching = 0`)"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Pro-rata (`matching = 1`)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Análisis"
+        }
+      ]
+    },
+    {
+      "id": "sim-book-imbalance",
+      "lab": "market-simulator",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "Analizar el desequilibrio en el libro de pedidos y el movimiento a corto plazo",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Computar el desequilibrio superior de libro (tamaño grande − tamaño de pregunta) / (tamaño grande + tamaño de pregunta) de las instantáneas L2.",
+        "Prueba si el desequilibrio predice el cambio medio de la próxima instantánea, fuera de la muestra."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "variables": [
+        "output.snapshot_interval_ms y output.snapshot_depth",
+        "Intensidad de flujo de cola (interval_ms, max_lots) y el trader del impulso data_delay_ms",
+        "El horizonte de predicción, en instantáneas"
+      ],
+      "steps": [
+        {
+          "text": "Dirija una sesión con los fabricantes, el flujo minorista y un trader de impulso, con un segundo L2 instantáneas de cinco niveles de profundidad.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 11,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "output": {
+              "snapshot_interval_ms": 1000,
+              "snapshot_depth": 5
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "fabricante",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "como",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "minorista",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "momentum",
+                "name": "impulso",
+                "interval_ms": 1000,
+                "lookback_ms": 10000,
+                "threshold_bps": 2,
+                "information": "l2"
+              }
+            ]
+          }
+        },
+        {
+          "text": "Lea las instantáneas de la fase continua; computar el desequilibrio y el próximo cambio medio para cada uno.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots",
+          "query": {
+            "offset": 0,
+            "limit": 5000
+          }
+        },
+        {
+          "text": "Fitar la relación en la primera mitad del período de sesiones y evaluarla en la segunda mitad; repetir para varias semillas."
+        }
+      ],
+      "expected_outputs": [
+        "Imbalance y próxima serie de cambios para la fase continua.",
+        "Una correlación fuera del muestreo o tasa de golpe por semilla, con el horizonte utilizado."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "continuous-only",
+          "text": "Sólo instantáneas cuya fase es continua entran en el análisis (las instantáneas de la unión llevan un precio indicativo en su lugar)."
+        },
+        {
+          "id": "no-lookahead",
+          "text": "Cada predicción utiliza sólo instantáneas a o antes de su tiempo; la mitad de evaluación nunca se utiliza para adaptarse."
+        },
+        {
+          "id": "seeds",
+          "text": "Los resultados se reportan por lo menos cinco semillas, con su media y rango."
+        }
+      ],
+      "failure_modes": [
+        "Mezclando instantáneas de fase de subasta, cuyo libro es una llamada, con el comercio continuo.",
+        "Fijar y evaluar las mismas instantáneas.",
+        "Ignorando los lados vacíos de libros, donde el desequilibrio no está definido."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Hora y causalidad"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Vistas"
+        }
+      ]
+    },
+    {
+      "id": "sim-large-order-cost",
+      "lab": "market-simulator",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Costo de ejecución de medidas para grandes pedidos",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Medir deslizamiento, coste de propagación y impacto permanente y temporal de una orden de padre.",
+        "Compare el costo medido con la curva de referencia cuadrada y explique la brecha."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.5"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "variables": [
+        "La cantidad de padre de un agente de implementación-corte (por ejemplo 1,000 a 20,000)",
+        "Es su risk_aversion y rebanadas",
+        "El tamaño de los fabricantes"
+      ],
+      "steps": [
+        {
+          "text": "Dirija una sesión con los fabricantes, la corriente minorista y un vendedor de errores de implementación.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 7,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "fabricante",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "como",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "minorista",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "implementation_shortfall",
+                "name": "es",
+                "side": "sell",
+                "quantity": 5000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 10,
+                "risk_aversion": 1e-05
+              }
+            ]
+          }
+        },
+        {
+          "text": "Lea las filas de ejecución y la referencia cuadrada.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Repita con cantidades mayores de padres y costo de trama contra la participación."
+        }
+      ],
+      "expected_outputs": [
+        "Deslizamiento, coste de propagación, impacto permanente, temporal e inmediato por cantidad.",
+        "Costo medido contra la referencia cuadrada a la misma participación."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "decomposition",
+          "text": "Para cada fila de ejecución, el impacto temporal equivale a deslizamiento menos impacto permanente."
+        },
+        {
+          "id": "fill-rate",
+          "text": "Cada ejecución reporta su tasa de llenado; una ejecución que no llena su orden se reporta como tal, no se deja caer."
+        },
+        {
+          "id": "reference-assumptions",
+          "text": "La comparación indica las suposiciones de la curva de referencia (Y = 1, medido σ, volumen de sesión) del informe."
+        }
+      ],
+      "failure_modes": [
+        "Comparando costos de las carreras que llenaron diferentes cantidades sin decirlo.",
+        "Tratar la curva cuadrada como se ajusta a este mercado; es una referencia."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Almgren, R. y Chriss, N. (2000/2001)"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Anomalous Price Impact y la naturaleza crítica de la liquidez"
+        }
+      ]
+    },
+    {
+      "id": "sim-twap",
+      "lab": "market-simulator",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "Implementar un algoritmo de ejecución TWAP",
+      "estimated_minutes": 45,
+      "learning_objectives": [
+        "Configurar un horario TWAP: cantidad de padres, ventana y número de rebanadas iguales.",
+        "Lea el informe de ejecución: tasa de llenado, deslizamiento contra la mitad de la llegada y su descomposición en impacto permanente y temporal.",
+        "Revise que una simulación almacenada replays bit for bit de su configuración y semilla."
+      ],
+      "prerequisites": [
+        "29.6",
+        "5.14"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Lea los defectos: tipos de agente, límites y códigos de rechazo.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "Correr un 300-segundo período de sesiones continuo donde un agente de TWAP vende 3,000 acciones entre 60 s y 300 S in 12 rebanadas, contra dos fabricantes y flujo de venta al por menor.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "fabricante",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "como",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "twap",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "minorista",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "Lea el análisis: la fila de ejecución del agente TWAP y su fila de participante.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Replay la configuración y semilla almacenadas y compare los digestos del resultado.",
+          "endpoint": "POST /api/v1/simulator/markets/{simulation_id}/replay"
+        }
+      ],
+      "expected_outputs": [
+        "Se simula una simulación almacenada, simulada con su resultado digestivo.",
+        "La fila de ejecución TWAP: 3,000 de 3,000, con deslizamiento, coste de difusión e impacto en los puntos de base.",
+        "Una repetición con idéntico: verdadero."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "La simulación y su informe dicen simulado: verdadero, con la etiqueta."
+        },
+        {
+          "id": "slices",
+          "text": "El participante TWAP presentó exactamente órdenes 12 para las acciones de 3,000 en todos."
+        },
+        {
+          "id": "filled",
+          "text": "La fila de ejecución muestra llenado = 3,000 y fill_rate = 1."
+        },
+        {
+          "id": "window",
+          "text": "La llegada es a 60,000 ms y el último relleno es más tarde que 300,000 Ms."
+        },
+        {
+          "id": "decomposition",
+          "text": "El impacto temporal equivale a deslizamiento menos impacto permanente, a dentro de 1e-9 bps."
+        },
+        {
+          "id": "replay",
+          "text": "La repetición reporta idéntico: verdadero con el resultado almacenado digest."
+        }
+      ],
+      "failure_modes": [
+        "Una ventana más larga que la sesión continua: el calendario se ejecuta en la subasta de cierre.",
+        "Leyendo deslizamiento con el signo equivocado: los costos son positivos cuando hacen daño al agente.",
+        "Demasiado poco liquidez de descanso, así que las rebanadas caminan el libro y el costo es del libro, no el horario."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Agentes de ejecución institucional"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Análisis"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_market_simulator_twap"
+    },
+    {
+      "id": "sim-inventory-market-maker",
+      "lab": "market-simulator",
+      "prd_item": 5,
+      "mode": "challenge",
+      "title": "Implementar un fabricante de mercados de inventarios",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Explique cómo el precio de reserva Avellaneda-Stoikov hace referencia a las cotizaciones con inventario.",
+        "Mantén un fabricante para que gane la extensión mientras mantiene su inventario atado."
+      ],
+      "prerequisites": [
+        "29.7",
+        "5.40"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "constraints": [
+        "Utilice un fabricante avellaneda_stoikov contra los mismos agentes de semillas, flujos minoristas y ejecución como base de fabricante simétrico.",
+        "El fabricante max_abs_inventory debe permanecer en o debajo de las acciones de 1,000.",
+        "Informe al menos cinco semillas; no se puede elegir un parámetro en las semillas utilizadas para informar."
+      ],
+      "steps": [
+        {
+          "text": "Ejecute la línea de referencia con un fabricante simétrico, el flujo de venta al por menor y un vendedor TWAP.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Ejecutar la misma sesión con un avellaneda_stoikov maker; elegir gamma, k y tamaño en las semillas de sintonía solamente.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Lea el P&L de cada participante, inventario de pico y tasa de llenado.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Informe a ambos fabricantes en cinco semillas frescas."
+        }
+      ],
+      "expected_outputs": [
+        "Por semilla: P&L, max_abs_inventory y tasa de llenado.",
+        "Los parámetros sintonizados y las semillas en las que se sintonizaban."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "inventory-bound",
+          "text": "En cada semilla reportada el fabricante de inventarios de software max_abs_inventory es en la mayoría de 1,000."
+        },
+        {
+          "id": "pnl-vs-baseline",
+          "text": "Es decir P&L sobre las semillas reportadas se declara junto a la base de referencia, con el rango."
+        },
+        {
+          "id": "fresh-seeds",
+          "text": "Las semillas reportadas están descompuestas de las semillas de sintonización."
+        }
+      ],
+      "failure_modes": [
+        "Afinar las semillas utilizadas para reportar.",
+        "Un fabricante que nunca citas no tiene riesgo de inventario y no P&L: compruebe su tasa de llenado."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Avellaneda, M. and Stoikov, S. (2008)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Fabricantes de mercados"
+        }
+      ]
+    },
+    {
+      "id": "sim-auctions",
+      "lab": "market-simulator",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Compare el comercio continuo y subastas de llamadas",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Describa cómo una subasta de llamadas recoge órdenes y desvío a un precio de compensación.",
+        "Compare la formación de precios en una llamada intradía con el comercio continuo alrededor de ella."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Ejecutar una sesión con una subasta de apertura, una llamada intradía en 150 s y una subasta de cierre.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 3,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20,
+              "auctions": [
+                {
+                  "at_s": 150,
+                  "call_s": 30
+                }
+              ]
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "fabricante",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "como",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "minorista",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "Lea las fases de sesión y las subastas con su precio de despejado, volumen y desequilibrio.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}"
+        },
+        {
+          "text": "Lea las instantáneas: durante una llamada llevan el precio indicativo y el volumen.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        },
+        {
+          "text": "Compare las impresiones de la subasta en la cinta (abrimiento de la entrada, intradía o cierre) con los intercambios continuos alrededor de ellos.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        }
+      ],
+      "expected_outputs": [
+        "Las fases en orden: pre-abrir, abrir uncross, continuo, llamada intradía, continua, subasta de cierre.",
+        "Cada subasta es el precio y el volumen de compensación, y la difusión antes y después de ella."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "phases",
+          "text": "Las fases incluyen la llamada programada intradía que comienza en 150 s."
+        },
+        {
+          "id": "one-price",
+          "text": "Cada impresión de una subasta tiene el precio de la subasta."
+        },
+        {
+          "id": "indicative",
+          "text": "Las instantáneas tomadas durante una llamada reportan un precio indicativo; instantáneas continuas reportan un medio."
+        }
+      ],
+      "failure_modes": [
+        "Contando las impresiones de subasta como continuos intercambios al medir la difusión.",
+        "Leyendo el precio indicativo como un comercio."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Llamar subastas"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Sesiones"
+        }
+      ]
+    },
+    {
+      "id": "sim-liquidity-stress",
+      "lab": "market-simulator",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Estudio de agotamiento de liquidez durante el estrés del mercado simulado",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Crear una sesión estresada: un gran orden unilateral, los finos fabricantes y bandas de precios ajustados.",
+        "Medir cómo responden las interrupciones de la profundidad, la propagación y la volatilidad."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.8"
+      ],
+      "datasets": [
+        {
+          "name": "Mercado simulado: agentes sintéticos en el libro de pedidos de Quanta (sin datos de mercado)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Cada respuesta de simulación lleva simulado: verdadero y una etiqueta diciendo que no es datos de mercado, no un pronóstico y no un rendimiento real."
+        }
+      ],
+      "constraints": [
+        "Mantenga la semilla y cada agente excepto el vendedor de estrés fijo entre las carreras calmadas y estresadas.",
+        "Permanezca dentro de los límites difíciles: agentes 24, un 4-hour session, eventos 150,000.",
+        "Informe citado difundido, profundidad en los mejores cinco niveles y cada interrupción."
+      ],
+      "steps": [
+        {
+          "text": "Dirija una sesión tranquila con los fabricantes y el flujo de venta al por menor.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Dirija la misma sesión con un gran vendedor de POV agresivo y una banda de volatilidad de 100 bps.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Compare la propagación promedio de los mercados citados, volatilidad de sesión e interrupciones.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Lea la profundidad de cada lado de las instantáneas antes, durante y después del estrés.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        }
+      ],
+      "expected_outputs": [
+        "Serie de espionaje y profundidad para ambas carreras.",
+        "Las interrupciones (rematerias de volatilidad o un alto) causaron el estrés, con tiempos."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "controlled",
+          "text": "Las dos configuraciones difieren sólo en el agente de estrés y el ajuste de banda."
+        },
+        {
+          "id": "interruptions",
+          "text": "Cada interrupción de la volatilidad en el análisis se reporta con su tiempo."
+        },
+        {
+          "id": "no-stop",
+          "text": "Ninguna ejecución se detuvo en el presupuesto del evento (se desactiva el nulo), o se informa de la parada."
+        }
+      ],
+      "failure_modes": [
+        "Cambiar varias cosas a la vez y atribuir el resultado a uno de ellos.",
+        "Una carrera que se detiene en su presupuesto de eventos informa de un período de sesiones truncado."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Bandas de precios, interrupciones de volatilidad y el interruptor"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Límites"
+        }
+      ]
+    },
+    {
+      "id": "res-bayesian-momentum",
+      "lab": "research-workbench",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "Optimize a momentum strategy with Bayesian optimization (TPE)",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Ejecute un estudio de Estimador de Parzen estructurado arbol sobre el retrospectivo y umbral de una regla de impulso.",
+        "Lea los ensayos, la mejor importancia de prueba y parámetro, y verifique lo mejor en la ventana de prueba."
+      ],
+      "prerequisites": [
+        "7.13",
+        "4.22"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "variables": [
+        "El espacio de búsqueda: lookback (Integer 21 a 252), threshold (G)0 a 0.1)",
+        "max_trials y el estudio seed",
+        "El objetivo: Sharpe, sortino o cost_adjusted_return"
+      ],
+      "steps": [
+        {
+          "text": "Cree un experimento de la plantilla de tiempo-series de impulso en datos sintéticos, sin ejecutarlo.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Consultar un estudio TPE. Optimización de procesos gausianos necesita PyTorch, que no es una dependencia Quanta, por lo que se rechaza; TPE es el optimizador Bayesiano ofrecido.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "tpe",
+            "search_space": {
+              "lookback": {
+                "type": "integer",
+                "low": 21,
+                "high": 252
+              },
+              "threshold": {
+                "type": "float",
+                "low": 0.0,
+                "high": 0.1
+              }
+            },
+            "max_trials": 30,
+            "seed": 1
+          }
+        },
+        {
+          "text": "Lea los ensayos en orden, con sus valores y estado.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}/trials"
+        },
+        {
+          "text": "Abra el estudio en la página de experimentos.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Un estudio completado se ejecuta con sus ensayos y el mejor juicio.",
+        "El mejor resultado de prueba de la ventana de prueba junto a su valor de validación."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "reproducible",
+          "text": "La misma semilla y configuración dan la misma secuencia de prueba."
+        },
+        {
+          "id": "test-window",
+          "text": "El informe indica el resultado de la mejor prueba fuera de la muestra (prueba-ventana), no sólo su valor de validación."
+        }
+      ],
+      "failure_modes": [
+        "Informando el mejor valor de validación como rendimiento esperado.",
+        "Solicitar el gp: la solicitud se deniega con 422."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Estudios de hiperparametro M7 y comparación"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Algoritmos"
+        }
+      ]
+    },
+    {
+      "id": "res-grid-vs-tpe",
+      "lab": "research-workbench",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "Compare la búsqueda de la red y TPE",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Ejecute un estudio de la red y un estudio de TPE sobre el mismo espacio y presupuesto.",
+        "Compare lo rápido que cada uno encuentra una buena configuración, y cuánto cada overfits."
+      ],
+      "prerequisites": [
+        "7.13",
+        "10.10"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "variables": [
+        "algoritmo: grid, random o tpe",
+        "max_trials",
+        "El estudio seed"
+      ],
+      "steps": [
+        {
+          "text": "Cree un experimento con una cuadrícula de dos parámetros.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Rejilla contra TPE",
+            "hypothesis": "TPE alcanza la mejor validación de la red Sharpe en menos ensayos.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "rápido",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "lento",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": false
+          }
+        },
+        {
+          "text": "Busque un estudio de la red.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "grid",
+            "seed": 0
+          }
+        },
+        {
+          "text": "Realizar un estudio de TPE con el mismo número de ensayos.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies"
+        },
+        {
+          "text": "Compare los dos estudios se ejecutan de lado a lado.",
+          "endpoint": "GET /api/v1/research/compare",
+          "query": {
+            "runs": "{grid_run_id},{tpe_run_id}"
+          }
+        },
+        {
+          "text": "Abre la página de comparación.",
+          "page": "/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Ambos estudios de ensayos y mejores valores, y la tabla de comparación.",
+        "El valor más alto contra el número de prueba para cada algoritmo."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-budget",
+          "text": "Ambos estudios utilizan el mismo espacio de búsqueda y el número de ensayos."
+        },
+        {
+          "id": "trials-counted",
+          "text": "El ratio de Sharpe desflado de una carrera posterior cuenta los ensayos de estudio como ensayos anteriores."
+        }
+      ],
+      "failure_modes": [
+        "Comparando estudios con diferentes espacios o presupuestos.",
+        "Comparando una semilla de TPE con la red determinista."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Algoritmos"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey y López de Prado (2014)"
+        }
+      ]
+    },
+    {
+      "id": "res-nested-walk-forward",
+      "lab": "research-workbench",
+      "prd_item": 3,
+      "mode": "guided",
+      "title": "Aplica validación anida de paseo por delante",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Establece un bucle interior que selecciona una configuración dentro de cada ventana de entrenamiento exterior.",
+        "Lea las selecciones de ventanilla y el resultado fuera de la muestra sin fuga temporal."
+      ],
+      "prerequisites": [
+        "4.22",
+        "5.41"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Crear y ejecutar un experimento con validación anida: 126-bar entrenamiento interno, 63-bar validación interna, un embargo 5-bar.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Anidado caminar hacia adelante",
+            "hypothesis": "El cruce está anidado fuera de la muestra Sharpe se mantiene por encima de cero.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "rápido",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "lento",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1,
+                "nested": {
+                  "inner_train_bars": 126,
+                  "inner_validation_bars": 63,
+                  "embargo_bars": 5
+                }
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "Espera a que la carrera termine y lea sus resultados.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Abre la sección de validación del experimento.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Por ventana exterior: la configuración elegida por el bucle interior y su resultado de prueba.",
+        "La curva y métricas de fuera del muestreo."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "no-leakage",
+          "text": "Cada ventana de validación interior termina antes de que comience su ventana de prueba externa, con el embargo entre ellos."
+        },
+        {
+          "id": "selection-per-window",
+          "text": "Cada ventana exterior registra su propia configuración seleccionada."
+        }
+      ],
+      "failure_modes": [
+        "Un embargo o un horizonte de etiqueta al menos mientras la ventana de entrenamiento interior (reutilizada).",
+        "Leer resultados de selección en el muestreo como fuera de la muestra."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Anidado de caminar hacia adelante (M6)"
+        }
+      ]
+    },
+    {
+      "id": "res-overfitting",
+      "lab": "research-workbench",
+      "prd_item": 4,
+      "mode": "challenge",
+      "title": "Detectar el exceso de ajuste en una estrategia con muchos parámetros",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Explique cómo la búsqueda de muchas configuraciones infla el mejor ratio de Sharpe.",
+        "Utilice el ratio de Sharpe deflado y la probabilidad de que se superen los resultados para juzgar una configuración seleccionada."
+      ],
+      "prerequisites": [
+        "3.5",
+        "12.10",
+        "26.10"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "constraints": [
+        "Usar una cuadrícula de al menos 24 configuraciones de datos sintéticos con cero deriva (dataset.params.mu = 0).",
+        "Decidir antes de ejecutar lo deflado ratio de Sharpe y PBO le haría rechazar la estrategia.",
+        "Informe cada configuración probada, incluyendo carreras anteriores y ensayos de estudio."
+      ],
+      "steps": [
+        {
+          "text": "Cree y ejecute un experimento de muchos parámetros.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Lea el diagnóstico: ratio de Sharpe, PBO y el recuento de prueba.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Lea la sección de riesgo de investigación del informe de investigación.",
+          "endpoint": "GET /api/v1/research/experiments/{experiment_id}/report"
+        }
+      ],
+      "expected_outputs": [
+        "El mejor ratio de Sharpe, el ratio de Sharpe y PBO deflados.",
+        "Un veredicto contra los umbrales fijados antes de correr."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "thresholds-first",
+          "text": "Los umbrales de rechazo se indican antes de los resultados (en la hipótesis o cuaderno, que registra cuando fue escrito)."
+        },
+        {
+          "id": "trial-count",
+          "text": "El veredicto señala el número de juicios contados por la deflación."
+        }
+      ],
+      "failure_modes": [
+        "Reporting the best in-sample ratio de Sharpe sin el número de pruebas detrás de él.",
+        "Correr de nuevo con una nueva cuadrícula hasta que pase algo."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey y López de Prado (2014)"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey, Borwein, López de Prado y Zhu (2017)"
+        }
+      ]
+    },
+    {
+      "id": "res-regime-stability",
+      "lab": "research-workbench",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "Compara la estabilidad modelo en los regímenes de mercado",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Generar caminos sintéticos con el cambio de régimen y comparar los resultados de una regla con los de un solo régimen.",
+        "Lea las ventanas de paseo y los caminos alternativos como evidencia de estabilidad."
+      ],
+      "prerequisites": [
+        "3.37",
+        "7.19"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "variables": [
+        "dataset.params.model: gbm o regime (también merton o heston)",
+        "dataset.params.seed",
+        "validation.train_bars y test_bars"
+      ],
+      "steps": [
+        {
+          "text": "Ejecute el experimento en un camino de movimiento geométrico de Brownian.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Presione y cambie el modelo de conjunto de datos al régimen.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "Corre el tenedor.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Compare ambas pistas de paseo y caminos alternativos.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Resultados de salida de salida de salida de ventana para ambas carreras.",
+        "La difusión de resultados sobre caminos generados alternativos."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-rule",
+          "text": "Ambos ejes utilizan la misma estrategia, rejilla, costos y ajustes de validación."
+        },
+        {
+          "id": "per-window",
+          "text": "Estabilidad se reporta por ventana de paso hacia adelante, no sólo en total."
+        }
+      ],
+      "failure_modes": [
+        "Cambiar la estrategia y los datos juntos.",
+        "Llamar a un régimen sintético camino histórico."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Vías de mercado alternativas"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Camina hacia adelante"
+        }
+      ]
+    },
+    {
+      "id": "res-reproduce",
+      "lab": "research-workbench",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Reproduce un experimento de sus metadatos almacenados",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Nombra lo que una prueba se congela: especificación, versión de dataset, versión de estrategia, revisión de código y entorno.",
+        "Reproduce una versión completa de sus metadatos almacenados y lea el veredicto."
+      ],
+      "prerequisites": [
+        "4.8",
+        "25.5"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Registrar un experimento sobre datos sintéticos y ejecutarlo.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Cruce reproducible",
+            "hypothesis": "Un 20/150 El crossover de la inversión de la caja supera los costes.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "rápido",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "lento",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "Espera hasta que la carrera termine; lea su procedencia y resultado digestivo.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Reproduce la ejecución: la misma especificación congelada en la versión de conjunto de datos que lee.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "Lea la reproducción (una carrera propia) y su veredicto.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Abre la sección de procedencia del experimento.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Una reproducción de tipo reproducir que nombre el original en rerun_of.",
+        "Un veredicto de reproducción de idéntico, con cada entrada de la misma."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kind",
+          "text": "La reproducción tiene una reproducción en especie y rerun_of el id original de la carrera."
+        },
+        {
+          "id": "pinned",
+          "text": "spec.dataset_version de la reproducción nombra la versión original de la versión de la versión de la versión."
+        },
+        {
+          "id": "identical",
+          "text": "El veredicto es idéntico: output_identical es cierto y changed_inputs está vacío."
+        },
+        {
+          "id": "same-result",
+          "text": "result_sha256 iguala el original."
+        }
+      ],
+      "failure_modes": [
+        "Reaccionamiento en lugar de reproducir: una repetición lee los datos actuales.",
+        "Una estrategia modificada registra una nueva versión de estrategia; el veredicto entonces la denomina."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M2 reproducir y bifurcar"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Provenza y reproducción"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_research_workbench_reproduce"
+    },
+    {
+      "id": "res-transaction-costs",
+      "lab": "research-workbench",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Investigar cómo los costos de transacción afectan la selección de estrategias",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Mostrar cómo la configuración seleccionada cambia a medida que aumentan los costos.",
+        "Utilice los resultados de la relación costo-stress para nombrar un nivel de costes en el que la estrategia falla."
+      ],
+      "prerequisites": [
+        "4.27",
+        "10.8"
+      ],
+      "datasets": [
+        {
+          "name": "Ruta de precio sintético generada a partir de la configuración de conjunto de datos del experimento (movimiento de Brownian geométrico, semilla 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "El recorrido regenera el camino desde sus configuraciones almacenadas, por lo que una reproducción lee las mismas barras. No es datos históricos."
+        }
+      ],
+      "constraints": [
+        "Mantenga los datos, la estrategia y la cuadrícula fijadas; sólo variará commission_bps y slippage_bps.",
+        "Informe de la configuración seleccionada y su resultado fuera de la muestra a tres o más niveles de coste.",
+        "Nombra el costo de la ruptura, o diga que no se encontró ninguno en el rango probado."
+      ],
+      "steps": [
+        {
+          "text": "Ejecute el experimento a los costos predeterminados.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Prepáralo con costos más altos y ejecute cada tenedor.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "Lea el estrés de transacción-costo de cada carrera.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Comparen las carreras.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "La configuración seleccionada y su facturación a cada nivel de costes.",
+        "El nivel de costes en el que el resultado fuera de la muestra cae a cero."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "fixed-inputs",
+          "text": "Sólo la configuración de costes difiere entre las carreras."
+        },
+        {
+          "id": "turnover",
+          "text": "Cada nivel informa de la facturación junto al resultado neto."
+        }
+      ],
+      "failure_modes": [
+        "Elegir la configuración a cero costo y subrayar sólo esa.",
+        "Ignorando la facturación al comparar las configuraciones."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Estreso por costos de transacción"
+        }
+      ]
+    },
+    {
+      "id": "risk-historical-vs-parametric",
+      "lab": "risk-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "Comparar VaR histórico y VaR paramétrico",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Computa un día de VaR y ES por simulación histórica y por el método normal paramétrico en la misma historia de retorno.",
+        "Explique por qué los dos difieren y qué supuestos cada uno hace.",
+        "Comprueba que un informe es reproducible de su configuración y semilla."
+      ],
+      "prerequisites": [
+        "2.25",
+        "2.40"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Carga la cartera sintética.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Computar un informe con los métodos históricos y paramétricos 95% y 99%.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Cumplimiento del mismo informe de nuevo.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Rellene los dos informes de lado a lado.",
+          "endpoint": "GET /api/v1/risk/reports/compare",
+          "query": {
+            "ids": [
+              "{report_id}",
+              "{second_report_id}"
+            ]
+          }
+        }
+      ],
+      "expected_outputs": [
+        "VaR y ES como fracciones de NAV y en moneda base, tanto para métodos como para niveles de confianza.",
+        "Dos informes con la misma configuración digest y las mismas cifras."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "El informe dice sintético: verdadero y natural simulated_hypothetical."
+        },
+        {
+          "id": "both-methods",
+          "text": "Ambos métodos se calculan sobre la muestra 756-return en 95% y 99%."
+        },
+        {
+          "id": "es-at-least-var",
+          "text": "Para cada método y nivel, ES es al menos VaR."
+        },
+        {
+          "id": "var-rises",
+          "text": "Para cada método, 99% VaR está por encima de 95% VaR."
+        },
+        {
+          "id": "reproducible",
+          "text": "El segundo informe tiene el mismo config_sha256 y la misma sección de VaR."
+        },
+        {
+          "id": "compared",
+          "text": "La comparación enumera VaR histórico y paramétrico en 99% para ambos informes."
+        }
+      ],
+      "failure_modes": [
+        "Leer VaR como la peor pérdida: ES describe la cola más allá de ella.",
+        "Comparando métodos calculados en diferentes historias o horizontes.",
+        "Presentar el VaR de una cartera sintética como una exposición real."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "VaR y ES"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "La fijación sintética"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_risk_lab_historical_vs_parametric"
+    },
+    {
+      "id": "risk-monte-carlo",
+      "lab": "risk-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "Implementación de la simulación de cartera de Monte Carlo",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Simular portafolio regresa con modelos normales, Student t y bootstrap.",
+        "Lea Monte Carlo VaR y ES con sus intervalos de confianza, y compruebe las semillas."
+      ],
+      "prerequisites": [
+        "2.34",
+        "28.6"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Carga la cartera sintética.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Computa un informe con el método Monte Carlo y el bloqueo de arranque.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "parametric",
+                "monte_carlo"
+              ],
+              "horizon_days": 10,
+              "monte_carlo": {
+                "model": "block_bootstrap",
+                "simulations": 5000
+              },
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Lea la sección Monte Carlo y sus intervalos.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        },
+        {
+          "text": "Repita con otra semilla y compare.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Monte Carlo VaR y ES a cada nivel con sus intervalos de confianza.",
+        "El resumen de la distribución de pérdidas simuladas."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "seeded",
+          "text": "La misma semilla da las mismas figuras de Monte Carlo."
+        },
+        {
+          "id": "intervals",
+          "text": "Cada figura de Monte Carlo se reporta con su intervalo."
+        }
+      ],
+      "failure_modes": [
+        "Demasiados simulaciones para 99% cola: pocos sorteos caen más allá de ella.",
+        "Comparando un 10-día Monte Carlo VaR con un 1-Hoy histórica VaR."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Monte Carlo"
+        }
+      ]
+    },
+    {
+      "id": "risk-correlation-breakdown",
+      "lab": "risk-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Evaluar una cartera bajo un desglose de correlación",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Aplicar un escenario hipotético que establece cada correlación pares a un valor y escala volatilidades.",
+        "Compare VaR paramétrico estresado y sin estrés y explique el efecto de la posición corta."
+      ],
+      "prerequisites": [
+        "2.26",
+        "2.5"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "variables": [
+        "shocks.correlation (−1 a 1)",
+        "shocks.volatility (un múltiple)",
+        "Niveles de confianza"
+      ],
+      "steps": [
+        {
+          "text": "Lea las plantillas hipotéticas, incluyendo el desglose de Correlación.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "Cree el escenario de la plantilla, luego variantes.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "Computar un informe por escenario.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Compare los informes de VaR.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Estrésese contra VaR paramétrico sin estrés para cada correlación probada."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "hypothetical",
+          "text": "Cada escenario es hipotético y lo dice."
+        },
+        {
+          "id": "one-change",
+          "text": "Cada variante cambia un shock de la plantilla."
+        }
+      ],
+      "failure_modes": [
+        "Leyendo un escenario hipotético como un pronóstico o un episodio histórico."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "VaR resistente"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Escenarios"
+        }
+      ]
+    },
+    {
+      "id": "risk-liquidity-adjusted",
+      "lab": "risk-lab",
+      "prd_item": 4,
+      "mode": "research",
+      "title": "Pérdidas ajustadas por liquidez",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Agregue el costo de propagación y el impacto del mercado a VaR (VR ajustado por liquidez).",
+        "Medir los días necesarios para liquidar cada posición a un ritmo de participación."
+      ],
+      "prerequisites": [
+        "2.26",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "variables": [
+        "liquidity.participation",
+        "liquidity.spread_multiple",
+        "liquidity.impact_coefficient"
+      ],
+      "steps": [
+        {
+          "text": "Carga la cartera sintética.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Computa un informe con los insumos de liquidez del dispositivo.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "liquidity": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "Vary la tasa de participación y computar de nuevo.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Compare las secciones de liquidez.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "LVaR, coste de propagación, coste de impacto y días para liquidar por posición."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "recorded",
+          "text": "Cada informe registra sus hipótesis de liquidez."
+        },
+        {
+          "id": "days",
+          "text": "Los días para liquidar caen a medida que aumenta la tasa de participación."
+        }
+      ],
+      "failure_modes": [
+        "Tratar una posición sin insumos de liquidez como libre para liquidar."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "A. Bangia, F. X. Diebold, T. Schuermann y J. D. Stroughair"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Liquidez (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-factor-decomposition",
+      "lab": "risk-lab",
+      "prd_item": 5,
+      "mode": "guided",
+      "title": "Descomposición de riesgo de factor de rendimiento",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Estimación de las exposiciones de los factores de retorno y la diferencia descomposición en los factores y las contribuciones residuales.",
+        "Compruebe que las contribuciones suman a la varianza total."
+      ],
+      "prerequisites": [
+        "2.23",
+        "2.24"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Carga la cartera sintética.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Computar un informe con la sección factorial sobre los factores sintéticos.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "factors": {}
+            }
+          }
+        },
+        {
+          "text": "Lea las exposiciones, contribuciones y R2.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "Exposiciones por factor, contribuciones a la variabilidad y volatilidad, y R2."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "sums",
+          "text": "Las contribuciones de los factores y los gastos residuales se suman a la diferencia total."
+        },
+        {
+          "id": "labelled",
+          "text": "Los datos del factor se etiquetan sintéticos."
+        }
+      ],
+      "failure_modes": [
+        "Leyendo exposiciones estimadas como sensibilidades conocidas."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Riesgo de factor (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-counterparty-stress",
+      "lab": "risk-lab",
+      "prd_item": 6,
+      "mode": "research",
+      "title": "Analizar la exposición de las contrapartes bajo estrés",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Simular la exposición esperada y posible en el futuro con la red y la garantía.",
+        "Medir cómo el riesgo de la vía incorrecta y la correlación factor cambio CVA."
+      ],
+      "prerequisites": [
+        "30.6",
+        "30.7"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "variables": [
+        "counterparty.factor_correlation",
+        "counterparty.wrong_way.spread_multiplier",
+        "threshold y margen de riesgo"
+      ],
+      "steps": [
+        {
+          "text": "Computa un informe con los contrapartes y conjuntos de red de la fijación.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "counterparty": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "Aumente el multiplicador de la vía equivocada y computa de nuevo.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Compare EE, PFE y CVA.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "EE, PFE y CVA por conjunto de red, con y sin riesgo de mal camino."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "netting",
+          "text": "Cada conjunto de redes reporta su valor positivo bruto y beneficio neto junto a su exposición."
+        },
+        {
+          "id": "educational",
+          "text": "La sección se etiqueta como un modelo educativo simplificado."
+        }
+      ],
+      "failure_modes": [
+        "Leer el CVA del modelo educativo como figura regulatoria."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Exposición contraparte (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-multi-factor-scenario",
+      "lab": "risk-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Construir un escenario de estrés de cartera multifactorial",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Combine la equidad, la tasa, la difusión, el FX y los choques de productos básicos en un escenario hipotético coherente.",
+        "Atribuir la pérdida de escenario a posiciones y choques."
+      ],
+      "prerequisites": [
+        "2.26",
+        "30.2"
+      ],
+      "datasets": [
+        {
+          "name": "cartera multi-asset sintético (semillas 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Instrumentos de fabricación, precios y tipo de cambio con 756 sembró retornos diarios; no posesiones reales y no históricos."
+        }
+      ],
+      "constraints": [
+        "El escenario es hipotético y documenta su fuente y metodología.",
+        "Utilice al menos cuatro tipos de choque con unidades explícitas.",
+        "La pérdida de escenario debe superar el VR histórico 99%; explicar qué choques lo impulsan."
+      ],
+      "steps": [
+        {
+          "text": "Lea las plantillas y sus unidades.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "Crea el escenario.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "Computa un informe con el escenario.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Lea las pérdidas por posición de la sección de escenarios.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "El escenario P&L por posición y por choque, junto al 99% VaR."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "units",
+          "text": "Cada shock se da en las unidades los documentos de la API de escenario."
+        },
+        {
+          "id": "attribution",
+          "text": "El P&L de la hipótesis suma a su P&L."
+        }
+      ],
+      "failure_modes": [
+        "Mezcla puntos de base y fracciones en tamaños de choque."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Zapatos y unidades"
+        }
+      ]
+    },
+    {
+      "id": "data-delisted-universe",
+      "lab": "data-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "Construir un conjunto de datos de equidad histórica con valores deslistados",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Mantenga valores deslistados en el maestro de seguridad para que la historia no sea sólo sobreviviente.",
+        "Lea el regreso de una lista y por qué se reporta, no se deja caer."
+      ],
+      "prerequisites": [
+        "4.10",
+        "25.4"
+      ],
+      "datasets": [
+        {
+          "name": "Accesorios de accesorios sintéticos (semillas 7): ocho empresas integradas en las sesiones de 756",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Eventos planeados: una división, una división inversa, dividendos, un cambio de ticker, un dividendo de acciones, una deslistamiento de bancarrota, un reinicio y un listado tardío."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Carga el aparato sintético.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Alista al maestro de seguridad después de la quiebra.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities",
+          "query": {
+            "as_of": "2022-06-01"
+          }
+        },
+        {
+          "text": "Lea la serie SYN.E y su deslistamiento.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "Abre la página de punto en tiempo.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "-Sí.0005 lista como lista de candidatos 2021-09-24 con un −100% deslistando el regreso."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kept",
+          "text": "El maestro todavía enumera sin-sec-0005 después de su supresión, con el estado delistado."
+        },
+        {
+          "id": "ends",
+          "text": "Su serie termina en 2021-09-23, la última sesión."
+        }
+      ],
+      "failure_modes": [
+        "Construyendo el universo de los valores de hoy listados solamente."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Listas de candidatos"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Universes and identity"
+        }
+      ]
+    },
+    {
+      "id": "data-index-constituents",
+      "lab": "data-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "Reconstruir los constituyentes de índice para una fecha histórica",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Reconstruir a los miembros de un universo como se conocían en una fecha, de los eventos de membresía.",
+        "Explicar las absorciones anunciadas, las listas tardías y las listas de candidatos en la membresía puntual."
+      ],
+      "prerequisites": [
+        "4.10",
+        "2.21"
+      ],
+      "datasets": [
+        {
+          "name": "Accesorios de accesorios sintéticos (semillas 7): ocho empresas integradas en las sesiones de 756",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Eventos planeados: una división, una división inversa, dividendos, un cambio de ticker, un dividendo de acciones, una deslistamiento de bancarrota, un reinicio y un listado tardío."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Carga el aparato sintético.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Lea el universo SYN-BROAD antes de que el listado se una.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-24"
+          }
+        },
+        {
+          "text": "Léalo el día en que se une el listado tardío.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-25"
+          }
+        },
+        {
+          "text": "Léalo en la última sesión antes de la supresión de la bancarrota.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-23"
+          }
+        },
+        {
+          "text": "Léalo en la fecha de exclusión.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-24"
+          }
+        },
+        {
+          "text": "Léelo el día antes de que una eliminación anunciada surta efecto.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-20"
+          }
+        },
+        {
+          "text": "Léalo en la fecha efectiva de la eliminación.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-21"
+          }
+        },
+        {
+          "text": "Compruebe las mismas fechas en la página de punto en tiempo.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "Siete miembros 2021-03-24 y ocho en 2021-03-25 (syn-sec-0007 .",
+        "-Sí.0005 a member on 2021-09-23 y no en 2021-09-24.",
+        "-Sí.0002 a member on 2022-04-20 y no en 2022-04-21."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "Cada respuesta universal dice sintético: verdadero."
+        },
+        {
+          "id": "late-listing",
+          "text": "-Sí.0007 no está ausente 2021-03-24 y presentes en 2021-03-25."
+        },
+        {
+          "id": "delisting",
+          "text": "-Sí.0005 está presente 2021-09-23 y ausentes 2021-09-24."
+        },
+        {
+          "id": "announced-removal",
+          "text": "-Sí.0002 está presente 2022-04-20, después de que se anunció la remoción, y ausente 2022-04-21."
+        },
+        {
+          "id": "counts",
+          "text": "El miembro cuenta con las seis fechas 7, 8, 8, 7, 7 y 6."
+        }
+      ],
+      "failure_modes": [
+        "La eliminación de una seguridad en su fecha de anuncio en lugar de su fecha efectiva.",
+        "Usando a los miembros de hoy para una fecha pasada (sesgo de supervivencia).",
+        "Pasando un tiempo ingenuo: la API rechaza un tiempo ISO sin zona."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Universes and identity"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "La fijación sintética"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_index_constituents"
+    },
+    {
+      "id": "data-lookahead",
+      "lab": "data-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Detectar sesgo de mira-ahead en un conjunto de datos financieros",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Desatar el período de un hecho desde que fue publicado.",
+        "Encuentra una figura descansada y muestra lo que se conoció antes del reencuentro."
+      ],
+      "prerequisites": [
+        "2.21",
+        "34.8"
+      ],
+      "datasets": [
+        {
+          "name": "Accesorios de accesorios sintéticos (semillas 7): ocho empresas integradas en las sesiones de 756",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Eventos planeados: una división, una división inversa, dividendos, un cambio de ticker, un dividendo de acciones, una deslistamiento de bancarrota, un reinicio y un listado tardío."
+        }
+      ],
+      "variables": [
+        "as_of",
+        "security_id y campo de las observaciones"
+      ],
+      "steps": [
+        {
+          "text": "Carga el aparato sintético.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Leer el EPS de 2021Q2 de Syn-sec-0006 como se conoce en varias fechas.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations",
+          "query": {
+            "security_id": "syn-sec-0006",
+            "field": "eps",
+            "as_of": "2021-09-01"
+          }
+        },
+        {
+          "text": "Compare con el valor conocido después del reencuentro.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations"
+        }
+      ],
+      "expected_outputs": [
+        "El EPS original y relatado, con los instantes cada uno se hizo visible."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "as-known",
+          "text": "Cada respuesta utiliza sólo revisiones publicadas por su instantánea as_of."
+        }
+      ],
+      "failure_modes": [
+        "Acompañándose a la última revisión de cada fecha anterior."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Semántica de Timestamp"
+        }
+      ]
+    },
+    {
+      "id": "data-adjustments",
+      "lab": "data-lab",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "Implementar ajustes de división y dividendos",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Aplicar ajustes de dividendos y dividendos atrasados de precios brutos.",
+        "Compruebe que una vista como una fecha antes de que se conoció una acción es la serie cruda."
+      ],
+      "prerequisites": [
+        "5.33",
+        "8.8"
+      ],
+      "datasets": [
+        {
+          "name": "Accesorios de accesorios sintéticos (semillas 7): ocho empresas integradas en las sesiones de 756",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Eventos planeados: una división, una división inversa, dividendos, un cambio de ticker, un dividendo de acciones, una deslistamiento de bancarrota, un reinicio y un listado tardío."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Carga el aparato sintético.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Leer la serie sin-sec-0001 de serie cruda y ajustada en torno a su 2:1 split.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series",
+          "query": {
+            "view": "split_adjusted"
+          }
+        },
+        {
+          "text": "Lea las vistas de retroceso ajustadas y ajustadas por dividendos.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "Listar las acciones corporativas conocidas en una fecha.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/actions"
+        },
+        {
+          "text": "Compare las opiniones sobre la página del explorador.",
+          "page": "/data-lab/explorer"
+        }
+      ],
+      "expected_outputs": [
+        "Serie cruda y ajustada con las ids de acción aplicadas."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "ratio",
+          "text": "Antes de que la fecha de la división, precios ajustados por separado son precios crudos divididos por 2."
+        },
+        {
+          "id": "as-of",
+          "text": "Una vista a partir de una fecha antes de la división fue anunciada es la serie cruda."
+        }
+      ],
+      "failure_modes": [
+        "Ajustando con una acción antes de que fuera pública."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Vistas ajustadas"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Punto en el tiempo"
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "lab": "data-lab",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "Construir un oleoducto de ingestión OHLCV",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Ingiere un CSV de barras diarias con cheques de esquema, normalización de la zona horaria y letras muertas.",
+        "Reanudar un trabajo pausado de su puesto de control."
+      ],
+      "prerequisites": [
+        "7.3",
+        "25.2"
+      ],
+      "datasets": [
+        {
+          "name": "Un CSV sintético OHLCV escrito por el alumno, subido con sintético=true",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "note": "Sube sólo los datos que generó; se etiqueta sintético."
+        }
+      ],
+      "variables": [
+        "page_rows",
+        "c) Cenificación de las columnas y la zona temporal",
+        "Fallos inyectados en el CSV"
+      ],
+      "steps": [
+        {
+          "text": "Subir el CSV como nuevo conjunto de datos.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "mi-bares",
+            "symbol": "SYN.X",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Lea el trabajo: estado, estadísticas y punto de control.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}"
+        },
+        {
+          "text": "Resuélvelo si se detuvo.",
+          "endpoint": "POST /api/v1/data/jobs/{job_id}/resume"
+        },
+        {
+          "text": "Abre la página de ingestión.",
+          "page": "/data-lab/ingestion"
+        }
+      ],
+      "expected_outputs": [
+        "Un trabajo completado, sus estadísticas y la versión de dataset que registró."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "accounted",
+          "text": "Las filas leen filas aceptadas iguales más letras muertas más duplicados."
+        }
+      ],
+      "failure_modes": [
+        "Horarios sin zona y sin lugar de tiempo: rechazado como ingenuo."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Ingestión (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-duplicates",
+      "lab": "data-lab",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Detectar registros de mercado duplicados e incoherentes",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Diga un duplicado exacto (se ha roto) de un registro conflictivo (una carta muerta).",
+        "Ejecute las reglas de calidad y lea sus hallazgos."
+      ],
+      "prerequisites": [
+        "25.3",
+        "7.3"
+      ],
+      "datasets": [
+        {
+          "name": "Un CSV sintético de seis barras (precios hechos) con un duplicado exacto (2024-01-03) y un registro en conflicto (G)2024-01-04, un cierre diferente)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "content": "date,open,high,low,close,volume\n2024-01-02,10.00,10.40,9.90,10.20,1000\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-04,10.50,10.70,10.30,10.40,900\n2024-01-04,10.50,10.70,10.30,10.45,900\n2024-01-05,10.40,10.80,10.35,10.70,1100\n",
+          "note": "Sube el contenido como el cuerpo de solicitud. Una carta muerta CSV nombra su línea de archivo: el encabezado es la línea 1."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Subir el CSV como conjunto de datos sintético, con sus fechas leídas en UTC.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "dupes",
+            "symbol": "SYN.D2",
+            "timezone": "UTC",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Lee las cartas muertas y sus razones.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}/dead-letters"
+        },
+        {
+          "text": "Ejecute las reglas de calidad en el conjunto de datos.",
+          "endpoint": "POST /api/v1/data/datasets/{dataset_id}/quality"
+        },
+        {
+          "text": "Abre la página de calidad.",
+          "page": "/data-lab/quality"
+        }
+      ],
+      "expected_outputs": [
+        "Un trabajo completado: seis filas leídas, cuatro barras aceptadas, un duplicado exacto cayó y una carta muerta.",
+        "Uno duplicate_conflict carta muerta SYN.D2 on 2024-01-04 que nombre la fila guardada y el campo que difiere (cerrar).",
+        "Una calidad se ejecuta en el nuevo conjunto de datos cuya regla duplica, porque el conflicto nunca llegó al conjunto de datos."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "El nuevo conjunto de datos es etiquetado sintético."
+        },
+        {
+          "id": "dropped",
+          "text": "El trabajo es duplicates_dropped es 1 y su cuenta aceptada 4."
+        },
+        {
+          "id": "conflict",
+          "text": "La única carta muerta tiene razón duplicate_conflict, es la línea 6 del archivo, y línea de nombres 5, el primer registro (cerrar 10.40), como el que se mantuvo y se cierra como el campo que difiere."
+        },
+        {
+          "id": "accounted",
+          "text": "Remos leidos (6) iguales barras aceptadas más letras muertas más duplicados caídos."
+        },
+        {
+          "id": "clean",
+          "text": "La regla de los duplicados de la gestión de calidad pasa en la versión ingerida."
+        }
+      ],
+      "failure_modes": [
+        "Mantener el último registro de un conflicto: el primer récord gana."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Validación y normalización"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Reglas de calidad"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_duplicates"
+    },
+    {
+      "id": "data-reproduce-old-version",
+      "lab": "data-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Reproduce una estrategia histórica usando una versión de dataset más antigua",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Pin una investigación ejecutada a una versión de conjunto de datos inmutable y reproducirla.",
+        "Mostrar que una versión más reciente de conjunto de datos no cambia lo que un antiguo devuelve."
+      ],
+      "prerequisites": [
+        "25.5",
+        "4.8"
+      ],
+      "datasets": [
+        {
+          "name": "Accesorios de accesorios sintéticos (semillas 7): ocho empresas integradas en las sesiones de 756",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Eventos planeados: una división, una división inversa, dividendos, un cambio de ticker, un dividendo de acciones, una deslistamiento de bancarrota, un reinicio y un listado tardío."
+        }
+      ],
+      "constraints": [
+        "Ejecute la estrategia en una instantánea de universo de la tienda de accesorios.",
+        "La reproducción debe leer la versión de instantáneas enfilada y ser idéntica.",
+        "Ingerir dos versiones de sus propias barras sintéticas y mostrar con un diff y una serie?versión esa versión 1 no cambia."
+      ],
+      "steps": [
+        {
+          "text": "Ejecute un experimento en el sin-sec-0001 en SYN-BROAD como de 2022-12-30.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs",
+          "body": {
+            "store": {
+              "dataset_id": "{dataset_id}",
+              "universe": "SYN-BROAD",
+              "as_of": "2022-12-30",
+              "view": "total_return",
+              "security_id": "syn-sec-0001"
+            }
+          }
+        },
+        {
+          "text": "Reproduce la carrera.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "Diff dos versiones de un conjunto de datos ingerido.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/diff"
+        },
+        {
+          "text": "Abra la página de versiones.",
+          "page": "/data-lab/versions"
+        }
+      ],
+      "expected_outputs": [
+        "Una reproducción idéntica y un diff que nombra los registros cambiados."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "pinned",
+          "text": "La reproducción nombra la misma versión instantánea id y SHA-256."
+        },
+        {
+          "id": "identical",
+          "text": "El veredicto es idéntico."
+        }
+      ],
+      "failure_modes": [
+        "Reaccionamiento (datos corrientes) en lugar de reproducir (datos enlatados)."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "La investigación se ejecuta en un universo"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Diff de versión (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-raw-vs-total-return",
+      "lab": "data-lab",
+      "prd_item": 8,
+      "mode": "research",
+      "title": "Compara las pruebas de retroceso de precio bruto y de retorno total",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Explica cómo los dividendos y las divisiones distorsionan una prueba de precio bruto.",
+        "Ejecute la misma estrategia en instantáneas de revolución total y cruda y compare."
+      ],
+      "prerequisites": [
+        "4.10",
+        "5.33"
+      ],
+      "datasets": [
+        {
+          "name": "Accesorios de accesorios sintéticos (semillas 7): ocho empresas integradas en las sesiones de 756",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Eventos planeados: una división, una división inversa, dividendos, un cambio de ticker, un dividendo de acciones, una deslistamiento de bancarrota, un reinicio y un listado tardío."
+        }
+      ],
+      "variables": [
+        "vista: raw, split_adjusted, dividend_adjusted o total_return",
+        "security_id"
+      ],
+      "steps": [
+        {
+          "text": "Ejecute la estrategia en una instantánea de visión cruda de syn-sec-0001.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Ejecutarlo en la vista de retorno total.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Comparen las dos carreras.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Ambos corren métricas y la diferencia que hacen los ajustes."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-spec",
+          "text": "Ambas pistas utilizan el mismo experimento; sólo la vista difiere."
+        }
+      ],
+      "failure_modes": [
+        "Una serie cruda lee una división como una pérdida 50%."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "`total_return`"
+        }
+      ]
+    }
+  ]
+}

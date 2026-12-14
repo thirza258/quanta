@@ -10,6 +10,7 @@ import {
 } from "@/features/learning/model/catalog";
 import { examPassed } from "@/features/learning/model/progress";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -25,6 +26,7 @@ import { Link } from "react-router-dom";
 import WorkspaceSummary from "../components/WorkspaceSummary";
 import TrackCard from "../components/TrackCard";
 export default function Overview() {
+  const i18n = useI18n();
   const { state, user } = useWorkspace(),
     next = lessons.find((l) => !state.completed.includes(l.id)) || lessons[0],
     last = findLesson(state.lastLesson) || next,
@@ -134,7 +136,7 @@ export default function Overview() {
             <div className="continue-track">
               {trackLabel(track)}
               <span>/</span>
-              {track.title}
+              {i18n.t(track.title)}
             </div>
             <h2>{last.title}</h2>
             <p>

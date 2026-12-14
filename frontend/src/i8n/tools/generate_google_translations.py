@@ -26,7 +26,7 @@ I8N = Path(__file__).resolve().parents[1]
 COURSES_PATH = ROOT / "content/catalog/curriculum.json"
 LABS_PATH = ROOT / "content/labs/exercises.json"
 UI_PATH = I8N / "ui.en.json"
-MANUAL_TRANSLATIONS_PATH = I8N / "manual_translations.json"
+TRANSLATIONS_DIR = I8N / "translations"
 LOCALE_DIR = I8N / "locales"
 DEFAULT_CACHE_DIR = Path(tempfile.gettempdir()) / "quanta-google-translate-cache"
 
@@ -323,15 +323,37 @@ def write_json(path: Path, value: Any) -> None:
     os.replace(temporary, path)
 
 
+def read_manual_entries() -> dict[str, dict[str, str]]:
+    """Return curated entries by source string, from translations/<locale>.json.
+
+    `en.json` lists the source strings; every target locale's file must hold
+    exactly the same keys, so a batch is either complete in every locale or
+    absent from all of them.
+    """
+    english = read_json(TRANSLATIONS_DIR / "en.json")
+    entries: dict[str, dict[str, str]] = {source: {} for source in english}
+    for locale in TARGETS:
+        localized = read_json(TRANSLATIONS_DIR / f"{locale}.json")
+        if set(localized) != set(english):
+            missing = sorted(set(english) - set(localized))[:5]
+            extra = sorted(set(localized) - set(english))[:5]
+            raise ValueError(
+                f"translations/{locale}.json must have the keys of translations/en.json; "
+                f"missing {missing}, extra {extra}"
+            )
+        for source, value in localized.items():
+            entries[source][locale] = value
+    return entries
+
+
 def load_manual_translations(locale: str, strings: set[str]) -> dict[str, str]:
     """Return curated manual entries and reject stale or incomplete batches."""
-    manual = read_json(MANUAL_TRANSLATIONS_PATH)
     entries = {
         source: reviewed
         for source, reviewed in AI_REVIEW_OVERRIDES.items()
         if source in strings
     }
-    entries.update(manual.get("entries", {}))
+    entries.update(read_manual_entries())
     unknown_sources = set(entries) - strings
     if unknown_sources:
         examples = ", ".join(repr(value) for value in sorted(unknown_sources)[:5])
@@ -391,7 +413,10 @@ def protect_text(
         re.compile(r"(?<!`)`[^`\n]+`(?!`)"),
         re.compile(
             r"\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|"
-            r"(?<!\$)\$(?!\$)(?:[^$\n]*[\\_{}^=<>+\-*/()[\]][^$\n]*\S|[A-Za-z0-9])\$"
+            # Inline math: an escaped dollar (`\\$`) inside it is part of the
+            # formula, and one outside it never opens it.
+            r"(?<![\\$])\$(?!\$)(?:(?=(?:\\.|[^$\\\n])*?[\\_{}^=<>+\-*/()[\]])"
+            r"(?:\\.|[^$\\\n])*(?:\\.|[^$\\\s])|[A-Za-z0-9][A-Za-z0-9.,]*)\$"
         ),
         re.compile(r"<\/?[A-Za-z][^<>]*>"),
         re.compile(r"&(?:#\d+|#x[\da-f]+|amp|lt|gt|quot|apos|nbsp);", re.IGNORECASE),
@@ -407,7 +432,7 @@ def protect_text(
         AI_REVIEWED_TERMS_PATTERN,
         re.compile(r"\$\{[^{}]+\}|\{\{[^{}]+\}\}|\{\d+\}|(?<!\w)\{[A-Za-z_$][\w$]*\}|%[0-9]*[sdif]"),
         re.compile(
-            r"(?<![\w])(?:[$€£¥₹₩]\s*)?[+\-−]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|s|\s?(?:bps|bp))?(?![\w])",
+            r"(?<![\w])(?:\\?[$€£¥₹₩]\s*)?[+\-−]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|s|bn|mn|[kmbt]|\s?(?:bps|bp))?(?![\w])",
             re.IGNORECASE,
         ),
     ]
@@ -778,6 +803,10 @@ def translate_tree(
         }
     if isinstance(value, list):
         return [translate_tree(item, translations, target, fields, parent_key) for item in value]
+    # A course lists its languages (`"language": ["en", "id"]`); the English
+    # entry becomes the target, as a plain `"language": "en"` does above.
+    if parent_key == "language" and value == "en":
+        return target
     if isinstance(value, str) and parent_key in fields:
         return translations.get(value, value)
     return value
@@ -824,7 +853,7 @@ def main() -> None:
     parser.add_argument(
         "--manual-only",
         action="store_true",
-        help="Build locale resources only from manual_translations.json; never call a translator.",
+        help="Build locale resources only from translations/<locale>.json; never call a translator.",
     )
     parser.add_argument(
         "--max-estimated-cost-usd",

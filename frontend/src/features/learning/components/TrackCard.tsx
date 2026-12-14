@@ -6,6 +6,7 @@ import { trackLabel } from "@/features/learning/model/catalog";
 import { trackProgress } from "@/features/learning/model/progress";
 import type { TrackMeta } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
 import { ArrowUpRight, BookOpen } from "lucide-react";
 import { Suspense, lazy } from "react";
 import { Link } from "react-router-dom";
@@ -22,6 +23,7 @@ const MarkdownRenderer = lazy(
   () => import("@/shared/components/MarkdownRenderer"),
 );
 export default function TrackCard({ track }: { track: TrackMeta }) {
+  const { t } = useI18n();
   const { state } = useWorkspace(),
     progress = trackProgress(track, state);
   return (
@@ -29,7 +31,7 @@ export default function TrackCard({ track }: { track: TrackMeta }) {
       <div className="track-card-top">
         <span className="track-number">{trackLabel(track)}</span>
         <span className={`level-badge ${track.level.toLowerCase()}`}>
-          {track.level}
+          {t(track.level)}
         </span>
       </div>
       <div className="track-art-wrap">
@@ -38,10 +40,10 @@ export default function TrackCard({ track }: { track: TrackMeta }) {
           <TrackIcon kind={track.icon} />
         </span>
       </div>
-      <h2>{track.title}</h2>
+      <h2>{t(track.title)}</h2>
       <p>
-        <Suspense fallback={track.description}>
-          <MarkdownRenderer content={track.description} inline />
+        <Suspense fallback={t(track.description)}>
+          <MarkdownRenderer content={t(track.description)} inline />
         </Suspense>
       </p>
       <div className="track-card-footer">

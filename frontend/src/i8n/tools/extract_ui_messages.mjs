@@ -12,7 +12,9 @@ function collectFiles(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === "i8n") continue;
+      // The locale runtime under i8n/ renders text too (the language
+      // switcher, the site title); only its generator tools are skipped.
+      if (path === join(sourceDirectory, "i8n", "tools")) continue;
       collectFiles(path);
     } else if (/\.(tsx?|jsx?)$/.test(path) && !/\.(test|spec)\./.test(path)) {
       files.push(path);

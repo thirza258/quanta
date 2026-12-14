@@ -4285,6 +4285,42 @@ summary {
   color: var(--text);
   text-decoration: underline;
 }
+/* Every language version of the page, as plain links a crawler can follow. */
+.language-switcher {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.language-switcher svg {
+  flex: none;
+  margin-top: 6px;
+}
+.language-switcher ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.language-switcher a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* §3.2's 24px target floor: "हिन्दी" alone renders narrower. */
+  min-width: 24px;
+  min-height: 24px;
+}
+.language-switcher a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.language-switcher a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
 .sidebar-legal p {
   margin: 0;
   font-size: var(--text-xs);

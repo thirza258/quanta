@@ -14,6 +14,7 @@ import {
 } from "@/features/simulator/model/missions";
 import type { Lesson, Track } from "@/features/learning/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
 import { Loading, Modal } from "@/shared/components/ui";
 
 import "katex/dist/katex.min.css";
@@ -61,6 +62,7 @@ function LessonLoader({ id }: { id: string }) {
   return <Reader lesson={lesson} track={track} />;
 }
 function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
+  const i18n = useI18n();
   const isC = lesson.codeLanguage === "c";
   const { state, update } = useWorkspace(),
     navigate = useNavigate(),
@@ -91,7 +93,7 @@ function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
       <div className="lesson-toolbar">
         <Link to={`/curriculum/${track.id}`} className="text-link">
           <ArrowLeft size={16} />
-          <span>{track.title}</span>
+          <span>{i18n.t(track.title)}</span>
         </Link>
         <div className="view-controls">
           <button

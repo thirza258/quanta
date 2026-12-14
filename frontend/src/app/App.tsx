@@ -3,6 +3,8 @@ import { legacyLabTarget } from "@/app/layout/navigation";
 import Overview from "@/features/learning/pages/Overview";
 import { WorkspaceProvider } from "@/features/workspace/WorkspaceProvider";
 import { Loading } from "@/shared/components/ui";
+import { useI18n } from "@/i8n/I18nProvider";
+import LocaleHead, { useNoIndex } from "@/i8n/LocaleHead";
 
 import { lazy, Suspense } from "react";
 import {
@@ -86,9 +88,27 @@ function LegacyLab() {
   return <Navigate to={legacyLabTarget(search, hash)} replace />;
 }
 
-export default function App() {
+function NotFound() {
+  const { t } = useI18n();
+  useNoIndex();
   return (
-    <BrowserRouter>
+    <div className="page">
+      <h1>{t("This page is outside the curriculum.")}</h1>
+      <p className="page-subtitle">
+        {t("Return to your workspace and pick up a new idea.")}
+      </p>
+      <Link className="button primary" to="/">
+        {t("Back to overview")}
+      </Link>
+    </div>
+  );
+}
+
+/** `basename` is the locale's URL prefix (`/ja`), or empty for English. */
+export default function App({ basename = "" }: { basename?: string }) {
+  return (
+    <BrowserRouter basename={basename || undefined}>
+      <LocaleHead />
       <WorkspaceProvider>
         <Suspense fallback={<Loading />}>
           <Routes>
@@ -150,20 +170,7 @@ export default function App() {
               <Route path="methodology" element={<Library />} />
               <Route path="privacy" element={<LegalPage />} />
               <Route path="terms" element={<LegalPage />} />
-              <Route
-                path="*"
-                element={
-                  <div className="page">
-                    <h1>This page is outside the curriculum.</h1>
-                    <p className="page-subtitle">
-                      Return to your workspace and pick up a new idea.
-                    </p>
-                    <Link className="button primary" to="/">
-                      Back to overview
-                    </Link>
-                  </div>
-                }
-              />
+              <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
         </Suspense>

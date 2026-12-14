@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
+import { useI18n } from "@/i8n/I18nProvider";
 
 /**
  * Preprocesses markdown text so that currency amounts like `$100,000`, `($1 by default)`,
@@ -154,6 +155,7 @@ export default function MarkdownRenderer({
   inline = false,
   components,
 }: MarkdownRendererProps) {
+  const { localizeHref } = useI18n();
   const normalized = normalizeMarkdownMath(content);
 
   const defaultComponents: ComponentProps<typeof ReactMarkdown>["components"] =
@@ -173,7 +175,7 @@ export default function MarkdownRenderer({
           href?.startsWith("http://") || href?.startsWith("https://");
         return (
           <a
-            href={href}
+            href={href === undefined ? href : localizeHref(href)}
             target={isExternal ? "_blank" : undefined}
             rel={isExternal ? "noopener noreferrer" : undefined}
           >

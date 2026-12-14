@@ -43,3 +43,21 @@ declare module "virtual:curriculum-references" {
   const references: Record<string, { title: string; url: string }[]>;
   export default references;
 }
+
+declare module "virtual:curriculum-locales" {
+  type Loader<T> = () => Promise<{ default: T }>;
+  /**
+   * Per translated locale, the same modules as the English catalog, built
+   * from `src/i8n/locales/<locale>/courses.json`. Only locales whose
+   * translated catalog existed at build time are listed.
+   */
+  export const locales: Record<
+    string,
+    {
+      index: Loader<unknown[]>;
+      search: Loader<Record<string, string>>;
+      lessons: Record<string, Loader<unknown>>;
+      cases: Record<string, Loader<unknown>>;
+    }
+  >;
+}

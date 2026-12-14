@@ -1,7 +1,60 @@
-# Locale resources
+# Locales
 
-This directory contains translation data and its configuration. The React app
-does not import it yet.
+This directory holds the app's locale configuration, its runtime, and its
+translation data.
+
+## Configuration and URLs
+
+`locales.json` is the one list of locales: English (`en`, the default) plus
+`ru`, `id`, `ja`, `es`, `zh-CN` and `hi`. Each entry has its display names,
+text direction, URL `pathSegment`, `hreflang`, `og:locale` and an `indexable`
+flag. `config.ts` exposes it to the app with its resource templates; the
+sitemap generator and the Vite plugin read the same file.
+
+Every locale has its own URLs, so search engines index each language
+separately:
+
+- English keeps the unprefixed URLs (`/curriculum`) and is the `x-default`.
+- Other locales live under their segment: `/ja/curriculum`, `/zh-cn/learn/1.1`.
+- `main.tsx` reads the locale from the first path segment, loads its messages
+  and passes the segment to the router as its `basename`, so existing
+  `<Link to="/curriculum">` links stay under the active locale.
+- Changing language is a full navigation through the plain links that
+  `LanguageSwitcher` renders in the sidebar.
+
+## Search engines
+
+- `LocaleHead` sets `<html lang>`, the translated description, `og:locale`, a
+  self-referencing canonical URL, and one `hreflang` alternate per indexable
+  locale plus `x-default`. URLs use the production origin from `locales.json`,
+  overridden by `VITE_SITE_URL` or `SITE_URL` at build time.
+- `scripts/generate-sitemap.mjs` writes one `sitemap.xml` with every page in
+  every indexable locale. Each URL lists all of its language alternates.
+- `vite-plugins/i8n.ts` writes `dist/<segment>/index.html` after a build: the
+  app shell with that locale's `lang`, title and description, for crawlers that
+  do not run scripts. `deploy/nginx.conf` serves it for every URL under the
+  prefix. Its `location ~ ^/(ru|id|ja|es|zh-cn|hi)` list must match
+  `locales.json`; `routing.test.ts` fails when they differ.
+- Set a locale's `indexable` to `false` to keep it out of search: it is then
+  left out of the sitemap and the alternates, and its pages carry `noindex`.
+
+To add a locale, add it to `locales.json`, add `translations/<code>.json`, and
+add its segment to the nginx location.
+
+## Translation files
+
+`translations/<locale>.json` holds the curated, reviewed messages, one flat
+file per locale: English source text mapped to its translation. `en.json` lists
+the source texts as both key and value; every other file must have exactly its
+keys (the unit tests and the generators check this, with the `{0}`
+placeholders). The app loads only the active locale's messages, as a lazy
+chunk. English loads none, and any text without a translation shows in
+English.
+
+Components translate with `useI18n().t("English text", ...values)`. The shell
+(sidebar, breadcrumbs, page titles, the not-found page) and the course titles
+and summaries use it. Most of the app's other text is not wrapped yet, so it
+stays English in every locale until it is.
 
 ## Resources
 
@@ -23,15 +76,40 @@ lab data at the existing catalogs; the null English UI resource means a message
 falls back to its own source text. A future integration can load translated
 resources with the locale templates without changing the English default.
 
-`manual_translations.json` stores resumable, manually translated entries. The
-current batch covers common UI and finance labels plus all 36 course titles
-and summaries in all six locales; its metadata marks the batch as partial. Both translation
-generators apply these entries first and preserve them while translating
-remaining text. A complete locale output is written only after every source
-string has a translation, so this batch is not presented as a complete locale.
-The Google resource generator's `--manual-only` mode reads these translations
-and the curated manual overrides without contacting a translation provider. It
-refuses to write locale files while any source strings are still missing.
+The translation files are partial. They hold manually translated common UI and
+finance labels, the app shell, the site title and description, and all 36
+course titles and summaries. Both translation generators apply these entries
+first and preserve them while translating the remaining text. A complete
+locale output is written only after every source string has a translation, so
+these files are not presented as complete locales. The Google resource
+generator's `--manual-only` mode reads these files and the curated overrides
+without contacting a translation provider. It refuses to write locale files
+while any source strings are still missing; run it to check new entries.
+
+Generated resources land in `locales/<locale>/` (`ui.json`, `courses.json`,
+`labs.json`). The app merges a generated `ui.json` under the curated file when
+one exists, but only for English text the source passes to `t("…")` as a
+literal: the generated file holds every source string (about 5,000), and the
+page waits for the message chunk before its first render. Lab resources are
+not loaded yet.
+
+## Translated courses
+
+When `locales/<locale>/courses.json` exists at build time, the curriculum
+plugin (`vite-plugins/curriculum.ts`) builds that locale's own catalog index,
+lesson, case and search chunks from it. Before the first render,
+`courses.ts` loads the active locale's index and writes its text into the
+catalog every page reads. Lesson pages then load the locale's lesson chunks,
+and the curriculum search uses the locale's text. English pages download none
+of this.
+
+- Ids, code, `expectedOutput` (what the English code really prints) and
+  `level` (also a style key) always stay English.
+- A course whose lessons, exams or cases changed since its translation stays
+  English until the catalog is translated again, so a content change never
+  breaks the build or shows one lesson's text under another.
+- Rerun a generator after editing `content/catalog/curriculum.json`. Its
+  cache retranslates only the changed strings.
 
 ## Translation generation
 
@@ -67,15 +145,24 @@ locations. It defaults to 120 input tokens per segment, below Argos's
 documented approximate 150-token limit, and checkpoints partial segments.
 Argos works offline after the models are downloaded, but a full catalog can
 take many hours on CPU. Use `--threads` and `--parallel-batches` to match the
-machine.
+machine. On Apple Silicon, `--device mps --compute-type float16` runs on the
+GPU (CTranslate2 marks this backend experimental); one CPU process and one GPU
+process on different `--target` locales roughly double the throughput. Use
+`--target` for one locale per process; two processes must not share a locale.
+
+The Argos model never sees markdown structure. `tools/markdown_layout.py`
+splits each string into fixed scaffolding (newlines, heading and list
+markers, table pipes, code blocks, display math, links) and prose pieces of
+at most one line. Only the pieces are translated and cached. A piece whose
+translation drops or adds emphasis, math, code or link markers, or loops, is
+retried without its emphasis markers or with the prose between its protected
+values translated separately. If both retries fail, the piece stays in
+English. The run log reports how many pieces stayed English. Link text stays
+English. Run `python3 -m unittest` in `tools/` after changing the splitter;
+it needs no model.
 
 The Google script can also use Cloud Translation when a key is configured.
 That mode requires an explicit `--max-estimated-cost-usd` amount and refuses a
 billed run without the cost opt-in. Check [Google Cloud Translation pricing](
 https://cloud.google.com/translate/pricing) before using that mode.
 
-## Future integration
-
-`config.ts` and the resource templates are intentionally not imported by the
-app. A future wiring change can resolve `ui`, `courses`, and `labs` for the
-selected locale and fall back to English when a resource or UI key is missing.

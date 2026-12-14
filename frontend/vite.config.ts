@@ -3,14 +3,27 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import curriculumSplit from "./vite-plugins/curriculum";
+import i8n from "./vite-plugins/i8n";
+import { localeConfig } from "./src/i8n/config";
+
+/** The production origin for canonical and hreflang URLs, as the sitemap uses. */
+const siteUrl = (
+  process.env.VITE_SITE_URL ||
+  process.env.SITE_URL ||
+  localeConfig.siteUrl
+).replace(/\/+$/, "");
+
 export default defineConfig({
+  define: {
+    "import.meta.env.VITE_SITE_URL": JSON.stringify(siteUrl),
+  },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       "@content": fileURLToPath(new URL("../content", import.meta.url)),
     },
   },
-  plugins: [react(), tailwindcss(), curriculumSplit()],
+  plugins: [react(), tailwindcss(), curriculumSplit(), i8n()],
   server: {
     fs: {
       allow: [".", "../content/catalog", "../content/labs", "../node_modules"].map((directory) =>

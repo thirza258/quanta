@@ -1,4 +1,8 @@
 import App from "@/app/App";
+import { I18nProvider } from "@/i8n/I18nProvider";
+import { loadMessages } from "@/i8n/messages";
+import { applyCourseLocale } from "@/i8n/courses";
+import { localeFromPath } from "@/i8n/routing";
 import "@/styles/global.css";
 import "@/design-system/design-system.css";
 // Course overrides follow the shared baseline at every viewport size.
@@ -34,8 +38,18 @@ class ErrorBoundary extends Component<
     );
   }
 }
-createRoot(document.getElementById("root")!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>,
+// The locale is the URL's first segment (`/ja/...`). Its messages and its
+// translated course catalog load before the first render, so a translated page
+// never flashes its English text.
+const { locale, basename } = localeFromPath(window.location.pathname);
+void Promise.all([loadMessages(locale), applyCourseLocale(locale)]).then(
+  ([messages]) => {
+    createRoot(document.getElementById("root")!).render(
+      <ErrorBoundary>
+        <I18nProvider locale={locale} messages={messages}>
+          <App basename={basename} />
+        </I18nProvider>
+      </ErrorBoundary>,
+    );
+  },
 );

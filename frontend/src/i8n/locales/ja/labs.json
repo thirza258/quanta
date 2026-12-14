@@ -1,0 +1,2775 @@
+{
+  "$schema": "./exercises.schema.json",
+  "version": 1,
+  "note": "4つのラボ(PRD §16)の実用的な演習。すべてのデータセットは、学習者が生成するラベル付き合成フィクスチャまたは合成データです。シミュレートおよび仮説の結果は実際のパフォーマンスではありません。",
+  "modes": {
+    "guided": "定義済みの合成データセットと指示(PRD §16、ガイドラボ)でステップバイステップ演習。",
+    "research": "無料実験: どのような変化にかわる練習名; 学習者は、変更された値とレポート(PRD §16、研究モード)を選択します。",
+    "challenge": "指定された目的と制約(PRD §16、チャレンジモード)に対して判断されたオープンエンドの課題。"
+  },
+  "labs": [
+    {
+      "id": "market-simulator",
+      "title": "機関車市場シミュレータ",
+      "prd_section": "§5",
+      "purpose": "交換メカニクス:マルチレベルのオーダーブック、マッチングルール、競合する参加者、市場への影響、オークション、市場メイキング、すべてのシミュレート。",
+      "related_courses": [
+        "microstructure-execution",
+        "stock-bots",
+        "rl-trading-agents"
+      ]
+    },
+    {
+      "id": "research-workbench",
+      "title": "定量的研究ワークベンチ",
+      "prd_section": "§6",
+      "purpose": "厳格な再現性のある研究:ハイパーパラメータの調査、ネストされたウォークフォワード検証、実験比較、ラインア、モデルレジストリ。",
+      "related_courses": [
+        "statistical-foundations",
+        "stock-machine-learning",
+        "econometrics",
+        "strategy-lab"
+      ]
+    },
+    {
+      "id": "risk-lab",
+      "title": "機関リスクマネジメントラボ",
+      "prd_section": "§7",
+      "purpose": "ポートフォリオの脆弱性は、以下の前提で:VaRとES、モンテカルロ、仮説的なストレス、要因、流動性および反対者リスク。",
+      "related_courses": [
+        "portfolio-optimization",
+        "derivatives-risk",
+        "fixed-income",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "data-lab",
+      "title": "金融データ工学研究室",
+      "prd_section": "§8",
+      "purpose": "ポイント・イン・タイム・ファイナンシャル・データ: 上場、企業行動、宇宙、摂取、品質ルール、バージョン、および行列のセキュリティ・マスター。",
+      "related_courses": [
+        "data-hygiene",
+        "statistical-foundations",
+        "strategy-lab"
+      ]
+    }
+  ],
+  "exercises": [
+    {
+      "id": "sim-matching-rules",
+      "lab": "market-simulator",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "プラタの割当に対する価格の優先度を比較する",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "価格の優先順位とプロラタの割り当てが同じ価格で注文を休む間に着信注文を分割する方法を説明してください。",
+        "マッチングルールが参加者の記入、料金、および参加料の変動をどのように変更するかを測定します。 P&L 同じ種と代理店のために。"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "variables": [
+        "market.matching:price_time または pro_rata",
+        "メーカのサイズとhalf_spread_ticks",
+        "seed(騒音からルールの効果を分ける)"
+      ],
+      "steps": [
+        {
+          "text": "デフォルト設定、エージェントの種類、ハードリミットをお読みください。",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "2人のメーカー、小売フロー、および価格優先順位の下のTWAP売り手とショートセッションを実行します。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "メーカ",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "として",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "ツワプ",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "小売店",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "price_time"
+            }
+          }
+        },
+        {
+          "text": "同一構成を実行し、プロラタ割り当てでシードします。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "メーカ",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "として",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "ツワプ",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "小売店",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "pro_rata"
+            }
+          }
+        },
+        {
+          "text": "分析レポートを読んで、各参加者のフィリング、フィリングレート、ピーク在庫、P&Lをラインナップ。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "テープを通し、メーカー間で1つの価格の記入方法が分割されているかを確認します。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape",
+          "query": {
+            "offset": 0,
+            "limit": 500
+          }
+        },
+        {
+          "text": "種を3つ繰り返し、各違いの広がりを報告します。"
+        }
+      ],
+      "expected_outputs": [
+        "market.matching にのみ構成が異なる2つの保存されたシミュレーション。",
+        "参加者1名あたりのテーブル: 満たした数量、充填率、max_abs_inventory、P&Lの各規則の記入。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-inputs",
+          "text": "2つの構成 config_sha256 異なる設定と、その設定は異なる market.matching."
+        },
+        {
+          "id": "conservation",
+          "text": "各レポートでは、参加者のポジションは0と、全ての実行担当者の数量が親量で満たしている。"
+        },
+        {
+          "id": "reported-across-seeds",
+          "text": "各クレームされた違いは、各署名で少なくとも4種以上が報告されます。"
+        }
+      ],
+      "failure_modes": [
+        "異なる種や代理店との比較を行い、マッチングルールの違いを調べます。",
+        "一般的な結果に1つのシードの差を読みます。",
+        "シミュレーションされた処理 P&L 実際の性能として。"
+      ],
+      "references": [
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "価格優先(`matching = 0`)"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "プロラタ(`matching = 1`)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "アナリティクス"
+        }
+      ]
+    },
+    {
+      "id": "sim-book-imbalance",
+      "lab": "market-simulator",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "注文書の不均衡と短期価格の動きを分析",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "L2スナップショットからトップオブブックの不均衡(入札サイズ − 依頼サイズ)/(入札サイズ+ 依頼サイズ)を計算します。",
+        "不均衡が次のスナップショットの中間変化を予測するかどうかをテストします。, サンプルから."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "variables": [
+        "output.snapshot_interval_ms とりあえず output.snapshot_depth",
+        "小売流動強度(interval_ms、max_lots)と勢力トレーダーズdata_delay_ms",
+        "予測の地平線, スナップショットで"
+      ],
+      "steps": [
+        {
+          "text": "メーカ、小売フロー、および勢いのトレーダーとセッションを実行し、一秒のL2は5つのレベルを深くスナップショットします。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 11,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "output": {
+              "snapshot_interval_ms": 1000,
+              "snapshot_depth": 5
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "メーカ",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "として",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "小売店",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "momentum",
+                "name": "モーメント",
+                "interval_ms": 1000,
+                "lookback_ms": 10000,
+                "threshold_bps": 2,
+                "information": "l2"
+              }
+            ]
+          }
+        },
+        {
+          "text": "連続フェーズのスナップショットを読みます。不均衡と各々の次の中間変化を計算します。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots",
+          "query": {
+            "offset": 0,
+            "limit": 5000
+          }
+        },
+        {
+          "text": "セッションの後半に関係を合算し、後半に評価します。いくつかの種子を繰り返します。"
+        }
+      ],
+      "expected_outputs": [
+        "連続フェーズのアンバランスと次の中変化シリーズ。",
+        "ノルズンが使用した種子のアウトオブサンプル相関またはヒット率。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "continuous-only",
+          "text": "フェーズが連続して解析に入るスナップショットのみ(オークションスナップショットは代わりに、指標の価格を運ぶ)。"
+        },
+        {
+          "id": "no-lookahead",
+          "text": "各予測は、スナップショットのみを時間内に使用し、評価の半分は決してフィットしません。"
+        },
+        {
+          "id": "seeds",
+          "text": "結果は、少なくとも5つの種子、その平均と範囲で報告されます。"
+        }
+      ],
+      "failure_modes": [
+        "オークションフェーズスナップショットをミックスし、その本は、継続的な取引でコールです。",
+        "同じスナップショットでフィットし、評価します。",
+        "不均衡が未定義である空のブックの側面を無視します。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "時間と因果性"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "おすすめ"
+        }
+      ]
+    },
+    {
+      "id": "sim-large-order-cost",
+      "lab": "market-simulator",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "大規模な注文のための実行コストを測定する",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "親注文のスリップページ、スプレッドコスト、パーマネントおよび一時的な影響を測定します。",
+        "測定したコストを平方根の参照曲線と比較し、ギャップを記述します。"
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.5"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "variables": [
+        "実装不足エージェントの親量(例) 1,000 に に to 20,000) ) )",
+        "コンセプト risk_aversion スライスとスライス",
+        "製作者の規模"
+      ],
+      "steps": [
+        {
+          "text": "メーカ、小売フロー、実装・ショートフォールの売り手とセッションを実行します。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 7,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "メーカ",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "として",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "小売店",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "implementation_shortfall",
+                "name": "は、",
+                "side": "sell",
+                "quantity": 5000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 10,
+                "risk_aversion": 1e-05
+              }
+            ]
+          }
+        },
+        {
+          "text": "実行行と平方根参照を読んでください。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "親量が大きいと繰り返し、参加費用をプロットします。"
+        }
+      ],
+      "expected_outputs": [
+        "スリップページ、スプレッドコスト、パーマチュアル、一時的かつ即時の衝撃を量当たりに。",
+        "同じ参加で、平方根参照に対して測定されたコスト。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "decomposition",
+          "text": "実行行ごとに、一時的な影響は、滑り止めマイナスのパーマティブな影響を等しい。"
+        },
+        {
+          "id": "fill-rate",
+          "text": "各実行は、その充填率を報告します。その注文を埋めなかった実行は、このようなように報告されます。"
+        },
+        {
+          "id": "reference-assumptions",
+          "text": "比較は、参照曲線の仮定(Y = 1、測定σ、セッションボリューム)をレポートから述べています。"
+        }
+      ],
+      "failure_modes": [
+        "言うことなく、異なる量を埋めた実行のコストを比較します。",
+        "スクエアルートカーブをこの市場に合わせたように扱う。参考文献です。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Almgren, R. and Chriss, N. (2000/2001)"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "異常価格の影響と流動性の重要な性質"
+        }
+      ]
+    },
+    {
+      "id": "sim-twap",
+      "lab": "market-simulator",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "TWAP 実行アルゴリズムの実装",
+      "estimated_minutes": 45,
+      "learning_objectives": [
+        "TWAPスケジュールの設定:親の数量、ウィンドウ、等しいスライスの数。",
+        "実行レポートを読んでください: 満たす率、到着中およびその分解に対するスリップバックは永続的かつ一時的な影響に及ぼします。",
+        "保存されたシミュレーションが、その設定とシードからビットを再生することを確認してください。"
+      ],
+      "prerequisites": [
+        "29.6",
+        "5.14"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "デフォルト値: エージェントの種類、制限、および拒否コードを読みます。",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "実行する 300- TWAPエージェントが販売する2秒連続セッション 3,000 株式間の共有 60 s と 300 s で 12 スライス、メーカー2社から 小売フロー。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "メーカ",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "として",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "ツワプ",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "小売店",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "分析:TWAPエージェントの実行行とその参加者行。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "保存した構成を再生し、結果を抽出し、結果を消化する。",
+          "endpoint": "POST /api/v1/simulator/markets/{simulation_id}/replay"
+        }
+      ],
+      "expected_outputs": [
+        "保存されたシミュレーションは、その結果を消化してシミュレートします。",
+        "TWAP 実行行: 満たされた 3,000 のり 3,000、滑り止め、コストをスプレッドし、基礎点に影響を与えます。",
+        "同じ:true で再生します。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "シミュレーションとそのレポートは、ラベルでシミュレートされた:true と言います。"
+        },
+        {
+          "id": "slices",
+          "text": "TWAP参加者は、12のオーダーを3,000の株式をまったく提出しました。"
+        },
+        {
+          "id": "filled",
+          "text": "実行行は、満たされた = 3,000 と fill_rate = 1 が表示されます。"
+        },
+        {
+          "id": "window",
+          "text": "到着は到着時に 60,000 ms と最後の塗りつぶしは後ほどです 300,000 エムス"
+        },
+        {
+          "id": "decomposition",
+          "text": "一時的な影響は1e-9 bps内の滑り止めのマイナスの永久的な影響を等しいです。"
+        },
+        {
+          "id": "replay",
+          "text": "再生レポートは同一です。保存された結果の消化器で真です。"
+        }
+      ],
+      "failure_modes": [
+        "連続セッションよりも長いウィンドウ:スケジュールは終了オークションに実行されます。",
+        "間違った兆候で滑りやすいページを読む: 彼らがエージェントを傷つけるとき費用は肯定的です。",
+        "少し落ち着きのある清らかさを放つので、本を切ってみると、スケジュールではなく本がコストを抑える。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "機関執行機関"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "アナリティクス"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_market_simulator_twap"
+    },
+    {
+      "id": "sim-inventory-market-maker",
+      "lab": "market-simulator",
+      "prd_item": 5,
+      "mode": "challenge",
+      "title": "在庫市場メーカーの実装",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Avellaneda-Stoikov予約価格のスカウズが在庫で引用する方法を説明してください。",
+        "在庫を埋めながらスプレッドを稼ぐためにメーカーをチューニングします。"
+      ],
+      "prerequisites": [
+        "29.7",
+        "5.40"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "constraints": [
+        "同じ種子、小売フロー、執行代理店に対して、avellaneda_stoikovメーカーを対称メーカーベースラインとして使用してください。",
+        "メーカのmax_abs_inventoryは、1,000株式の以下に滞在しなければなりません。",
+        "少なくとも5つの種を報告する。レポートに使用される種子にパラメータが選択されない。"
+      ],
+      "steps": [
+        {
+          "text": "ベースラインを対称メーカー、小売フロー、TWAP販売会社で実行します。",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "avellaneda_stoikovメーカーと同じセッションを実行し、種をチューニングするガンマ、k、サイズを選択してください。",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "各参加者のP&L、ピーク在庫および充填率を読んで下さい。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "新鮮な5種をメーカーに報告する。"
+        }
+      ],
+      "expected_outputs": [
+        "種子ごとの:各メーカーのP&L、max_abs_inventoryおよび充填率。",
+        "調整されたパラメータと、調整された種子。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "inventory-bound",
+          "text": "報告されたすべての人が、インベントリ・アウェア・メーカーのことを確認しました max_abs_inventory 一番 1,000."
+        },
+        {
+          "id": "pnl-vs-baseline",
+          "text": "その意味 P&L 報告された種子は、範囲で、ベースラインの横に述べられています。"
+        },
+        {
+          "id": "fresh-seeds",
+          "text": "種子は、種子をチューニングから分離しています。"
+        }
+      ],
+      "failure_modes": [
+        "報告するために使用される種子の調整。",
+        "決して引用符を引用しないメーカーは、在庫リスクがなく、P&Lはありません。その充填率を確認してください。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "アベルレーンダ、M.、スティーフ、S.(S.)2008) ) )"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "マーケットメーカー"
+        }
+      ]
+    },
+    {
+      "id": "sim-auctions",
+      "lab": "market-simulator",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "継続的な取引とオークションの呼び出しを比較する",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "コールオークションが注文を収集し、価格をクリアする際のクロスを解除する方法を記述します。",
+        "取引中の日中通話における価格の形成を、その周りの継続的な取引と比較します。"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "150 s での開口部、終日呼び出しでセッションを実行し、オークションを閉じます。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 3,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20,
+              "auctions": [
+                {
+                  "at_s": 150,
+                  "call_s": 30
+                }
+              ]
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "メーカ",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "として",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "小売店",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "セッションフェーズとオークションをクリアした価格、ボリューム、不均衡で読む。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}"
+        },
+        {
+          "text": "スナップショットを読んでください: コール中に、彼らは、インジケーターの価格とボリュームを運ぶ.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        },
+        {
+          "text": "テープ(開口部、直近)のオークションプリントを、周囲の連続取引と比較します。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        }
+      ],
+      "expected_outputs": [
+        "順序の段階: 事前開口部、開口部、連続的、直後の呼び出し、連続的、吸引を閉止します。",
+        "各オークションのクリア価格とボリューム、前後のスプレッド。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "phases",
+          "text": "フェーズには、150 s で始まる予定のイントラデー呼び出しが含まれます。"
+        },
+        {
+          "id": "one-price",
+          "text": "オークションのクリア価格が1枚のオークションのプリントに含まれています。"
+        },
+        {
+          "id": "indicative",
+          "text": "コールレポート中に撮影されたスナップショットは、指標の価格; 連続スナップショットは、中を報告します。"
+        }
+      ],
+      "failure_modes": [
+        "スプレッドを測定するときに、オークションプリントを連続取引としてカウントします。",
+        "取引として指標の価格を読みます。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "オークションの呼び出し"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "セッション"
+        }
+      ]
+    },
+    {
+      "id": "sim-liquidity-stress",
+      "lab": "market-simulator",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "シミュレーションされた市場の圧力の間に液状欠乏を調査して下さい",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "ストレスのあるセッションを作成します。: 大規模な片面注文、薄手のメーカー、そしてタイトな価格帯。",
+        "深さ、広がり、ボラティリティの中断がいかに反応するかを測定して下さい。"
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.8"
+      ],
+      "datasets": [
+        {
+          "name": "模倣された市場:Quantaのオーダーブック(市場データ無し)の合成代理店",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "シミュレーションの応答は、予測ではなく、実際のパフォーマンスではなく、市場データではないと述べた真とラベルをシミュレートします。"
+        }
+      ],
+      "constraints": [
+        "落ち着きとストレスの多いランの間で固定されたストレスの売り手を除く、種子とすべての代理店を保ちます。",
+        "滞在中 硬い限界: 24 エージェント、 4-hour セッション, 150,000 イベント",
+        "引用されたスプレッド、最高の5レベルとすべての中断の深さを報告します。"
+      ],
+      "steps": [
+        {
+          "text": "メーカや小売フローで落ち着いたセッションをします。",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "100 bpsの大規模な積極的なPOVの売り手とボラティリティバンドで同じセッションを実行します。",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "市場の平均引用スプレッド、セッションのボラティリティと中断を比較します。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "それぞれの側面の深さを、前後のスナップショットから読みます。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        }
+      ],
+      "expected_outputs": [
+        "両用スプレッドと深さシリーズ",
+        "中断(重力吸引またはハレット)は、時とともに引き起こされたストレス。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "controlled",
+          "text": "ストレスエージェントとバンド設定で2つの構成が異なります。"
+        },
+        {
+          "id": "interruptions",
+          "text": "分析におけるあらゆるボラティリティの中断は、その時間とともに報告されます。"
+        },
+        {
+          "id": "no-stop",
+          "text": "大会予算(停止はnull)で停止し、または停止が報告されます。"
+        }
+      ],
+      "failure_modes": [
+        "一度に複数のものを交換し、その結果を1つにまとめる。",
+        "イベント予算で停止するランは、中断されたセッションを報告します。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "価格帯、ボラティリティ割込み、サーキットブレーカ"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "制限事項"
+        }
+      ]
+    },
+    {
+      "id": "res-bayesian-momentum",
+      "lab": "research-workbench",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "バイジシャン最適化(TPE)で勢いを最適化",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "ツリー構造のパーゼン刺激者を運動法の定則としきい値の上に研究します。",
+        "試行、最高の試行とパラメータの重要性を読んで、テストウィンドウで最高のチェックをします。"
+      ],
+      "prerequisites": [
+        "7.13",
+        "4.22"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "variables": [
+        "The search space: lookback (integer 21 to 252), threshold (0 to 0.1)",
+        "max_trialsと研究seed",
+        "The objective: sharpe, sortino or cost_adjusted_return"
+      ],
+      "steps": [
+        {
+          "text": "実行せずに、合成データに時間系列のモーメンムテンプレートから実験を作成します。",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "TPE の勉強をします。ガウスのプロセスの最適化は、カタン依存症ではない PyTorch を必要とします。そのため、それは拒否されます。 TPE は、ベイジアンオプティマイザが提供されている。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "tpe",
+            "search_space": {
+              "lookback": {
+                "type": "integer",
+                "low": 21,
+                "high": 252
+              },
+              "threshold": {
+                "type": "float",
+                "low": 0.0,
+                "high": 0.1
+              }
+            },
+            "max_trials": 30,
+            "seed": 1
+          }
+        },
+        {
+          "text": "注文で試用を読んで、値とステータスを確認できます。",
+          "endpoint": "GET /api/v1/research/runs/{run_id}/trials"
+        },
+        {
+          "text": "実験ページで学習する",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "試験と試験で完了した学習が実行されます。",
+        "検証値の横にある最高の試用テストウィンドウ結果。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "reproducible",
+          "text": "同じシードと設定は、同じトライアルシーケンスを与えます。"
+        },
+        {
+          "id": "test-window",
+          "text": "レポートは、その検証値だけでなく、最高の試用サンプル(test-window)結果が評価されます。"
+        }
+      ],
+      "failure_modes": [
+        "期待する性能として最高の検証値を報告します。",
+        "gp を求める: リクエストは 422 で拒否されます。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M7 ハイパーパラメータの検討と比較"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "アルゴリズム"
+        }
+      ]
+    },
+    {
+      "id": "res-grid-vs-tpe",
+      "lab": "research-workbench",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "グリッド検索とTPEを比較する",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "グリッド研究とTPEの勉強を同じスペースと予算で実行します。",
+        "それぞれの高速な設定と、各過度の設定を比較します。"
+      ],
+      "prerequisites": [
+        "7.13",
+        "10.10"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "variables": [
+        "algorithm: grid, random or tpe",
+        "max_trials",
+        "勉強会 seed"
+      ],
+      "steps": [
+        {
+          "text": "二つのパラメータグリッドで実験を作成します。",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "TPE に対するグリッド",
+            "hypothesis": "TPEは、グリッドの最高の検証シャープを少数の試験で達します。",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "速いです",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "スロースロー",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": false
+          }
+        },
+        {
+          "text": "グリッド研究をキューに入れます。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "grid",
+            "seed": 0
+          }
+        },
+        {
+          "text": "同じトライアルでTPEの勉強をします。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies"
+        },
+        {
+          "text": "サイドで2つの学習が実行されるのを比べます。",
+          "endpoint": "GET /api/v1/research/compare",
+          "query": {
+            "runs": "{grid_run_id},{tpe_run_id}"
+          }
+        },
+        {
+          "text": "比較画面を開きます。",
+          "page": "/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "試験とベスト値、比較表のどちらでも。",
+        "各アルゴリズムの試用番号に対するベスト・ソファー・バリュー。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-budget",
+          "text": "どちらの試験でも同じ検索スペースと試用回数を使用します。"
+        },
+        {
+          "id": "trials-counted",
+          "text": "後続の実行のシャープレシオは、以前の試験として研究試験をカウントします。"
+        }
+      ],
+      "failure_modes": [
+        "異なるスペースや予算での研究を比較する。",
+        "決定的な格子とTPEの1つの種を比較します。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "アルゴリズム"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "ベイリーとロペス・デ・プラド(2014)"
+        }
+      ]
+    },
+    {
+      "id": "res-nested-walk-forward",
+      "lab": "research-workbench",
+      "prd_item": 3,
+      "mode": "guided",
+      "title": "ネストされたウォークフォワード検証を実施",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "外部のトレーニングウィンドウ内の構成を選択したインナーウォークフォワードループを設定します。",
+        "風速選択とサンプル外の結果を一時漏れなく読みます。"
+      ],
+      "prerequisites": [
+        "4.22",
+        "5.41"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "巣検証で実験を作成して実行:126-bar内部トレーニング、63-bar内部検証、5-bar embargo。",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "ネスト・ウォーク・フォーワード",
+            "hypothesis": "同梱の巣箱の外形外形は、シャープはゼロ上を上回る。",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "速いです",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "スロースロー",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1,
+                "nested": {
+                  "inner_train_bars": 126,
+                  "inner_validation_bars": 63,
+                  "embargo_bars": 5
+                }
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "実行が完了し、結果を読み取るために待つ.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "実験の検証セクションを開きます。",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "外部ウィンドウ:内部ループとテスト結果によって選択した設定。",
+        "ステッチされたアウトオブサンプルカーブとメトリック。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "no-leakage",
+          "text": "外部テストウィンドウが始まる前に、内部検証ウィンドウが終了します。"
+        },
+        {
+          "id": "selection-per-window",
+          "text": "それぞれの外部ウィンドウは、選択した設定を記録します。"
+        }
+      ],
+      "failure_modes": [
+        "内側のトレーニングウィンドウ(再溶か)が少なくとも、エマルゴまたはラベルの水平線。",
+        "サンプルからサンプル選択結果を読み取ります。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "ネスト・ウォーク・フォワード (M6)"
+        }
+      ]
+    },
+    {
+      "id": "res-overfitting",
+      "lab": "research-workbench",
+      "prd_item": 4,
+      "mode": "challenge",
+      "title": "様々なパラメータで戦略に上向きを検知",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "様々な設定を調べる方法は、最高のサンプルのシャープレシオを膨らませる方法を説明する。",
+        "希釈したシャープレシオと、選択した構成を判断するために、バックテストの過度性を検証する。"
+      ],
+      "prerequisites": [
+        "3.5",
+        "12.10",
+        "26.10"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "constraints": [
+        "Use a grid of at least 24 configurations on synthetic data with zero drift (dataset.params.mu = 0).",
+        "何が膨脹したかを実行する前にDecide シャープレシオ 戦略を拒絶するPBOが決定します。",
+        "以前の実行や試験の勉強など、すべての構成を試して報告します。"
+      ],
+      "steps": [
+        {
+          "text": "パラメータ実験を多角化し実行する。",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "診断を読んで下さい:シャープレシオ、PBOおよび試験の計算を抜かれる。",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "研究報告の研究リスクセクションをお読みください。",
+          "endpoint": "GET /api/v1/research/experiments/{experiment_id}/report"
+        }
+      ],
+      "expected_outputs": [
+        "最安値のシャープレシオ、解凍シャープレシオ、PBO。",
+        "実行前に固定されたしきい値に対する評論。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "thresholds-first",
+          "text": "結果(仮説またはノートブックでは、それが書かれていたときに記録)前に拒絶しきい値が記載されています。"
+        },
+        {
+          "id": "trial-count",
+          "text": "証拠は、デフラグの試行回数を名前付けます。"
+        }
+      ],
+      "failure_modes": [
+        "最良サンプルを報告 シャープレシオ 背後にある試行の数がなければ。",
+        "何かが通過するまで、新しいグリッドで再び実行します。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "ベイリーとロペス・デ・プラド(2014)"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "ベイリー、ボルウィン、ロペス・デ・プラド、チュー(2017)"
+        }
+      ]
+    },
+    {
+      "id": "res-regime-stability",
+      "lab": "research-workbench",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "市場レジムのモデル安定性を比較",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "連鎖の切り替えとルールの結果を単一領域のパスと比較する合成経路を生成します。",
+        "ウォークフォワードウィンドウと代替パスを安定性の証拠として読みます。"
+      ],
+      "prerequisites": [
+        "3.37",
+        "7.19"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "variables": [
+        "dataset.params.model: : : : gbm または regime (その他) merton または heston) ) )",
+        "dataset.params.seed",
+        "validation.train_bars とりあえず test_bars"
+      ],
+      "steps": [
+        {
+          "text": "幾何学的なBrownianの運動道で実験を実行します。",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "それをフォークし、データセットモデルを政令に切り替えます。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "フォークを実行します。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "両方の run' のウォークフォワードウィンドウと代替パスを比較します。",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "両方の実行のためのサンプル結果のPer-windowアウト。",
+        "代替生成されたパス上の結果のスプレッド。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-rule",
+          "text": "両方とも同じ戦略、グリッド、コスト、検証設定を使用します。"
+        },
+        {
+          "id": "per-window",
+          "text": "階段は、合計ではなく、ウォークフォワードウィンドウごとに報告されます。"
+        }
+      ],
+      "failure_modes": [
+        "戦略とデータを一緒に変更する。",
+        "合成政権パスの歴史的に呼ぶ。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "代替市場パス"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "ウォークフォーワード"
+        }
+      ]
+    },
+    {
+      "id": "res-reproduce",
+      "lab": "research-workbench",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "保存したメタデータから実験を再現",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "実行の実証済みのフリーズ:仕様、データセットバージョン、戦略バージョン、コードリビジョン、環境。",
+        "保存されたメタデータから完了した実行を再現し、検証を読んでください。"
+      ],
+      "prerequisites": [
+        "4.8",
+        "25.5"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成データに実験を登録し、それを実行します。",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "再発性クロスオーバー",
+            "hypothesis": "20/150の移動平均のクロスオーバーは費用の後で現金を打ちます。",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "速いです",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "スロースロー",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "実行が完了するまで待ってください。実証済みの結果の消化を読んでください。",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "実行を再生成します。: 読み込まれたデータセットバージョンの同じ冷凍仕様。",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "再生(自らの実行)とその評論を読みます。",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "実験の実証セクションを開きます。",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "rerun_ofのオリジナル名を再現した再現性を再現。",
+        "同一の再現性は、全ての入力を同一と同一のものとする。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kind",
+          "text": "再生は、一種の再現とrerun_ofオリジナルの実行IDを持っています。"
+        },
+        {
+          "id": "pinned",
+          "text": "再生のspec.dataset_versionは、元の読み込みのデータセットバージョンを名前付けます。"
+        },
+        {
+          "id": "identical",
+          "text": "評論家は同じです: output_identicalは真であり、changed_inputsは空です。"
+        },
+        {
+          "id": "same-result",
+          "text": "再生のresult_sha256は、元のものと同じです。"
+        }
+      ],
+      "failure_modes": [
+        "再生成の代わりに再実行:再実行は、現在のデータを読み込みます。",
+        "変更された戦略は、新しい戦略バージョンを登録します。評論は、それを名前付けます。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M2 の再現とフォーク"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "業績・再生"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_research_workbench_reproduce"
+    },
+    {
+      "id": "res-transaction-costs",
+      "lab": "research-workbench",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "取引コストが戦略選択にどのように影響するかを調査",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "選択した設定がコストが上昇するにつれて変化する方法を表示します。",
+        "コストストレスの結果を使用して、戦略が失敗するコストレベルを名前を付けます。"
+      ],
+      "prerequisites": [
+        "4.27",
+        "10.8"
+      ],
+      "datasets": [
+        {
+          "name": "Synthetic price path generated from the experiment's dataset settings (geometric Brownian motion, seed 42, 3 years)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "実行は保存された設定からパスを再生成します。そのため、再生は同じバーを読みます。それは履歴データではありません。"
+        }
+      ],
+      "constraints": [
+        "データの保持、戦略、およびグリッドの固定; commission_bpsとslippage_bpsのみ。",
+        "選択した構成と、そのアウトオブサンプル結果を3つ以上のコストレベルに報告します。",
+        "ブレイク・アビブンの費用を、またはテストされた範囲で見つかりませんでした言う。"
+      ],
+      "steps": [
+        {
+          "text": "デフォルトコストで実験を実行します。",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "コストを削減し、各フォークを実行します。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "各実行のトランザクションコストのストレスをお読みください。",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "実行を比較します。",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "選択した構成と各コストレベルでの売上高。",
+        "アウトオブサンプル結果がゼロに落ちるコストレベル。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "fixed-inputs",
+          "text": "実行間はコスト設定のみが異なります。"
+        },
+        {
+          "id": "turnover",
+          "text": "それぞれのレベルは、ネット結果の横に回転率を報告します。"
+        }
+      ],
+      "failure_modes": [
+        "ゼロコストで構成を選択して、その1つだけを強調します。",
+        "設定を比較するときに、ターンオーバーを無視します。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "取引コストのストレス"
+        }
+      ]
+    },
+    {
+      "id": "risk-historical-vs-parametric",
+      "lab": "risk-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "歴史VaRとパラメトリックVaRを比較",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "歴史シミュレーションによるVaRとESを計算し、同じリターン履歴のパラメータの通常の方法によって計算します。",
+        "二つの異なる理由と、それぞれが仮定する理由を説明します。",
+        "レポートは、その構成と種子から再現可能であることを確認してください。"
+      ],
+      "prerequisites": [
+        "2.25",
+        "2.40"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成ポートフォリオをロードします。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "歴史とパラメトリックの手法でレポートを計算する 95% とりあえず 99%.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "同じレポートをもう一度実行します。",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "側面で2つのレポートを並べて並べます。",
+          "endpoint": "GET /api/v1/risk/reports/compare",
+          "query": {
+            "ids": [
+              "{report_id}",
+              "{second_report_id}"
+            ]
+          }
+        }
+      ],
+      "expected_outputs": [
+        "VARとESは、NAVとベース通貨の分数として、両方の方法と両方の自信レベル。",
+        "同じ構成の消化器と同じ図の2つのレポート。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "レポートは合成的:真と自然simulated_hypothetical."
+        },
+        {
+          "id": "both-methods",
+          "text": "どちらのメソッドも、 756-サンプルを戻して下さい 95% とりあえず 99%."
+        },
+        {
+          "id": "es-at-least-var",
+          "text": "各方法とレベルについては、ESは少なくともVaRです。"
+        },
+        {
+          "id": "var-rises",
+          "text": "各方法については、99% VaRは95%VARの上にあります。"
+        },
+        {
+          "id": "reproducible",
+          "text": "2番目のレポートは同じconfig_sha256と同じVaRセクションを持っています。"
+        },
+        {
+          "id": "compared",
+          "text": "比較は、両方のレポートの99%で歴史とパラメトリックVaRをリストします。"
+        }
+      ],
+      "failure_modes": [
+        "最悪の損失としてVaRを読み込む:ESはそれを越えて尾を記述します。",
+        "異なる歴史や地平に計算された方法の比較。",
+        "合成ポートフォリオのVaRを実際の露出として提示する。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "VARとES"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "合成フィクスチャ"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_risk_lab_historical_vs_parametric"
+    },
+    {
+      "id": "risk-monte-carlo",
+      "lab": "risk-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "モンテカルロポートフォリオシミュレーションを実施",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "ポートフォリオを通常のTとBootstrapモデルでシミュレートします。",
+        "モンテカルロ・ヴァRとESを自信の間隔で読み、種子をチェックします。"
+      ],
+      "prerequisites": [
+        "2.34",
+        "28.6"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成ポートフォリオをロードします。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "モンテカルロメソッドとブロックブーツトラップでレポートを計算します。",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "parametric",
+                "monte_carlo"
+              ],
+              "horizon_days": 10,
+              "monte_carlo": {
+                "model": "block_bootstrap",
+                "simulations": 5000
+              },
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "モンテカルロセクションとその間隔をお読みください。",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        },
+        {
+          "text": "別のシードと繰り返し、比較します。",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "モンテカルロ・ヴァルとESは、それぞれのレベルに自信の間隔で対応します。",
+        "シミュレーションされた損失分布の要約。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "seeded",
+          "text": "同じ種は同じモンテカルロの数字を与えます。"
+        },
+        {
+          "id": "intervals",
+          "text": "モンテカルロの数字は、その間隔で報告されます。"
+        }
+      ],
+      "failure_modes": [
+        "99%テールのいくつかのシミュレーション:いくつかのドローはそれを超えて落ちます。",
+        "比較する 10-dayモンテカルロVaRと 1-day歴史VaR。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "モンテカルロ"
+        }
+      ]
+    },
+    {
+      "id": "risk-correlation-breakdown",
+      "lab": "risk-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "相関破壊下におけるポートフォリオの評価",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "対角相を1つの値にセットし、揮発性をスケールする仮説のシナリオを適用します。",
+        "ストレスの多いパラメトリックVaRと、短位置の効果を説明する比例しないパラメータを比較します。"
+      ],
+      "prerequisites": [
+        "2.26",
+        "2.5"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "variables": [
+        "shocks.correlation (−1 から 1)",
+        "shocks.volatility (複数)",
+        "機密レベル"
+      ],
+      "steps": [
+        {
+          "text": "相関の故障を含む仮説のテンプレートを読んでください。",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "テンプレートからシナリオを作成した後、バリアント。",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "シナリオごとのレポートを計算します。",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "レポートの強調したVaRを比較します。",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "相関関係がテストされるごとに、無応のパラメトリックVaRに対してストレスを発せました。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "hypothetical",
+          "text": "あらゆるシナリオは仮説であり、そう言う。"
+        },
+        {
+          "id": "one-change",
+          "text": "各バリエーションは、テンプレートから1つのショックを変更します。"
+        }
+      ],
+      "failure_modes": [
+        "予測や歴史のエピソードとして仮説のシナリオを読みます."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "ストレスドVaR"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "ステナリオス"
+        }
+      ]
+    },
+    {
+      "id": "risk-liquidity-adjusted",
+      "lab": "risk-lab",
+      "prd_item": 4,
+      "mode": "research",
+      "title": "流動性調節された損失を測定して下さい",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "スプレッドコストと市場への影響をVaR(液性調整VaR)に追加します。",
+        "参加率で各ポジションを清算するために必要な日数を測定します。"
+      ],
+      "prerequisites": [
+        "2.26",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "variables": [
+        "liquidity.participation",
+        "liquidity.spread_multiple",
+        "liquidity.impact_coefficient"
+      ],
+      "steps": [
+        {
+          "text": "合成ポートフォリオをロードします。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "フィクスチャーの流動性入力でレポートを計算します。",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "liquidity": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "参加率を検証し、再び計算します。",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "流動性セクションを比較します。",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "LVaR、スプレッドコスト、衝撃コスト、日数を1ポジションごとに清算します。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "recorded",
+          "text": "各レポートでは、その流動性を前提に記録します。"
+        },
+        {
+          "id": "days",
+          "text": "参加率が上昇すると、秋を清算する日。"
+        }
+      ],
+      "failure_modes": [
+        "液体を入れない位置を液体に自由に扱う。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "A. バンディア、F. X. ダイボルト、T. シューマーマン、J. D. ストルーファ"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "液体(M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-factor-decomposition",
+      "lab": "risk-lab",
+      "prd_item": 5,
+      "mode": "guided",
+      "title": "要因リスク分解を実行",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "返された歴史と分解の分散から要因と残留貢献への要因暴露を推定します。",
+        "寄付総額合計の分散額を調べる。"
+      ],
+      "prerequisites": [
+        "2.23",
+        "2.24"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成ポートフォリオをロードします。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "合成因子の因子セクションでレポートを計算します。",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "factors": {}
+            }
+          }
+        },
+        {
+          "text": "暴露、貢献、R2 をお読みください。",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "要因ごとの暴露、分散とボラティリティ、およびR2への貢献。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "sums",
+          "text": "要因と残りの貢献は、総分散に合計します。"
+        },
+        {
+          "id": "labelled",
+          "text": "因子データは、ラベル付き合成です。"
+        }
+      ],
+      "failure_modes": [
+        "既知の感性として推定露出を読み込みます。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "因子リスク(M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-counterparty-stress",
+      "lab": "risk-lab",
+      "prd_item": 6,
+      "mode": "research",
+      "title": "ストレス下でのカウンターパーティーの暴露を分析",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "ネットと担保で期待される可能性のある未来の露出を模倣します。",
+        "間違ったリスクと要因相関がCVAをどのように変化させるかを測定します。"
+      ],
+      "prerequisites": [
+        "30.6",
+        "30.7"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "variables": [
+        "counterparty.factor_correlation",
+        "counterparty.wrong_way.spread_multiplier",
+        "担保 threshold リスクの余白期間"
+      ],
+      "steps": [
+        {
+          "text": "備品のカウンターパーティーやネットセットでレポートを計算します。",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "counterparty": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "間違ったマルチプライヤーを上げ、もう一度計算します。",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "EE、PFE、CVA を比較します。",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "EE、PFE、CVA は、ネットセット、誤ってリスクのない設定です。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "netting",
+          "text": "各ネットセットは、その露出の横にその総値とネットの利益を報告します。"
+        },
+        {
+          "id": "educational",
+          "text": "セクションは、単純化された教育モデルとしてラベル付けされます。"
+        }
+      ],
+      "failure_modes": [
+        "教育モデルのCVAを規制図として読み込む。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "カウンターパーティー露出(M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-multi-factor-scenario",
+      "lab": "risk-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "多要素ポートフォリオのストレスシナリオの構築",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "持分、レート、スプレッド、FX、商品性を1つの共同体仮説のシナリオに組み合わせる。",
+        "シナリオ損失を位置や衝撃に属性づけます。"
+      ],
+      "prerequisites": [
+        "2.26",
+        "30.2"
+      ],
+      "datasets": [
+        {
+          "name": "合成マルチアセットポートフォリオ(シード11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "楽器、価格、為替のレートを組み合わせて 756 日々のリターンをシード。実際の持ち株ではなく、歴史ではない。"
+        }
+      ],
+      "constraints": [
+        "シナリオは仮説であり、そのソースと方法論を文書化します。",
+        "少なくとも4つのショックタイプを明示単位で使用してください。",
+        "シナリオ損失は、99%歴史VaRを超えていなければならない; どのショックがそれを駆動するかを説明してください。"
+      ],
+      "steps": [
+        {
+          "text": "テンプレートとユニットを読んでください。",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "シナリオを作成します。",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "シナリオでレポートを計算します。",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "シナリオセクションのパーポジションの損失を読んでください。",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "シナリオ P&L 位置によってそして衝撃によって、次へ 99% ヴァイ"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "units",
+          "text": "あらゆるショックは、シナリオAPI文書をユニットに与えられています。"
+        },
+        {
+          "id": "attribution",
+          "text": "パーポジション P&L シナリオの合計は、その合計に合計 P&L."
+        }
+      ],
+      "failure_modes": [
+        "衝撃サイズのポイントと分岐を混合する。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "衝撃とユニット"
+        }
+      ]
+    },
+    {
+      "id": "data-delisted-universe",
+      "lab": "data-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "上場証券で歴史ある株式データセットを建設",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "歴史が生存者のみではないため、セキュリティマスターに上場した証券を保管してください。",
+        "リストの戻り値を読み、なぜ報告されているのか、落ちない。"
+      ],
+      "prerequisites": [
+        "4.10",
+        "25.4"
+      ],
+      "datasets": [
+        {
+          "name": "合成等物備品(種子) 7): 8 つの作り付けの会社上の 756 セッション",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "植えられたイベント:分割、逆分割、配当、クチカ変更、株式の配当、破産の上場、安静化および後続的な上場。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成フィクスチャをロードします。",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "破産後にセキュリティマスターをリストします。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities",
+          "query": {
+            "as_of": "2022-06-01"
+          }
+        },
+        {
+          "text": "SYN.Eのシリーズおよびその記述を読んで下さい。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "点内ページを開きます。",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "syn-sec-0005 listed as delisted on 2021-09-24 with a −100% delisting return."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kept",
+          "text": "マスターは、そのリストが決定した後、シンセックス-0005をリストします。"
+        },
+        {
+          "id": "ends",
+          "text": "最後のセッションである2021-09-23のシリーズは終了します。"
+        }
+      ],
+      "failure_modes": [
+        "上場証券から宇宙を建設する。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "デリスタ"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "宇宙とアイデンティティ"
+        }
+      ]
+    },
+    {
+      "id": "data-index-constituents",
+      "lab": "data-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "歴史ある日付でインデックス構成要素を再構築する",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "会員イベントから、デートで知られる宇宙の会員を再構築します。",
+        "発表された除去、遅延リスト、ポイントインタイム会員のデリストの説明"
+      ],
+      "prerequisites": [
+        "4.10",
+        "2.21"
+      ],
+      "datasets": [
+        {
+          "name": "合成等物備品(種子) 7): 8 つの作り付けの会社上の 756 セッション",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "植えられたイベント:分割、逆分割、配当、クチカ変更、株式の配当、破産の上場、安静化および後続的な上場。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成フィクスチャをロードします。",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "後半のリストに参加する前に、宇宙SYN-BROADをお読みください。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-24"
+          }
+        },
+        {
+          "text": "最近リストに参加している日にそれを読んでください。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-25"
+          }
+        },
+        {
+          "text": "破産の解明の前に最後のセッションでそれを読んでください。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-23"
+          }
+        },
+        {
+          "text": "リスト解除日で読みます。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-24"
+          }
+        },
+        {
+          "text": "発表した除去が効く前日までお読みください。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-20"
+          }
+        },
+        {
+          "text": "除去の有効日でそれを読む。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-21"
+          }
+        },
+        {
+          "text": "ポイントインタイムページで同じ日付を確認してください。",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "Seven members on 2021-03-24 and eight on 2021-03-25 (syn-sec-0007 joins).",
+        "syn-sec-0005 a member on 2021-09-23 and not on 2021-09-24.",
+        "syn-sec-0002 a member on 2022-04-20 and not on 2022-04-21."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "宇宙応答は合成的:真理を言う。"
+        },
+        {
+          "id": "late-listing",
+          "text": "syn-sec-0007 is absent on 2021-03-24 and present on 2021-03-25."
+        },
+        {
+          "id": "delisting",
+          "text": "syn-sec-0005 is present on 2021-09-23 and absent on 2021-09-24."
+        },
+        {
+          "id": "announced-removal",
+          "text": "syn-sec-0002 is present on 2022-04-20, after the removal was announced, and absent on 2022-04-21."
+        },
+        {
+          "id": "counts",
+          "text": "The member counts on the six dates are 7, 8, 8, 7, 7 and 6."
+        }
+      ],
+      "failure_modes": [
+        "有効日ではなく、発表日にセキュリティを解除します。",
+        "過去の日付(生存率の偏差)で、今日の会員の使用。",
+        "受給時間: API は、ゾーンなしで ISO 時間を拒否します。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "宇宙とアイデンティティ"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "合成フィクスチャ"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_index_constituents"
+    },
+    {
+      "id": "data-lookahead",
+      "lab": "data-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "財務データセットで一見気頭のバイアスを検知",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "公開された時から事実の期間を区別します。",
+        "休息した姿を見つけて、休息前に知られていたものを示す。"
+      ],
+      "prerequisites": [
+        "2.21",
+        "34.8"
+      ],
+      "datasets": [
+        {
+          "name": "合成等物備品(種子) 7): 8 つの作り付けの会社上の 756 セッション",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "植えられたイベント:分割、逆分割、配当、クチカ変更、株式の配当、破産の上場、安静化および後続的な上場。"
+        }
+      ],
+      "variables": [
+        "as_of",
+        "security_idと観察分野"
+      ],
+      "steps": [
+        {
+          "text": "合成フィクスチャをロードします。",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "複数日で知られている合成秒-0006の2021Q2 EPSを読んで下さい。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations",
+          "query": {
+            "security_id": "syn-sec-0006",
+            "field": "eps",
+            "as_of": "2021-09-01"
+          }
+        },
+        {
+          "text": "休息後に知られる値と比較します。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations"
+        }
+      ],
+      "expected_outputs": [
+        "オリジナルで休息したEPSは、それぞれが見える瞬間に。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "as-known",
+          "text": "各回答はas_ofのインスタントで公開されたリビジョンのみを使用します。"
+        }
+      ],
+      "failure_modes": [
+        "過去の日付に最新のリビジョンを加わりました。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "タイムスタンプのセマティクス"
+        }
+      ]
+    },
+    {
+      "id": "data-adjustments",
+      "lab": "data-lab",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "分割・配当調整を実施",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "原価から後方への分割・配当調整を行います。",
+        "アクションが知られる前の日付のビューが生シリーズであることを確認してから。"
+      ],
+      "prerequisites": [
+        "5.33",
+        "8.8"
+      ],
+      "datasets": [
+        {
+          "name": "合成等物備品(種子) 7): 8 つの作り付けの会社上の 756 セッション",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "植えられたイベント:分割、逆分割、配当、クチカ変更、株式の配当、破産の上場、安静化および後続的な上場。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "合成フィクスチャをロードします。",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "同期秒読み0001's の未加工および割れたシリーズのまわりで 2: : : :1 分割。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series",
+          "query": {
+            "view": "split_adjusted"
+          }
+        },
+        {
+          "text": "配当調整と総リターンビューを読みます。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "日頃に知られる企業行動をリストアップします。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/actions"
+        },
+        {
+          "text": "エクスプローラページでビューを比較します。",
+          "page": "/data-lab/explorer"
+        }
+      ],
+      "expected_outputs": [
+        "応用アクションIDで、未加工および調整されたシリーズ。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "ratio",
+          "text": "分割前の価格が2に分けられた原料である。"
+        },
+        {
+          "id": "as-of",
+          "text": "分割前の日付のビューは、生シリーズです。"
+        }
+      ],
+      "failure_modes": [
+        "公開前のアクションで調整する。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "調整されたビュー"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "ポイント・イン・タイム"
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "lab": "data-lab",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "OHLCVの摂取パイプラインの構築",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "スキーマチェック、タイムゾーンの正規化、デッドレター付きの毎日バーのCSVを摂取します。",
+        "チェックポイントから一斉に再利用したジョブを再開します。"
+      ],
+      "prerequisites": [
+        "7.3",
+        "25.2"
+      ],
+      "datasets": [
+        {
+          "name": "学習者によって書かれた合成OHLCV CSV、syndetic=trueでアップロード",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "note": "生成したデータだけをアップロードする。それはラベル付き合成です。"
+        }
+      ],
+      "variables": [
+        "page_rowsの特長",
+        "タイムゾーンと列のマッピング",
+        "CSV の注入された欠陥"
+      ],
+      "steps": [
+        {
+          "text": "CSV を新しいデータセットとしてアップロードします。",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "マイバー",
+            "symbol": "SYN.X",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "ジョブ: 状態、統計、チェックポイントをお読みください。",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}"
+        },
+        {
+          "text": "それをパユースした場合にそれを再開します。",
+          "endpoint": "POST /api/v1/data/jobs/{job_id}/resume"
+        },
+        {
+          "text": "テーマページを開きます。",
+          "page": "/data-lab/ingestion"
+        }
+      ],
+      "expected_outputs": [
+        "登録されたジョブ、その統計、データセットバージョンの完成。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "accounted",
+          "text": "行は、同等に受け入れられた行と死んだ文字と重複を落とす。"
+        }
+      ],
+      "failure_modes": [
+        "ゾーンのないタイムスタンプとタイムゾーンの設定なし: ネブとして拒否。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "摂取量(M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-duplicates",
+      "lab": "data-lab",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "重複と矛盾する市場レコードを検知",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "競合記録(デッドレター)から、正確な重複(ドロップ)を伝えます。",
+        "質の高いルールを実行し、その発見を読んでください。"
+      ],
+      "prerequisites": [
+        "25.3",
+        "7.3"
+      ],
+      "datasets": [
+        {
+          "name": "A six-bar synthetic CSV of daily bars (made-up prices) with one exact duplicate (2024-01-03) and one conflicting record (2024-01-04, a different close)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "content": "date,open,high,low,close,volume\n2024-01-02,10.00,10.40,9.90,10.20,1000\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-04,10.50,10.70,10.30,10.40,900\n2024-01-04,10.50,10.70,10.30,10.45,900\n2024-01-05,10.40,10.80,10.35,10.70,1100\n",
+          "note": "リクエストボディとしてコンテンツをアップロードします。 CSV の死んだ文字名はそのファイルライン: ヘッダは 1 を行なっています。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "CSVを合成データセットとしてアップロードし、その日付はUTCで読み込まれます。",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "デュペス",
+            "symbol": "SYN.D2",
+            "timezone": "UTC",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "職務の死者の手紙とその理由を読んでください。",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}/dead-letters"
+        },
+        {
+          "text": "データセットで品質ルールを実行します。",
+          "endpoint": "POST /api/v1/data/datasets/{dataset_id}/quality"
+        },
+        {
+          "text": "質の高いページを開きます。",
+          "page": "/data-lab/quality"
+        }
+      ],
+      "expected_outputs": [
+        "完了したジョブ: 6 列読み取り、4 棒受け入れられ、1 個の厳密に重複が低下し、1 つのデッドレター。",
+        "One duplicate_conflict dead letter for SYN.D2 on 2024-01-04 that names the kept row and the field that differs (close).",
+        "ルールを複製する新しいデータセットで実行する品質は、競合がデータセットに達していないためです。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "新規データセットは、ラベル付き合成です。"
+        },
+        {
+          "id": "dropped",
+          "text": "求人情報 duplicates_dropped は、 1 受入可能人数は 4."
+        },
+        {
+          "id": "conflict",
+          "text": "死んだ文字だけが理由を持っている duplicate_conflict, 行 6 ファイルの名称とファイル名の行 5, 初回レコード(クローズ) 10.40)、ある人が、異なるフィールドとして保存し、閉じるので。"
+        },
+        {
+          "id": "accounted",
+          "text": "行は読みました(6)等しい受け入れられたバーと死んだ文字プラスは重複を落としました。"
+        },
+        {
+          "id": "clean",
+          "text": "品質の実行の重複ルールは、摂取されたバージョンに渡します。"
+        }
+      ],
+      "failure_modes": [
+        "競合の最後の記録を保持する:最初のレコードが勝つ。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "検証と正規化"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "品質保証規則"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_duplicates"
+    },
+    {
+      "id": "data-reproduce-old-version",
+      "lab": "data-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "古いデータセットバージョンを使用して、履歴戦略を再生成します",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "不変なデータセットバージョンに研究が実行され、それを再現します。",
+        "新規データセットバージョンが古いデータセットバージョンが返されたものを変更しないことを確認します。"
+      ],
+      "prerequisites": [
+        "25.5",
+        "4.8"
+      ],
+      "datasets": [
+        {
+          "name": "合成等物備品(種子) 7): 8 つの作り付けの会社上の 756 セッション",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "植えられたイベント:分割、逆分割、配当、クチカ変更、株式の配当、破産の上場、安静化および後続的な上場。"
+        }
+      ],
+      "constraints": [
+        "フィクスチャーストアの宇宙スナップショットで戦略を実行します。",
+        "再生は、ピン留めされたスナップショットバージョンを読み込み、同一でなければなりません。",
+        "独自の合成バーの2つのバージョンを摂取し、バージョンの差分とシリーズの差分が表示されます。 1 変更なし"
+      ],
+      "steps": [
+        {
+          "text": "シン・ブロードの0001の実験を2022-12-30の通りに実行して下さい。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs",
+          "body": {
+            "store": {
+              "dataset_id": "{dataset_id}",
+              "universe": "SYN-BROAD",
+              "as_of": "2022-12-30",
+              "view": "total_return",
+              "security_id": "syn-sec-0001"
+            }
+          }
+        },
+        {
+          "text": "実行をリプロダクターする。",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "摂取したデータセットの2つのバージョンを差します。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/diff"
+        },
+        {
+          "text": "このページの先頭へ",
+          "page": "/data-lab/versions"
+        }
+      ],
+      "expected_outputs": [
+        "同一の再現と変更されたレコードを命名する差分。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "pinned",
+          "text": "再生名は同じスナップショットバージョンのidとSHA-256です。"
+        },
+        {
+          "id": "identical",
+          "text": "評決は同じです。"
+        }
+      ],
+      "failure_modes": [
+        "再生成(ピンデータ)ではなく、再実行(現在のデータ)。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "宇宙の宇宙を軸に研究が実行"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "バージョンの差分(M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-raw-vs-total-return",
+      "lab": "data-lab",
+      "prd_item": 8,
+      "mode": "research",
+      "title": "生価格と総リターンのバックテストを比較する",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "配当と分配金の分配方法について説明する。",
+        "生と総リターンスナップショットで同じ戦略を実行し、比較します。"
+      ],
+      "prerequisites": [
+        "4.10",
+        "5.33"
+      ],
+      "datasets": [
+        {
+          "name": "合成等物備品(種子) 7): 8 つの作り付けの会社上の 756 セッション",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "植えられたイベント:分割、逆分割、配当、クチカ変更、株式の配当、破産の上場、安静化および後続的な上場。"
+        }
+      ],
+      "variables": [
+        "ビュー: raw、split_adjusted、dividend_adjustedまたはtotal_return",
+        "security_id"
+      ],
+      "steps": [
+        {
+          "text": "シンセックスの生のビュースナップショットで戦略を実行-0001.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "ターンビューで実行します。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "2つの実行を比較します。",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "両方実行のメトリックと調整の違いは作ります。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-spec",
+          "text": "両方とも同じ実験を使用します。ビューのみが異なります。"
+        }
+      ],
+      "failure_modes": [
+        "生シリーズは、50%損失として分割されたことを読みます。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "`total_return`"
+        }
+      ]
+    }
+  ]
+}

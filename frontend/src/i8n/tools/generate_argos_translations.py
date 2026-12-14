@@ -19,6 +19,7 @@ import ctranslate2
 from argostranslate.package import Package
 
 import generate_google_translations as shared
+import markdown_layout
 
 
 ROOT = shared.ROOT
@@ -49,7 +50,11 @@ MAX_BATCH_ITEMS = 128
 MAX_BATCH_TOKENS = 8192
 ARGOS_BEAM_SIZE = 1
 ARGOS_COMPUTE_TYPE = "int8_float32"
+# "mps" runs on an Apple Silicon GPU (CTranslate2 marks it experimental).
+ARGOS_DEVICE = "cpu"
 PARALLEL_BATCHES = 1
+# Languages written without spaces between words.
+UNSPACED_LOCALES = {"ja", "zh-CN"}
 CHECKPOINT_GROUPS = 1
 PACKAGE_INDEX_URL = "https://raw.githubusercontent.com/argosopentech/argospm-index/main/index.json"
 
@@ -108,6 +113,15 @@ def download_package(locale: str, argos_code: str, model_cache: Path) -> Path:
     return package_path
 
 
+def supported_compute_types() -> set[str]:
+    types = set(ctranslate2.get_supported_compute_types("cpu"))
+    try:
+        types |= set(ctranslate2.get_supported_compute_types("mps"))
+    except (RuntimeError, ValueError):
+        pass
+    return types
+
+
 def make_translator(
     package_path: Path, threads: int
 ) -> tuple[Package, ctranslate2.Translator]:
@@ -116,7 +130,7 @@ def make_translator(
         raise ValueError(f"Unexpected Argos package at {package_path}")
     translator = ctranslate2.Translator(
         str(package_path / "model"),
-        device="cpu",
+        device=ARGOS_DEVICE,
         inter_threads=PARALLEL_BATCHES,
         intra_threads=max(1, threads // PARALLEL_BATCHES),
         compute_type=ARGOS_COMPUTE_TYPE,
@@ -241,6 +255,56 @@ def make_batches(items: list[tuple[int, str]]) -> list[list[tuple[int, str]]]:
     return result
 
 
+def translate_around_protected_tokens_batch(
+    package: Package,
+    translator: ctranslate2.Translator,
+    jobs: list[tuple[int, str, list[str]]],
+) -> dict[int, str]:
+    """Keep opaque values in place while translating the prose around them.
+
+    Each job is `(key, source, tokens)`. The prose pieces of every job go to
+    the model in one batch: retrying segment by segment made one model call
+    per segment, and lesson prose is full of protected code, formulas and
+    links, so a locale took days instead of about an hour.
+    """
+    pieces: list[tuple[int, str]] = []
+    layouts: list[tuple[int, list[tuple[str, int | None, str, str]]]] = []
+    for key, source, tokens in jobs:
+        token_set = set(tokens)
+        parts = re.split(
+            "("
+            + "|".join(re.escape(token) for token in sorted(token_set, key=len, reverse=True))
+            + ")",
+            source,
+        )
+        layout: list[tuple[str, int | None, str, str]] = []
+        for value in parts:
+            if not value or value in token_set:
+                layout.append((value, None, "", ""))
+                continue
+            leading_length = len(value) - len(value.lstrip())
+            leading = value[:leading_length]
+            remainder = value[leading_length:]
+            trailing_length = len(remainder) - len(remainder.rstrip())
+            trailing = remainder[len(remainder) - trailing_length :] if trailing_length else ""
+            body = remainder[: len(remainder) - trailing_length] if trailing_length else remainder
+            if body:
+                piece = len(pieces)
+                pieces.append((piece, body))
+                layout.append((value, piece, leading, trailing))
+            else:
+                layout.append((value, None, "", ""))
+        layouts.append((key, layout))
+    translated = argos_batch(package, translator, pieces) if pieces else {}
+    return {
+        key: "".join(
+            leading + translated[piece] + trailing if piece is not None else value
+            for value, piece, leading, trailing in layout
+        )
+        for key, layout in layouts
+    }
+
+
 def translate_around_protected_tokens(
     package: Package,
     translator: ctranslate2.Translator,
@@ -248,32 +312,9 @@ def translate_around_protected_tokens(
     tokens: list[str],
 ) -> str:
     """Keep opaque values in place while translating the prose around them."""
-    token_set = set(tokens)
-    parts = re.split(
-        "(" + "|".join(re.escape(token) for token in sorted(token_set, key=len, reverse=True)) + ")",
-        source,
-    )
-    prose: list[tuple[int, str]] = []
-    boundaries: dict[int, tuple[str, str]] = {}
-    for index, value in enumerate(parts):
-        if not value or value in token_set:
-            continue
-        leading_length = len(value) - len(value.lstrip())
-        leading = value[:leading_length]
-        remainder = value[leading_length:]
-        trailing_length = len(remainder) - len(remainder.rstrip())
-        trailing = remainder[len(remainder) - trailing_length :] if trailing_length else ""
-        body = remainder[: len(remainder) - trailing_length] if trailing_length else remainder
-        if body:
-            prose.append((index, body))
-            boundaries[index] = (leading, trailing)
-    translated = argos_batch(package, translator, prose) if prose else {}
-    return "".join(
-        boundaries[index][0] + translated[index] + boundaries[index][1]
-        if index in translated
-        else value
-        for index, value in enumerate(parts)
-    )
+    return translate_around_protected_tokens_batch(
+        package, translator, [(0, source, tokens)]
+    )[0]
 
 
 def build_translation_cache(
@@ -333,9 +374,8 @@ def build_translation_cache(
                     package, translator, source_chunk, tokens
                 )
                 if any(token not in translated for token in tokens):
-                    raise ValueError(
-                        f"Argos changed protected tokens in cached segment {part_index}"
-                    )
+                    # Keep this segment in English rather than lose a value.
+                    translated = source_chunk
                 existing[part_index] = translated
                 touched.add(original)
         for part_index, (chunk, _) in enumerate(chunks):
@@ -359,6 +399,7 @@ def build_translation_cache(
             concurrent.futures.as_completed(futures), start=1
         ):
             result = future.result()
+            retries: list[tuple[int, str, list[str]]] = []
             for sequence, translated in result.items():
                 original, part_index = owner_by_sequence[sequence]
                 source_chunk = prepared[original][3][part_index][0]
@@ -368,13 +409,17 @@ def build_translation_cache(
                     if token in source_chunk
                 ]
                 if any(token not in translated for token in tokens):
-                    translated = translate_around_protected_tokens(
-                        package, translator, source_chunk, tokens
-                    )
-                    if any(token not in translated for token in tokens):
-                        raise ValueError(
-                            f"Argos changed protected tokens in segment {part_index}"
-                        )
+                    retries.append((sequence, source_chunk, tokens))
+                    continue
+                translated_parts[original][part_index] = translated
+                touched.add(original)
+            retried = translate_around_protected_tokens_batch(package, translator, retries)
+            for sequence, source_chunk, tokens in retries:
+                original, part_index = owner_by_sequence[sequence]
+                translated = retried[sequence]
+                if any(token not in translated for token in tokens):
+                    # Keep this segment in English rather than lose a value.
+                    translated = source_chunk
                 translated_parts[original][part_index] = translated
                 touched.add(original)
             if completed % CHECKPOINT_GROUPS == 0 or completed == len(groups):
@@ -435,26 +480,156 @@ def finalize_cache(
                     package, translator, chunk, tokens
                 )
                 if any(token not in repaired for token in tokens):
-                    raise ValueError(
-                        f"Argos changed protected tokens in segment {part_index}"
-                    )
+                    # Keep this segment in English rather than lose a value.
+                    repaired = chunk
                 found[part_index] = repaired
 
         translated = leading + "".join(
             found.get(index, chunk) + separator
             for index, (chunk, separator) in enumerate(chunks)
         ) + trailing
+        if any(token not in translated for token in held):
+            cache[original] = original
+            continue
         for token, source in held.items():
-            if token not in translated:
-                raise ValueError(f"Argos changed protected token {token}")
             normalized_term = re.sub(r"\s+", " ", source.casefold()).strip()
             reviewed = shared.AI_REVIEWED_TERMS.get(normalized_term, {}).get(locale, source)
             translated = translated.replace(token, reviewed)
         cache[original] = translated
 
 
+def translate_between_tokens(
+    locale: str,
+    package: Package,
+    translator: ctranslate2.Translator,
+    pieces: list[str],
+    lab_pieces: set[str],
+) -> dict[str, str]:
+    """Translate each piece's prose between its protected values separately.
+
+    A shorter input with no placeholders in it loops less often. Used only for
+    pieces whose whole translation was rejected, so it is not cached.
+    """
+    jobs: list[tuple[int, str, list[str]]] = []
+    held_values: list[dict[str, str]] = []
+    for index, piece in enumerate(pieces):
+        seed = int.from_bytes(hashlib.sha256(piece.encode("utf-8")).digest()[:8], "big")
+        preserved = shared.LAB_VARIABLE_WORDS if piece in lab_pieces else frozenset()
+        protected_text, held = shared.protect_text(piece, seed, preserved)
+        protected_text = html.unescape(protected_text)
+        protected_text = re.sub(r"\s*&\s*", " and ", protected_text)
+        jobs.append((index, protected_text, list(held)))
+        held_values.append(held)
+    if not jobs:
+        return {}
+    translated = translate_around_protected_tokens_batch(package, translator, jobs)
+    result: dict[str, str] = {}
+    for index, piece in enumerate(pieces):
+        value = translated[index]
+        held = held_values[index]
+        if any(token not in value for token in held):
+            continue
+        for token, source in held.items():
+            normalized_term = re.sub(r"\s+", " ", source.casefold()).strip()
+            reviewed = shared.AI_REVIEWED_TERMS.get(normalized_term, {}).get(locale, source)
+            value = value.replace(token, reviewed)
+        result[piece] = value
+    return result
+
+
+def translate_markdown(
+    locale: str,
+    package: Package,
+    translator: ctranslate2.Translator,
+    strings: set[str],
+    cache_path: Path,
+    lab_variable_strings: set[str] | frozenset[str],
+) -> dict[str, str]:
+    """Translate strings one prose piece at a time; see markdown_layout.
+
+    A piece whose translation damaged its markup or looped is tried again:
+    without its emphasis markers if it has any, otherwise with the prose
+    between its protected values translated separately (uncached). If that
+    fails too, the piece stays in English. The cache holds pieces, so a lesson
+    edit retranslates only the lines that changed.
+    """
+    layouts = {value: markdown_layout.markdown_layout(value) for value in strings}
+    piece_set = {
+        piece for layout in layouts.values() for piece in markdown_layout.pieces(layout)
+    }
+    lab_pieces = {
+        piece
+        for value in strings & set(lab_variable_strings)
+        for piece in markdown_layout.pieces(layouts[value])
+    }
+    cache = build_translation_cache(
+        locale, package, translator, piece_set, cache_path, lab_pieces
+    )
+    cache = {
+        piece: markdown_layout.clean_translation(piece, value)
+        for piece, value in cache.items()
+    }
+    rejected = {
+        piece
+        for piece in piece_set
+        if not markdown_layout.acceptable(piece, cache.get(piece, ""))
+    }
+    retry = {
+        markdown_layout.without_emphasis(piece)
+        for piece in rejected
+        if markdown_layout.has_emphasis(piece)
+    }
+    retry = {piece for piece in retry if piece.strip()}
+    if retry:
+        cache = build_translation_cache(
+            locale, package, translator, retry, cache_path, lab_pieces
+        )
+        cache = {
+            piece: markdown_layout.clean_translation(piece, value)
+            for piece, value in cache.items()
+        }
+    spaced = locale not in UNSPACED_LOCALES
+
+    def tidy(value: str) -> str:
+        value = markdown_layout.tidy_emphasis(value, spaced)
+        return markdown_layout.tidy_spacing(value, spaced)
+
+    chosen: dict[str, str] = {}
+    split_retry: list[str] = []
+    for piece in piece_set:
+        if piece not in rejected:
+            chosen[piece] = tidy(cache[piece])
+            continue
+        plain = markdown_layout.without_emphasis(piece)
+        if markdown_layout.has_emphasis(piece) and markdown_layout.acceptable(
+            plain, cache.get(plain, "")
+        ):
+            chosen[piece] = tidy(cache[plain])
+        else:
+            split_retry.append(piece)
+    resplit = translate_between_tokens(
+        locale, package, translator, split_retry, lab_pieces
+    )
+    english = 0
+    for piece in split_retry:
+        candidate = markdown_layout.clean_translation(piece, resplit.get(piece, ""))
+        if markdown_layout.acceptable(piece, candidate):
+            chosen[piece] = tidy(candidate)
+        else:
+            english += 1
+    print(
+        f"{locale}: {len(piece_set):,} prose pieces; {len(rejected):,} rejected and "
+        f"retried; {english:,} kept in English",
+        flush=True,
+    )
+    return {
+        value: markdown_layout.assemble(layout, chosen)
+        for value, layout in layouts.items()
+    }
+
+
 def main() -> None:
-    global ARGOS_BEAM_SIZE, ARGOS_COMPUTE_TYPE, MAX_BATCH_TOKENS, MAX_MODEL_INPUT_TOKENS
+    global ARGOS_BEAM_SIZE, ARGOS_COMPUTE_TYPE, ARGOS_DEVICE, MAX_BATCH_TOKENS, MAX_MODEL_INPUT_TOKENS
     global PARALLEL_BATCHES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache-dir", type=Path, default=CACHE_DIR)
@@ -466,11 +641,13 @@ def main() -> None:
     parser.add_argument("--max-input-tokens", type=int, default=MAX_MODEL_INPUT_TOKENS)
     parser.add_argument(
         "--compute-type",
-        choices=sorted(ctranslate2.get_supported_compute_types("cpu")),
+        choices=sorted(supported_compute_types()),
         default=ARGOS_COMPUTE_TYPE,
     )
+    parser.add_argument("--device", choices=["cpu", "mps"], default=ARGOS_DEVICE)
     parser.add_argument("--target", choices=[*TARGETS, "all"], default="all")
     args = parser.parse_args()
+    ARGOS_DEVICE = args.device
     ARGOS_BEAM_SIZE = max(1, args.beam_size)
     MAX_BATCH_TOKENS = max(256, args.max_batch_tokens)
     MAX_MODEL_INPUT_TOKENS = max(1, args.max_input_tokens)
@@ -502,9 +679,15 @@ def main() -> None:
         cache = shared.read_json(cache_path) if cache_path.exists() else {}
         cache.update(manual_translations)
         shared.write_json(cache_path, cache)
-        translations = build_translation_cache(
-            locale, package, translator, strings, cache_path, lab_variable_strings
+        translations = translate_markdown(
+            locale,
+            package,
+            translator,
+            strings - manual_translations.keys(),
+            cache_path,
+            lab_variable_strings,
         )
+        translations.update(manual_translations)
         untranslated = strings - translations.keys()
         if untranslated:
             raise ValueError(

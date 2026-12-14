@@ -1,4 +1,6 @@
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
+import LanguageSwitcher from "@/i8n/LanguageSwitcher";
 
 import { ArrowUpRight, ChevronRight, LogOut, Search, X } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -35,6 +37,7 @@ export default function Sidebar({
 }) {
   const { state, user, signOut, setError } = useWorkspace();
   const { pathname } = useLocation();
+  const { t } = useI18n();
   return (
     <aside
       id="workspace-sidebar"
@@ -84,14 +87,14 @@ export default function Sidebar({
                   id={`nav-group-${group.id}`}
                   style={index ? { marginTop: 22 } : undefined}
                 >
-                  {group.label}
+                  {t(group.label)}
                 </div>
                 {items.map(({ path, label, icon: Icon, trailing, parent }) => (
                   <NavLink
                     to={path}
                     key={path}
-                    aria-label={label}
-                    title={collapsed ? label : undefined}
+                    aria-label={t(label)}
+                    title={collapsed ? t(label) : undefined}
                     // A parent is not also highlighted on its child's page.
                     // One whose child lives under its path stays highlighted
                     // on its own pages below it (an experiment, for research).
@@ -106,7 +109,7 @@ export default function Sidebar({
                     }
                   >
                     <Icon size={18} strokeWidth={1.7} />
-                    <span>{label}</span>
+                    <span>{t(label)}</span>
                     {path === "/experiments" && state.experiments.length > 0 ? (
                       <small className="nav-count">
                         {state.experiments.length}
@@ -134,15 +137,16 @@ export default function Sidebar({
           <div className="sidebar-legal">
             <div className="sidebar-legal-links">
               <NavLink to="/privacy" onClick={onClose}>
-                Privacy
+                {t("Privacy")}
               </NavLink>
               <span aria-hidden="true">•</span>
               <NavLink to="/terms" onClick={onClose}>
-                Terms
+                {t("Terms")}
               </NavLink>
               <span aria-hidden="true">•</span>
               <span>Self-Hosted</span>
             </div>
+            <LanguageSwitcher />
             <p>This project is under nevatal.id for educational purposes.</p>
           </div>
         )}
@@ -150,12 +154,12 @@ export default function Sidebar({
       <div className="sidebar-bottom">
         <button
           className="quick-search"
-          aria-label="Find a lesson"
-          title={collapsed ? "Find a lesson" : undefined}
+          aria-label={t("Find a lesson")}
+          title={collapsed ? t("Find a lesson") : undefined}
           onClick={onSearch}
         >
           <Search size={15} />
-          <span>Find a lesson</span>
+          <span>{t("Find a lesson")}</span>
           <kbd>⌘ K</kbd>
         </button>
         <div className="profile-row">

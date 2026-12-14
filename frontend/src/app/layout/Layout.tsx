@@ -6,6 +6,7 @@ import LessonSearch from "./LessonSearch";
 import { breadcrumbsFor, pageTitleFor } from "./navigation";
 import Sidebar from "./Sidebar";
 import { LabSession } from "@/features/labs/session/LabSession";
+import { useI18n } from "@/i8n/I18nProvider";
 
 import {
   ChevronRight,
@@ -36,6 +37,7 @@ function subscribeMobile(notify: () => void) {
 export default function Layout() {
   const { user, online, ready, saveStatus, error, setError } = useWorkspace(),
     location = useLocation();
+  const { t } = useI18n();
   const [theme, setTheme] = useState(
       () => document.documentElement.dataset.theme || "light",
     ),
@@ -122,15 +124,15 @@ export default function Layout() {
   // did not recognise, including a page that did not exist.
   const crumbs = breadcrumbsFor(location.pathname);
   useEffect(() => {
-    document.title = `${pageTitleFor(location.pathname)} · Quanta`;
-  }, [location.pathname]);
+    document.title = `${t(pageTitleFor(location.pathname))} · Quanta`;
+  }, [location.pathname, t]);
   if (!ready) return <Loading label="Opening your workspace…" />;
   return (
     <div
       className={`app-shell ${sidebarCompact ? "sidebar-collapsed" : ""} ${isSimulator ? "simulator-shell" : ""}`}
     >
       <a className="skip-link" href="#main-content">
-        Skip to content
+        {t("Skip to content")}
       </a>
       {mobileMenuOpen ? (
         <button
@@ -186,11 +188,11 @@ export default function Layout() {
                         <ChevronRight size={13} aria-hidden="true" />
                       ) : null}
                       {crumb.path && !last ? (
-                        <Link to={crumb.path}>{crumb.label}</Link>
+                        <Link to={crumb.path}>{t(crumb.label)}</Link>
                       ) : last ? (
-                        <strong aria-current="page">{crumb.label}</strong>
+                        <strong aria-current="page">{t(crumb.label)}</strong>
                       ) : (
-                        <span>{crumb.label}</span>
+                        <span>{t(crumb.label)}</span>
                       )}
                     </li>
                   );

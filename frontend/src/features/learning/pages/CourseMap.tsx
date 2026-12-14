@@ -13,6 +13,7 @@ import {
 import { trackLabel, tracks } from "@/features/learning/model/catalog";
 import { trackProgress } from "@/features/learning/model/progress";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
 import {
   ArrowRight,
   BookOpen,
@@ -36,6 +37,7 @@ import "../course-map.css";
 
 export default function CourseMap() {
   const { state } = useWorkspace();
+  const { t } = useI18n();
   const [viewMode, setViewMode] = useState<"map" | "pathways" | "matrix">(
     "map",
   );
@@ -401,7 +403,7 @@ export default function CourseMap() {
                                 color: "var(--muted)",
                               }}
                             >
-                              {track.level}
+                              {t(track.level)}
                             </span>
                             <span
                               style={{
@@ -752,7 +754,7 @@ export default function CourseMap() {
                       <span>·</span>
                       <span>{conn?.stageName}</span>
                       <span>·</span>
-                      <span>{track.level}</span>
+                      <span>{t(track.level)}</span>
                     </div>
                     <h3 className="pathway-step-title">{track.title}</h3>
                     <p className="pathway-step-why">
@@ -833,7 +835,7 @@ export default function CourseMap() {
                             color: "var(--muted)",
                           }}
                         >
-                          {trackLabel(track)} · {track.level}
+                          {trackLabel(track)} · {t(track.level)}
                         </span>
                       </div>
                     </td>

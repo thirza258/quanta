@@ -1,0 +1,2775 @@
+{
+  "$schema": "./exercises.schema.json",
+  "version": 1,
+  "note": "四个实验室的实际练习(PRD§16),每个数据集都是被标注的合成固定数据或学习者生成的合成数据;模拟和假设的结果永远不是实际的性能.",
+  "modes": {
+    "guided": "带有预定义合成数据集和指令的步法练习(PRD §16,导引实验室).",
+    "research": "自由实验:运动名称可更改;学习者选择数值并报告变化(PRD§16, 研究模式).",
+    "challenge": "根据所述目标和制约因素判断的无期限转让(《人力资源开发法》§16,挑战模式)."
+  },
+  "labs": [
+    {
+      "id": "market-simulator",
+      "title": "机构市场模拟器",
+      "prd_section": "§5",
+      "purpose": "交换力学:多层次的订单本,匹配规则,竞争参与者,市场影响,拍卖和市场制造,都模拟.",
+      "related_courses": [
+        "microstructure-execution",
+        "stock-bots",
+        "rl-trading-agents"
+      ]
+    },
+    {
+      "id": "research-workbench",
+      "title": "定量研究工作",
+      "prd_section": "§6",
+      "purpose": "严谨,可复制的研究:超参数研究,巢式走前验证,实验比较,线条和模型登记.",
+      "related_courses": [
+        "statistical-foundations",
+        "stock-machine-learning",
+        "econometrics",
+        "strategy-lab"
+      ]
+    },
+    {
+      "id": "risk-lab",
+      "title": "机构风险管理实验室",
+      "prd_section": "§7",
+      "purpose": "所陈述的假设下组合的脆弱性:VAR和ES、蒙特卡洛、假设压力、因素、流动性和对口方风险。",
+      "related_courses": [
+        "portfolio-optimization",
+        "derivatives-risk",
+        "fixed-income",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "data-lab",
+      "title": "金融数据工程实验室",
+      "prd_section": "§8",
+      "purpose": "点对点财务数据:一个安全主机,拥有除名,公司行动,宇宙,摄入,质量规则,版本和行系.",
+      "related_courses": [
+        "data-hygiene",
+        "statistical-foundations",
+        "strategy-lab"
+      ]
+    }
+  ],
+  "exercises": [
+    {
+      "id": "sim-matching-rules",
+      "lab": "market-simulator",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "价格时间优先权与按比例分配相比较",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "解释价格时间优先权和按比例分配如何在同价的休息订单中分割收到的订单。",
+        "衡量匹配规则如何改变每个参与者的填充、填充率和 P&L 同样的种子和代理。"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "variables": [
+        "market.matching: 调用 price_time 或 减 减 pro_rata",
+        "制造者的规模和 half_spread_ticks",
+        "seed (以分明规则的效果与噪音)."
+      ],
+      "steps": [
+        {
+          "text": "读取默认配置,代理类型和硬度限制.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "与两个制造商、零售商和一家TWAP销售商进行短期交易,按价格时间优先。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "制造器",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "以",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "横扫",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "零售",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "price_time"
+            }
+          }
+        },
+        {
+          "text": "以亲比例分配方式运行相同的配置和种子 。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "制造器",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "以",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "横扫",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "零售",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "pro_rata"
+            }
+          }
+        },
+        {
+          "text": "阅读分析报告,排出每个参与者的填充、填充率、高峰库存和 P&L.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "翻页通过磁带,看看如何以一个价格在制作者之间分配填充。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape",
+          "query": {
+            "offset": 0,
+            "limit": 500
+          }
+        },
+        {
+          "text": "复用三种子复告各差散."
+        }
+      ],
+      "expected_outputs": [
+        "两种存储的模拟,其配置仅以下列方式不同: market.matching.",
+        "每一参与者的表格:填充数量、填充率、 max_abs_inventory 财务报告和已审计财务报表 P&L 依据每项规则。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-inputs",
+          "text": "两种配置 config_sha256 不同,其配置仅以 market.matching."
+        },
+        {
+          "id": "conservation",
+          "text": "在每份报告中,参与者的立场合计为: 0 并且每个执行代理的填充量最多都是其母体数量."
+        },
+        {
+          "id": "reported-across-seeds",
+          "text": "报告每个声称的差数至少为四个种子,每个种子都有其标志。"
+        }
+      ],
+      "failure_modes": [
+        "将不同种子或物剂进行比较,并将不同之处归结为匹配规则。",
+        "读一种子差别为总果.",
+        "模拟处理 P&L 以实际业绩表示。"
+      ],
+      "references": [
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "价格时间优先(`matching = 0`) 数据"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "赞成和反对(`matching = 1`) 数据"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "分析"
+        }
+      ]
+    },
+    {
+      "id": "sim-book-imbalance",
+      "lab": "market-simulator",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "分析订单-账簿不平衡和短期价格变动",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "从 L2 抓图中计算书本上方的不平衡( 标码大小 - 问码大小 ) / ( 标码大小 + 问码大小 ) 。",
+        "测试失衡是否预测下一个快照的中位变化,出于样本."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "variables": [
+        "output.snapshot_interval_ms 财务报告和已审计财务报表 output.snapshot_depth",
+        "零售流量强度(interval_ms, , (中文). max_lots和动力交易商的 data_delay_ms",
+        "预测的地平线,以快照形式"
+      ],
+      "steps": [
+        {
+          "text": "与制造商、零售业和有动力的商人一起进行一场会议,其中一秒L2的镜头可深入五个级别。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 11,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "output": {
+              "snapshot_interval_ms": 1000,
+              "snapshot_depth": 5
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "制造器",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "以",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "零售",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "momentum",
+                "name": "动因",
+                "interval_ms": 1000,
+                "lookback_ms": 10000,
+                "threshold_bps": 2,
+                "information": "l2"
+              }
+            ]
+          }
+        },
+        {
+          "text": "读取连续相的快照; 计算不平衡和每个相间的下个中位变化 。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots",
+          "query": {
+            "offset": 0,
+            "limit": 5000
+          }
+        },
+        {
+          "text": "与上半场的对接吻合,并在下半场进行评价;重复数种种子."
+        }
+      ],
+      "expected_outputs": [
+        "持续阶段的不平衡和下中位变化系列.",
+        "每种子的外标相关或命中率,使用地平线."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "continuous-only",
+          "text": "只有相位连续的快照才输入分析(而拍卖快照带有指示性价格)。"
+        },
+        {
+          "id": "no-lookahead",
+          "text": "每个预测只使用其时间或之前的快照;评价的一半从未用于配位."
+        },
+        {
+          "id": "seeds",
+          "text": "报告的结果至少有5个种子,其平均值和范围。"
+        }
+      ],
+      "failure_modes": [
+        "混合拍卖阶段快照,其书为呼号,交易持续.",
+        "搭配和评价 在同一快照上。",
+        "忽略空书面,其中不平衡是未定义的."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "时间和因果关系"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "视图"
+        }
+      ]
+    },
+    {
+      "id": "sim-large-order-cost",
+      "lab": "market-simulator",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "计量大宗订单的执行费用",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "衡量母订单的延误、分散成本和长期及临时影响。",
+        "将测量成本与平方根参考曲线进行比较,并解释差距."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.5"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "variables": [
+        "执行不足的代理商的母数量(例如: 1,000 改为: 20,000) 数据",
+        "其 类 risk_aversion 和切片块",
+        "制造者的规模"
+      ],
+      "steps": [
+        {
+          "text": "与制造商、零售业和销售商进行交易。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 7,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "制造器",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "以",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "零售",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "implementation_shortfall",
+                "name": "已经",
+                "side": "sell",
+                "quantity": 5000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 10,
+                "risk_aversion": 1e-05
+              }
+            ]
+          }
+        },
+        {
+          "text": "读行刑行及方根参参.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "重复使用较多的母体数量和地块成本,以反对参与。"
+        }
+      ],
+      "expected_outputs": [
+        "滑坡、散热成本、长期、临时和即时影响。",
+        "在同一参与中,对照平方根参照计算成本。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "decomposition",
+          "text": "对于每一个执行行,临时撞击等于滑动减永久撞击."
+        },
+        {
+          "id": "fill-rate",
+          "text": "每次运行报告其填充率;没有填充订单的运行报告为填充率,而不是降级。"
+        },
+        {
+          "id": "reference-assumptions",
+          "text": "比较时表示参考曲线的假设(Y= 1,从报告(A/C.5/52/L. Add. 3)中摘自。"
+        }
+      ],
+      "failure_modes": [
+        "比较不同数量、不言而喻的运行成本。",
+        "将平方根曲线视为适合这一市场;这是一个参考。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "阿尔姆格伦,R.和克里斯,N.(注:2000/ 数据2001) 数据"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "异常价格影响和流动性的临界性质"
+        }
+      ]
+    },
+    {
+      "id": "sim-twap",
+      "lab": "market-simulator",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "执行 TWAP 执行算法",
+      "estimated_minutes": 45,
+      "learning_objectives": [
+        "配置 TWAP 时间表: 父数量、窗口和等切片数 。",
+        "读取执行报告:填充率,与到达中点相对的滑坡,并分解为永久和暂时的影响.",
+        "请检查accessed implomation 的配置和种子中是否包含一个位值的位值 。"
+      ],
+      "prerequisites": [
+        "29.6",
+        "5.14"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "steps": [
+        {
+          "text": "读取默认值:代理类型,限制和拒绝代码.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "运行一个 300- 连续第二场,一个TWAP代理商出售 3,000 共享 60 和 300 单位 12 切片,对两个制造者和零售流。",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "制造器",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "以",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "横扫",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "零售",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "解读解析:TWAP代理行刑队及其参与者行.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "重放存储的配置和种子,并比较结果摘要.",
+          "endpoint": "POST /api/v1/simulator/markets/{simulation_id}/replay"
+        }
+      ],
+      "expected_outputs": [
+        "存储的模拟标记模拟, 及其结果摘要。",
+        "TWAP 处决行: 已填充 3,000 编 次 3,000,在基点上有滞后,分散成本和影响.",
+        "完全相同的重播:真实的."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "模拟及其报告说模拟:真实,带有标签."
+        },
+        {
+          "id": "slices",
+          "text": "西藏妇女行动计划的参与者提出, 12 命令 3,000 全部份额。"
+        },
+        {
+          "id": "filled",
+          "text": "执行行显示填充 = 3,000 财务报告和已审计财务报表 fill_rate = = 已经确定。 1."
+        },
+        {
+          "id": "window",
+          "text": "到达了 60,000 毫秒和最后一个填充时间不晚于 300,000 m."
+        },
+        {
+          "id": "decomposition",
+          "text": "暂时撞击等于滑动减永久撞击,在1e-以内9 bps."
+        },
+        {
+          "id": "replay",
+          "text": "重播报告内容相同:与存储结果摘要完全正确."
+        }
+      ],
+      "failure_modes": [
+        "窗口比连续会话长:时刻表会跑到结束拍卖中.",
+        "读错标注的滑行:如果伤害代理,成本为正值.",
+        "休息的流动性太少,所以切片走书,成本是书的,而不是时间表的."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "机构执行人员"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "分析"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_market_simulator_twap"
+    },
+    {
+      "id": "sim-inventory-market-maker",
+      "lab": "market-simulator",
+      "prd_item": 5,
+      "mode": "challenge",
+      "title": "采用了解存货的市场制造器",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "解释Avellaneda-Stoikov保留价格如何与库存一起引用。",
+        "制造者必须保持库存量,才能获得利润。"
+      ],
+      "prerequisites": [
+        "29.7",
+        "5.40"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "constraints": [
+        "使用一个 avellaneda_stoikov 制造者与同样的种子,零售流和执行代理作为对称制造者基准.",
+        "制造者们 max_abs_inventory 必须在或低于 1,000 股份。。",
+        "报告至少5个种子;在用于报告的种子上不得选择参数."
+      ],
+      "steps": [
+        {
+          "text": "以对称制造器,零售流和TWAP销售商运行基线.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "运行同一会话 avellaneda_stoikov 制作器;仅在调试种子上选择伽马、K和大小。",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "读每个参与者的 P&L,最高库存和填充率。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "报告两个制造者五种新鲜种子的情况"
+        }
+      ],
+      "expected_outputs": [
+        "每个种子:每个制作人 P&L, , (中文). max_abs_inventory 并充电率。",
+        "调制参数和种子 他们调制。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "inventory-bound",
+          "text": "每一个种子上报的 存货- 意识的制作者 max_abs_inventory 最多为 1,000."
+        },
+        {
+          "id": "pnl-vs-baseline",
+          "text": "恶毒 P&L 报告种子的上方为基准的旁边,并标明范围。"
+        },
+        {
+          "id": "fresh-seeds",
+          "text": "所报告的种子与调音种子脱节。"
+        }
+      ],
+      "failure_modes": [
+        "调味在种子上 用来报告。",
+        "永远不引用的制造者没有库存风险,没有 P&L:检查其填充率."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "维莱尔·阿韦拉内达,M.和S.(S.)2008) 数据"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "市场制造者"
+        }
+      ]
+    },
+    {
+      "id": "sim-auctions",
+      "lab": "market-simulator",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "比较持续交易和呼叫拍卖",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "说明一次电话拍卖如何以一个清点价格收取订单和清点。",
+        "将日内价格形成与围绕价格持续交易相比较。"
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "steps": [
+        {
+          "text": "开场拍卖会 一天之内的电话 150 和一次拍卖会的闭幕式",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 3,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20,
+              "auctions": [
+                {
+                  "at_s": 150,
+                  "call_s": 30
+                }
+              ]
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "制造器",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "以",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "零售",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "阅读会议阶段和拍卖,并附上清关价格、数量和不平衡情况。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}"
+        },
+        {
+          "text": "阅读快照:在电话中,它们带有指示性价格和音量。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        },
+        {
+          "text": "将录音带上的拍卖指纹(菜品开口,日内或收尾)与周围的连续交易进行比较.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        }
+      ],
+      "expected_outputs": [
+        "阶段顺序:开放前,开放未交叉,连续,日内调用,连续,结束拍卖.",
+        "每次拍卖的清盘价格和量,以及前后的散开."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "phases",
+          "text": "阶段包括: 预定从 150 编号"
+        },
+        {
+          "id": "one-price",
+          "text": "一次拍卖的每一份都具有拍卖的清盘价"
+        },
+        {
+          "id": "indicative",
+          "text": "呼叫报告拍摄的快照显示价格;连续的快照报告为中点。"
+        }
+      ],
+      "failure_modes": [
+        "在测量传播时将拍卖指纹算作连续交易.",
+        "将指示性价格视为一种贸易。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "召募拍卖"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "交易日数"
+        }
+      ]
+    },
+    {
+      "id": "sim-liquidity-stress",
+      "lab": "market-simulator",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "模拟市场压力期间研究流动性消耗",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "创建一个有压力的会话:一个大的单面订单,薄薄的制造者和紧紧的价格带.",
+        "测量深度、扩散和波动中断如何反应。"
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.8"
+      ],
+      "datasets": [
+        {
+          "name": "模拟市场:泉田定购本上的合成剂(无市场数据) 互联网档案馆的存檔,存档日期2013-03-02.",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "每个模拟反应都带有模拟:真实和标签,称它不是市场数据,不是预测,也不是实际表现."
+        }
+      ],
+      "constraints": [
+        "保持种子和除压力卖方以外的一切剂剂在平静和压力运行之间固定。",
+        "保持在硬度范围内: 24 探员,a 4- 小时会议, 150,000 事件。",
+        "报告引述了传播范围、最佳五级深度和每次中断。"
+      ],
+      "steps": [
+        {
+          "text": "与制造商和零售商进行冷静的谈话。",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "与一个积极的POV销售商和一个波动波段运行同一段,即: 100 bps.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "比较市场引用的分布、会话波动和中断的平均数。",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "从应力前后,期间和之后的快照中读取每面的深度.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        }
+      ],
+      "expected_outputs": [
+        "两种运行的散射和深度序列.",
+        "中断(波动拍卖或停止)造成的压力,以及时间。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "controlled",
+          "text": "两种配置仅在压力代理和波段设置上有所不同."
+        },
+        {
+          "id": "interruptions",
+          "text": "分析中的每一起波动中断都随时间而报告。"
+        },
+        {
+          "id": "no-stop",
+          "text": "事件预算上既没有停止运行(停止运行是无效的),也没有报告停止运行。"
+        }
+      ],
+      "failure_modes": [
+        "一次改变几个东西 将结果归结到其中之一",
+        "一次在活动预算上停止的运行报告为短会。"
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "价格带、波动中断和断路器"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "限制"
+        }
+      ]
+    },
+    {
+      "id": "res-bayesian-momentum",
+      "lab": "research-workbench",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "优化巴伐利亚优化动力战略(TPE)",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "运行一个树结构的Parzen Espresimation 研究 在一个动力规则的回望和阈值之上.",
+        "阅读试题,最佳试题和参数重要性,并检查试题窗口上的最佳."
+      ],
+      "prerequisites": [
+        "7.13",
+        "4.22"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "variables": [
+        "搜索空间 : lookback (整数) 21 改为: 252,(a) , threshold (单位:千美元)0 改为: 0.1) 数据",
+        "max_trials 和研究报告 seed",
+        "目标: 夏普, , (中文). sortino 或 或 时 间 cost_adjusted_return"
+      ],
+      "steps": [
+        {
+          "text": "从时间序列动力模板中创建合成数据的实验,而不运行.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "排队TPE研究. 高斯-进程优化需要PyTorch,它不是Quanta依赖,所以被拒绝;TPE是提供Bayesian优化器.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "tpe",
+            "search_space": {
+              "lookback": {
+                "type": "integer",
+                "low": 21,
+                "high": 252
+              },
+              "threshold": {
+                "type": "float",
+                "low": 0.0,
+                "high": 0.1
+              }
+            },
+            "max_trials": 30,
+            "seed": 1
+          }
+        },
+        {
+          "text": "依次阅读审判,并按其价值和地位阅读.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}/trials"
+        },
+        {
+          "text": "在实验页上打开研究.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "完成的一项研究是试验和最佳试验。",
+        "最好的试验结果 测试窗口 旁边的验证值。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "reproducible",
+          "text": "同样的种子和设置给出了相同的试验序列."
+        },
+        {
+          "id": "test-window",
+          "text": "报告阐述了最佳试验的外证(测试窗)结果,而不仅仅是其验证价值."
+        }
+      ],
+      "failure_modes": [
+        "将最佳验证值作为预期业绩报告。",
+        "请求 gp : 请求被拒绝 。 422."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M7超参数研究和比较"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "算法"
+        }
+      ]
+    },
+    {
+      "id": "res-grid-vs-tpe",
+      "lab": "research-workbench",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "比较网格搜索和TPE",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "在同一空间和预算范围内进行网格研究和TPE研究。",
+        "比较一下每个都找到好配置的速度,以及每个都多配的多配."
+      ],
+      "prerequisites": [
+        "7.13",
+        "10.10"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "variables": [
+        "算法 : grid, , (中文). random 或 或 时 间 tpe",
+        "max_trials",
+        "研究报告 seed"
+      ],
+      "steps": [
+        {
+          "text": "创建双参数网格的实验.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "网格对TPE",
+            "hypothesis": "TPE 达到网格的最佳验证 夏普 审判次数减少。",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "快速( T)",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "慢点",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": false
+          }
+        },
+        {
+          "text": "排队电网研究.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "grid",
+            "seed": 0
+          }
+        },
+        {
+          "text": "进行一个TPE研究,进行同样的试验。",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies"
+        },
+        {
+          "text": "比较一下两个研究并肩进行.",
+          "endpoint": "GET /api/v1/research/compare",
+          "query": {
+            "runs": "{grid_run_id},{tpe_run_id}"
+          }
+        },
+        {
+          "text": "打开比较页。",
+          "page": "/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "两者都研究实验和最佳价值,以及比较表.",
+        "每个算法的试验号比得上最远值."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-budget",
+          "text": "两项研究都使用相同的搜索空间和审判次数."
+        },
+        {
+          "id": "trials-counted",
+          "text": "减肥 夏普比率 以后的一次审判将研究审判算作先前的审判。"
+        }
+      ],
+      "failure_modes": [
+        "将研究与不同的空间或预算进行比较。",
+        "将TPE的一个种子与定格网进行对比."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "算法"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "贝利和洛佩斯·德普拉多(签名)2014) 数据"
+        }
+      ]
+    },
+    {
+      "id": "res-nested-walk-forward",
+      "lab": "research-workbench",
+      "prd_item": 3,
+      "mode": "guided",
+      "title": "执行嵌入式前行验证",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "设置一个内向前进的循环,在每个外培训窗口内选择一个配置.",
+        "读取每窗选题和外采样结果,不留时间渗漏."
+      ],
+      "prerequisites": [
+        "4.22",
+        "5.41"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "创建并运行一个嵌入式验证实验 : 126- 酒吧内训, 63- 栏内验证, a 5- 禁止进入",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "紧紧地走过去",
+            "hypothesis": "十字架的巢穴 外的样本 夏普 保持高于零。",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "快速( T)",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "慢点",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1,
+                "nested": {
+                  "inner_train_bars": 126,
+                  "inner_validation_bars": 63,
+                  "embargo_bars": 5
+                }
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "等跑步完成并读出结果.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "开通实验论证部分.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "每条外窗:内环所选择的配置及其测试结果.",
+        "缝合的外壳曲线和度量衡."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "no-leakage",
+          "text": "每个内置验证窗口在外置测试窗口开始前都会结束,它们之间会受到禁运."
+        },
+        {
+          "id": "selection-per-window",
+          "text": "每个外窗口记录自己的选定配置."
+        }
+      ],
+      "failure_modes": [
+        "封锁或贴标签的视野,至少与内部训练窗口(重播)相同。",
+        "阅读样本中的样本选择结果。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "巢穴步行前行(M6)"
+        }
+      ]
+    },
+    {
+      "id": "res-overfitting",
+      "lab": "research-workbench",
+      "prd_item": 4,
+      "mode": "challenge",
+      "title": "检测到在具有多种参数的战略中过于匹配",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "解释搜索多少配置充气 最佳的示例 夏普比率.",
+        "使用减肥器 夏普比率 和返回测试是否适合判断选定配置的概率。"
+      ],
+      "prerequisites": [
+        "3.5",
+        "12.10",
+        "26.10"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "constraints": [
+        "Use a grid of at least 24 configurations on synthetic data with zero drift (dataset.params.mu = 0).",
+        "在运行什么减肥前先决定 夏普比率 并且PBO会让你拒绝这个策略。",
+        "报告每个尝试的配置,包括早期运行和研究试验."
+      ],
+      "steps": [
+        {
+          "text": "创建并运行一个多参数实验.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "阅读诊断:减肥 夏普比率以及BBO和审判计数",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "读读研究报告的研究风险部分。",
+          "endpoint": "GET /api/v1/research/experiments/{experiment_id}/report"
+        }
+      ],
+      "expected_outputs": [
+        "最好的样本 夏普比率,减肥 夏普比率 和PBO(英语:PBO).",
+        "与运行前确定的阈值相对应的判决."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "thresholds-first",
+          "text": "拒绝阈值在结果前(在写时记录的假设或笔记本)说明."
+        },
+        {
+          "id": "trial-count",
+          "text": "判决中列出了通货紧缩案所计算的审判次数。"
+        }
+      ],
+      "failure_modes": [
+        "报告最佳实例 夏普比率 而不包括背后的审判次数。",
+        "重新用新的电网运行 直到有东西经过。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "贝利和洛佩斯·德普拉多(签名)2014) 数据"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "贝利、博尔温、洛佩斯·德普拉多和朱(签名)2017) 数据"
+        }
+      ]
+    },
+    {
+      "id": "res-regime-stability",
+      "lab": "research-workbench",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "比较市场体制的模型稳定性",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "生成与系统切换的合成路径,并将规则的结果与单机制路径的结果进行比较.",
+        "读取走过的窗口和替代路径作为稳定的证据。"
+      ],
+      "prerequisites": [
+        "3.37",
+        "7.19"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "variables": [
+        "dataset.params.model: 自动调试 gbm 或 或 时 间 regime (亦请参看第2章) merton 或 或 时 间 heston) 数据",
+        "dataset.params.seed",
+        "validation.train_bars 财务报告和已审计财务报表 test_bars"
+      ],
+      "steps": [
+        {
+          "text": "运行一个几何布朗运动路径上的实验.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "叉开它,并切换到数据集模型到政权.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "运行叉子.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "比较两个运行的前进窗口和替代路径.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "双流的每个窗口的样本结果。",
+        "成果在替代路径上的传播。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-rule",
+          "text": "两者运行都使用相同的策略,网格,成本和验证设置."
+        },
+        {
+          "id": "per-window",
+          "text": "每个走过的窗口都报告稳定性,而不仅是总的稳定性。"
+        }
+      ],
+      "failure_modes": [
+        "将策略和数据一起改变",
+        "称合成政权道路为历史."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "替代市场途径"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "走开"
+        }
+      ]
+    },
+    {
+      "id": "res-reproduce",
+      "lab": "research-workbench",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "重现其存储元数据中的实验",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "命名一个运行的源头冻结:规格,数据集版本,策略版本,代码修订和环境.",
+        "重写已保存的元数据并读取判决。"
+      ],
+      "prerequisites": [
+        "4.8",
+        "25.5"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "登记合成数据的实验并运行.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "可复制的交叉",
+            "hypothesis": "A. 国家 20/ 数据150 移动平均交叉比现金多,成本比现金多。",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "快速( T)",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "慢点",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "等待运行完成;读取其来源和结果摘要.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "重现运行:在读取的数据集版本上相同的冷冻规格.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "读其复制(自序)及判.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "打开实验的源头部分。",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "一种复制的复制品 将原作命名于 rerun_of.",
+        "复制判决相同,每输入一个字都一样"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kind",
+          "text": "繁殖有种繁殖, rerun_of 原始运行的ID。"
+        },
+        {
+          "id": "pinned",
+          "text": "复制品的 spec.dataset_version 将原读的数据集版本命名。"
+        },
+        {
+          "id": "identical",
+          "text": "判决相同: output_identical 是真的,而且,我们 changed_inputs 空的,请检查url=值 (帮助)."
+        },
+        {
+          "id": "same-result",
+          "text": "复制品的 result_sha256 等于原样。"
+        }
+      ],
+      "failure_modes": [
+        "重播而不是复制:一个重播读取了当前数据.",
+        "改变后的战略登记了新的战略版本;判决后将其命名。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M2 复制和叉"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "证明和复制"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_research_workbench_reproduce"
+    },
+    {
+      "id": "res-transaction-costs",
+      "lab": "research-workbench",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "调查交易成本如何影响战略选择",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "显示选中的配置如何随着成本上升而变化 。",
+        "使用成本压力结果来指定战略失败的成本水平."
+      ],
+      "prerequisites": [
+        "4.27",
+        "10.8"
+      ],
+      "datasets": [
+        {
+          "name": "实验数据集设置产生的合成价格路径(几何布朗运动,种子) 42, , (中文). 3 年份)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "运行会从存储的设置中重新生成路径, 因此复制会读取相同的条, 这不是历史数据 。"
+        }
+      ],
+      "constraints": [
+        "将数据、战略和网格固定;只变化 commission_bps 财务报告和已审计财务报表 slippage_bps.",
+        "报告选定配置及其外抽样结果,费用为三个或三个以上。",
+        "指定断面均匀成本, 或者说在测试的区域内没有发现任何成本 。"
+      ],
+      "steps": [
+        {
+          "text": "以默认成本运行实验.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "用更高的成本叉开,并运行每个叉.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "读取每次运行的交易成本压力。",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "比较一下运行情况。",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "所选配置及其在每个成本水平上的周转量。",
+        "抽样结果降低到零的成本水平。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "fixed-inputs",
+          "text": "只有成本设置在运行时有所不同."
+        },
+        {
+          "id": "turnover",
+          "text": "每个级别在净结果旁边报告更替情况。"
+        }
+      ],
+      "failure_modes": [
+        "以零成本选择配置,只强调这一个.",
+        "比较配置时忽略了周转."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "交易费用压力"
+        }
+      ]
+    },
+    {
+      "id": "risk-historical-vs-parametric",
+      "lab": "risk-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "比较历史的 VAR 和参数VAR",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "通过历史模拟和在同一回程历史上使用参数化的普通方法计算出一天的VAR和ES.",
+        "解释为什么两者不同,以及每个假设都作出哪些假设.",
+        "请检查date=中的日期值 (帮助) 报告可按其配置和种子复制."
+      ],
+      "prerequisites": [
+        "2.25",
+        "2.40"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "装入合成组合 。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "计算报告的历史和参数方法 95% 财务报告和已审计财务报表 99%.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "重算同一报告.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "将两个报告并排在一起。",
+          "endpoint": "GET /api/v1/risk/reports/compare",
+          "query": {
+            "ids": [
+              "{report_id}",
+              "{second_report_id}"
+            ]
+          }
+        }
+      ],
+      "expected_outputs": [
+        "以净值和基准货币表示的VAR和ES,既用于方法,也用于置信水平。",
+        "两份配置摘要和数字相同的报告。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "报告说: 真实和自然 simulated_hypothetical."
+        },
+        {
+          "id": "both-methods",
+          "text": "这两种方法都是在以下两个阶段计算出来的: 756- 返回样本在 95% 财务报告和已审计财务报表 99%."
+        },
+        {
+          "id": "es-at-least-var",
+          "text": "对于每种方法和级别,ES至少是VAR."
+        },
+        {
+          "id": "var-rises",
+          "text": "对于每一种方法, 99% 甚高频值 95% 瓦鲁。"
+        },
+        {
+          "id": "reproducible",
+          "text": "第二次报告的同样内容 config_sha256 和同一个VAR区。"
+        },
+        {
+          "id": "compared",
+          "text": "比较列出了历史和参数VAR at 99% 报告。"
+        }
+      ],
+      "failure_modes": [
+        "解读VAR是最差的损失:ES描述其尾巴外侧.",
+        "比较根据不同历史或地平线计算的方法。",
+        "呈现合成组合的VAR作为真实曝光."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "瓦尔和欧语"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "合成的固定器"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_risk_lab_historical_vs_parametric"
+    },
+    {
+      "id": "risk-monte-carlo",
+      "lab": "risk-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "实施蒙特卡洛组合模拟",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "以普通的, Student t 和 riottrap 模型模拟组合返回 。",
+        "读蒙特卡洛·瓦R和ES 时速自信,检查种子。"
+      ],
+      "prerequisites": [
+        "2.34",
+        "28.6"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "装入合成组合 。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "用蒙特卡洛的方法和布洛克的靴子来计算报告",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "parametric",
+                "monte_carlo"
+              ],
+              "horizon_days": 10,
+              "monte_carlo": {
+                "model": "block_bootstrap",
+                "simulations": 5000
+              },
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "读读蒙特卡洛区段及其间隔.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        },
+        {
+          "text": "复以别种与比.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "蒙特卡洛·瓦雷和ES各级都有其信任间隔.",
+        "模拟损失分布总结."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "seeded",
+          "text": "同样的种子给出了相同的蒙特卡洛数字."
+        },
+        {
+          "id": "intervals",
+          "text": "蒙特卡洛的每个数字都按其间隔报告。"
+        }
+      ],
+      "failure_modes": [
+        "模拟太少了 99% 尾巴: 很少的画落到它之外.",
+        "比较a 10- 白天蒙特卡洛·瓦尔与一名 1- 日记历史VAR。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "蒙特卡洛"
+        }
+      ]
+    },
+    {
+      "id": "risk-correlation-breakdown",
+      "lab": "risk-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "在关联分解下评价组合",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "应用假设情景,将每个对偶的关联设定为一个值和比例波动。",
+        "比较下划线和不紧凑的参数VAR,并解释短位的效果."
+      ],
+      "prerequisites": [
+        "2.26",
+        "2.5"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "variables": [
+        "shocks.correlation (单位:千美元)−1 改为: 1) 数据",
+        "shocks.volatility (a) 多重性",
+        "信任水平"
+      ],
+      "steps": [
+        {
+          "text": "读取假设模板,包括关联分解.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "从模板创建情景,然后是变体.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "计算每个情景的报告。",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "比较报告强调的VAR。",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "以未经证实的参数进行测试的每个相关值的值。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "hypothetical",
+          "text": "每一种情况都是假设的,而且都是这样说。"
+        },
+        {
+          "id": "one-change",
+          "text": "每个变体都会从模板中改变一个震动."
+        }
+      ],
+      "failure_modes": [
+        "读作假设情景作为预测或历史剧集."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "压力很大"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "假设"
+        }
+      ]
+    },
+    {
+      "id": "risk-liquidity-adjusted",
+      "lab": "risk-lab",
+      "prd_item": 4,
+      "mode": "research",
+      "title": "计量经流动性调整的损失",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "将散幅成本和市场影响加到VAR(按流动性调整的VAR)中。",
+        "衡量按参与率清理每个职位所需的天数。"
+      ],
+      "prerequisites": [
+        "2.26",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "variables": [
+        "liquidity.participation",
+        "liquidity.spread_multiple",
+        "liquidity.impact_coefficient"
+      ],
+      "steps": [
+        {
+          "text": "装入合成组合 。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "用固定的流动性输入计算报告.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "liquidity": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "改变参与率,再计算一次",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "比较流动性部分。",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "低价、散热成本、影响成本和每一地点清算天数。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "recorded",
+          "text": "每份报告都记录其流动性假设。"
+        },
+        {
+          "id": "days",
+          "text": "随着参与率的上升,清算天数会减少。"
+        }
+      ],
+      "failure_modes": [
+        "将没有流动资金投入的位子视为可以自由清算."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "A. Bangia, F. X. Diebold, T. Schuermann和J. D. Stroughair 互联网档案馆的存檔,存档日期2013-12-21."
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "流动性(M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-factor-decomposition",
+      "lab": "risk-lab",
+      "prd_item": 5,
+      "mode": "guided",
+      "title": "进行因子风险分解",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "英 语s , 简称计数i 数据分钟a 包括未缴摊款,不论能否收到。计数e 数据 f 时尚a 包括未缴摊款,不论能否收到。3个P-4计数零 级r (韩语) e 数据ưμ㼯A页:1零 级s , 简称欧r (韩语)e 数据s , 简称 f 时尚r (韩语)零 级分钟 r (韩语)e 数据计数欧r (韩语)n 时 汉字i 数据s , 简称计数零 级r (韩语)y 语气 a 包括未缴摊款,不论能否收到。n 时d 数据 d 数据e 数据3个P-4零 级分钟页:1零 级s , 简称e 数据 5 个a 包括未缴摊款,不论能否收到。r (韩语)i 数据a 包括未缴摊款,不论能否收到。n 时3个P-4e 数据 i 数据n 时计数零 级 f 时尚a 包括未缴摊款,不论能否收到。3个P-4计数零 级r (韩语) a 包括未缴摊款,不论能否收到。n 时d 数据 r (韩语)e 数据s , 简称i 数据d 数据欧a 包括未缴摊款,不论能否收到。升 级 3个P-4零 级n 时计数r (韩语)i 数据3个P-4欧计数i 数据零 级n 时s , 简称.",
+        "检查捐款总额与差额总额之和。"
+      ],
+      "prerequisites": [
+        "2.23",
+        "2.24"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "steps": [
+        {
+          "text": "装入合成组合 。",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "与合成因子的因子部分一起计算报告.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "factors": {}
+            }
+          }
+        },
+        {
+          "text": "阅读接触、贡献和R2。",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "每种因素的接触、差异和波动的促成因素以及R2."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "sums",
+          "text": "因素和剩余缴款与差额总额之和。"
+        },
+        {
+          "id": "labelled",
+          "text": "系数数据被标注为合成数据。"
+        }
+      ],
+      "failure_modes": [
+        "将估计的暴露值读作已知的敏感性。"
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "因素风险(M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-counterparty-stress",
+      "lab": "risk-lab",
+      "prd_item": 6,
+      "mode": "research",
+      "title": "分析压力下对口方暴露",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "模拟预期和今后可能发生的净值和抵押品风险。",
+        "衡量错误路径风险和因素关联如何改变CVA。"
+      ],
+      "prerequisites": [
+        "30.6",
+        "30.7"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "variables": [
+        "counterparty.factor_correlation",
+        "counterparty.wrong_way.spread_multiplier",
+        "担保 threshold 风险和风险差值期"
+      ],
+      "steps": [
+        {
+          "text": "与定点器的对决方和网格组合计算报告.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "counterparty": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "提高误道乘数,再计算.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "比较EE,PFE和CVA.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "每套净值计的EE、PFE和CVA,有和没有错误的路面风险。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "netting",
+          "text": "每一净额计算都报告其总正值和净值收益与所接触的净额计算值相邻。"
+        },
+        {
+          "id": "educational",
+          "text": "该部分被贴上简化教育模式的标签。"
+        }
+      ],
+      "failure_modes": [
+        "解读教育模式的CVA为监管人物."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "对应方接触(M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-multi-factor-scenario",
+      "lab": "risk-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "构建多要素组合压力假设",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "将股本、利率、分布、FX和商品冲击结合起来,形成一个连贯的假设情景。",
+        "将假设损失归因于位置和冲击。"
+      ],
+      "prerequisites": [
+        "2.26",
+        "30.2"
+      ],
+      "datasets": [
+        {
+          "name": "合成多资产组合(种子) 11) 数据",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "制造工具、价格和汇率 756 种子日回报;不是真实持有,也不是历史。"
+        }
+      ],
+      "constraints": [
+        "设想方案是假设的,并记录其来源和方法。",
+        "使用至少四种带有显式单位的冲击类型.",
+        "假设损失必须超过 99% 历史的VAR;解释是什么冲击驱动它."
+      ],
+      "steps": [
+        {
+          "text": "读取模板及其单位.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "创建情景。",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "以情景计算报告。",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "读取假想部分的每个位置损失.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "设想 P&L 位置和震动,在 99% 瓦鲁。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "units",
+          "text": "单位中每一次冲击都给出情景API文档."
+        },
+        {
+          "id": "attribution",
+          "text": "位置的每个位置 P&L 假设情况合计数 P&L."
+        }
+      ],
+      "failure_modes": [
+        "将基点和分数混合在震荡大小中."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "震荡和单位"
+        }
+      ]
+    },
+    {
+      "id": "data-delisted-universe",
+      "lab": "data-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "构建一个带有已除名证券的历史权益数据集",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "将证券在安全主机上除名 这样历史就不仅仅是幸存者",
+        "读一下除名的回信 以及为什么被报告,而不是被放弃"
+      ],
+      "prerequisites": [
+        "4.10",
+        "25.4"
+      ],
+      "datasets": [
+        {
+          "name": "合成股票固定(种子) 7: 8家化妆公司结束 756 届会",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "计划事件:分拆,反向分拆,股利,滴滴变化,股利,破产除名,重述和迟上市."
+        }
+      ],
+      "steps": [
+        {
+          "text": "装上合成的固定装置",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "破产后列出安全主机.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities",
+          "query": {
+            "as_of": "2022-06-01"
+          }
+        },
+        {
+          "text": "读取 SYN.E系列及其除名.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "打开时间点页面。",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "合成-秒 - 合成-秒0005 列于清单的除名名单 2021- 说吧09- 说吧24 带一个 −100% 除名返还。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kept",
+          "text": "师傅还列出Syn-sec.0005 除名后,地位从名单上除名。"
+        },
+        {
+          "id": "ends",
+          "text": "其系列结束于 2021- 说吧09- 说吧23,最后的会话。"
+        }
+      ],
+      "failure_modes": [
+        "仅从今天的上市证券构建宇宙."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "除名"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "宇宙和身份"
+        }
+      ]
+    },
+    {
+      "id": "data-index-constituents",
+      "lab": "data-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "历史日期索引成分的重建",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "重建宇宙成员 在一个日期,从成员事件。",
+        "解释在即时成员中宣布的除名、迟列名和除名。"
+      ],
+      "prerequisites": [
+        "4.10",
+        "2.21"
+      ],
+      "datasets": [
+        {
+          "name": "合成股票固定(种子) 7: 8家化妆公司结束 756 届会",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "计划事件:分拆,反向分拆,股利,滴滴变化,股利,破产除名,重述和迟上市."
+        }
+      ],
+      "steps": [
+        {
+          "text": "装上合成的固定装置",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "在晚上市加入前读取宇宙SYN-BROAD.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-24"
+          }
+        },
+        {
+          "text": "晚上市当天读吧",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-25"
+          }
+        },
+        {
+          "text": "在破产除名前的最后一场比赛读出来.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-23"
+          }
+        },
+        {
+          "text": "除名日读.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-24"
+          }
+        },
+        {
+          "text": "在宣布的驱逐生效前一天读取。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-20"
+          }
+        },
+        {
+          "text": "于除去生效日期读之.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-21"
+          }
+        },
+        {
+          "text": "请检查date=中的日期值 (帮助) 点对时页.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "七名成员在 2021- 说吧03- 说吧24 和8号 2021- 说吧03- 说吧25 (syn-sec - ) (syn-sec - ) (syn-sec -0007 )),\"(\"加盟\").",
+        "合成-秒 - 合成-秒0005 成员 2021- 说吧09- 说吧23 而不是在开始 2021- 说吧09- 说吧24.",
+        "合成-秒 - 合成-秒0002 成员 2022- 说吧04- 说吧20 而不是在开始 2022- 说吧04- 说吧21."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "每个宇宙的反应都说合成:是的."
+        },
+        {
+          "id": "late-listing",
+          "text": "合成-秒 - 合成-秒0007 正在缺勤时 2021- 说吧03- 说吧24 并提交日期 2021- 说吧03- 说吧25."
+        },
+        {
+          "id": "delisting",
+          "text": "合成-秒 - 合成-秒0005 显示于 2021- 说吧09- 说吧23 缺席 2021- 说吧09- 说吧24."
+        },
+        {
+          "id": "announced-removal",
+          "text": "合成-秒 - 合成-秒0002 显示于 2022- 说吧04- 说吧20,在宣布删除之后,并缺席 2022- 说吧04- 说吧21."
+        },
+        {
+          "id": "counts",
+          "text": "6天的会员是 7, , (中文). 8, , (中文). 8, , (中文). 7, , (中文). 7 财务报告和已审计财务报表 6."
+        }
+      ],
+      "failure_modes": [
+        "取消其宣布日而不是生效日期的担保。",
+        "利用今天的成员来渡过过去(幸存者偏见)。",
+        "传承天真时间:API拒绝ISO时间无区."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "宇宙和身份"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "合成的固定器"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_index_constituents"
+    },
+    {
+      "id": "data-lookahead",
+      "lab": "data-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "检测财务数据集中的头部偏差",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "区分一个事实的时期 从它出版时。",
+        "查找重报后的数字, 并显示重报前已知的内容 。"
+      ],
+      "prerequisites": [
+        "2.21",
+        "34.8"
+      ],
+      "datasets": [
+        {
+          "name": "合成股票固定(种子) 7: 8家化妆公司结束 756 届会",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "计划事件:分拆,反向分拆,股利,滴滴变化,股利,破产除名,重述和迟上市."
+        }
+      ],
+      "variables": [
+        "as_of",
+        "security_id 意见的范畴"
+      ],
+      "steps": [
+        {
+          "text": "装上合成的固定装置",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "读取syn-sec-0006的2021Q2 EPS,已知日期有好几个.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations",
+          "query": {
+            "security_id": "syn-sec-0006",
+            "field": "eps",
+            "as_of": "2021-09-01"
+          }
+        },
+        {
+          "text": "与重述后已知的值相比 。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations"
+        }
+      ],
+      "expected_outputs": [
+        "原版和重版的EPS,每集的瞬间都变得可见."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "as-known",
+          "text": "每个答复只使用其公布的修订。 as_of 即时."
+        }
+      ],
+      "failure_modes": [
+        "加入最近对过去每一日期的修订。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "时标语义"
+        }
+      ]
+    },
+    {
+      "id": "data-adjustments",
+      "lab": "data-lab",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "实施分红和红利调整",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "将分红和红利调整从原价中向后应用.",
+        "请检查access-date=中的日期值 (帮助) 动作已知前的视图是原始序列."
+      ],
+      "prerequisites": [
+        "5.33",
+        "8.8"
+      ],
+      "datasets": [
+        {
+          "name": "合成股票固定(种子) 7: 8家化妆公司结束 756 届会",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "计划事件:分拆,反向分拆,股利,滴滴变化,股利,破产除名,重述和迟上市."
+        }
+      ],
+      "steps": [
+        {
+          "text": "装上合成的固定装置",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "读取 syn-sec -0001其原生和分型调整的系列 2: 调用1 分头。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series",
+          "query": {
+            "view": "split_adjusted"
+          }
+        },
+        {
+          "text": "阅读按红利调整的和总回报的视图。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "列出某一日期已知的公司行动。",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/actions"
+        },
+        {
+          "text": "比较探索者页面上的视图 。",
+          "page": "/data-lab/explorer"
+        }
+      ],
+      "expected_outputs": [
+        "原始和调整的系列,带有应用动作代号."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "ratio",
+          "text": "拆分前,拆分调整后的价款为原价除以 2."
+        },
+        {
+          "id": "as-of",
+          "text": "分拆公布前的某一天的视图是原始系列."
+        }
+      ],
+      "failure_modes": [
+        "以公开前的动作调整 。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "调整后视图"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "时点数据"
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "lab": "data-lab",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "建造一个OHLCV摄入管道",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "给每日的酒吧提供CSV 进行计程检查 时区正常化和死信",
+        "继续停工 停止检查。"
+      ],
+      "prerequisites": [
+        "7.3",
+        "25.2"
+      ],
+      "datasets": [
+        {
+          "name": "由学习者撰写的合成 OHLCV CSV, 上传为合成=真",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "note": "仅上传您生成的数据; 它被标记为合成 。"
+        }
+      ],
+      "variables": [
+        "page_rows",
+        "时区和列映射",
+        "CSV 中注入的断层"
+      ],
+      "steps": [
+        {
+          "text": "上传 CSV 为一个新数据集 。",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "我的巴巴,我给你的",
+            "symbol": "SYN.X",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "读读工作:国家,统计和检查站.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}"
+        },
+        {
+          "text": "暂停就恢复",
+          "endpoint": "POST /api/v1/data/jobs/{job_id}/resume"
+        },
+        {
+          "text": "打开摄入页.",
+          "page": "/data-lab/ingestion"
+        }
+      ],
+      "expected_outputs": [
+        "已完成的工作、其统计数据和登记的数据集版本。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "accounted",
+          "text": "行读取的行数等于接受的行数加上死字加丢弃的重复数."
+        }
+      ],
+      "failure_modes": [
+        "时标没有区和时区设置:被拒为天真."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "摄入量(M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-duplicates",
+      "lab": "data-lab",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "检测重复和不一致的市场记录",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "告诉一个从相冲突的记录(一纸废文)中复制的字。",
+        "执行质量规则,并读取他们的发现."
+      ],
+      "prerequisites": [
+        "25.3",
+        "7.3"
+      ],
+      "datasets": [
+        {
+          "name": "每日条条的六巴合成CSV(制价),并有一份精确的重复(2024- 说吧01- 说吧03和一张相互矛盾的记录 (单位:千美元)2024- 说吧01- 说吧04, 不同的关口)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "content": "date,open,high,low,close,volume\n2024-01-02,10.00,10.40,9.90,10.20,1000\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-04,10.50,10.70,10.30,10.40,900\n2024-01-04,10.50,10.70,10.30,10.45,900\n2024-01-05,10.40,10.80,10.35,10.70,1100\n",
+          "note": "上传内容为请求正文。 CSV 死信为它的文件行命名: 标题为行 1."
+        }
+      ],
+      "steps": [
+        {
+          "text": "上传CSV作为合成数据集,其日期在协调世界时读取.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "dupes (双胞胎)",
+            "symbol": "SYN.D2",
+            "timezone": "UTC",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "读一下这份工作枯燥的书信和他们的原因",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}/dead-letters"
+        },
+        {
+          "text": "运行数据集的质量规则 。",
+          "endpoint": "POST /api/v1/data/datasets/{dataset_id}/quality"
+        },
+        {
+          "text": "打开质量页面。",
+          "page": "/data-lab/quality"
+        }
+      ],
+      "expected_outputs": [
+        "完成的工作:读了六行,接受了四条条,一个完全重复的投放,一个死信.",
+        "一个 duplicate_conflict 空信为 SYN.D2 打开 2024- 说吧01- 说吧04 ,将保留行和不同字段命名(接近)。",
+        "复制规则通过的新数据集上的质量运行,因为冲突从未到达数据集."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "新数据集被标注为合成数据."
+        },
+        {
+          "id": "dropped",
+          "text": "工作是. 工作是. 工作是. 工作是. duplicates_dropped 已经 1 其接受的计数是 4."
+        },
+        {
+          "id": "conflict",
+          "text": "唯一一纸死信是有道理的 duplicate_conflict线条 6 名称行 5,第一个记录(接近) 10.40),作为保持和关闭的,与不同的领域."
+        },
+        {
+          "id": "accounted",
+          "text": "已读行数( E)6相等的公认栏,加上死字加上掉的重复。"
+        },
+        {
+          "id": "clean",
+          "text": "质量运行的重复规则通过摄入版本."
+        }
+      ],
+      "failure_modes": [
+        "保持冲突最后记录:第一纪录获胜."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "验证和正常化"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "质量规则"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_duplicates"
+    },
+    {
+      "id": "data-reproduce-old-version",
+      "lab": "data-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "使用旧数据集版本重现历史策略",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "将一个研究运行到一个不可改变的数据集版本并复制它。",
+        "显示更新的数据集版本不会改变旧的数据集返回的内容 。"
+      ],
+      "prerequisites": [
+        "25.5",
+        "4.8"
+      ],
+      "datasets": [
+        {
+          "name": "合成股票固定(种子) 7: 8家化妆公司结束 756 届会",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "计划事件:分拆,反向分拆,股利,滴滴变化,股利,破产除名,重述和迟上市."
+        }
+      ],
+      "constraints": [
+        "运行策略 在宇宙的快照 固定商店。",
+        "复制必须读取被绑定的快照版本,并完全相同.",
+        "给自己合成的条条带两个版本 并用 diff 和 系列显示? 版本转换 1 不变。"
+      ],
+      "steps": [
+        {
+          "text": "进行一个实验 合成-秒。0001 截至2004年12月31日的叙利亚-布罗阿德 2022- 说吧12- 说吧30.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs",
+          "body": {
+            "store": {
+              "dataset_id": "{dataset_id}",
+              "universe": "SYN-BROAD",
+              "as_of": "2022-12-30",
+              "view": "total_return",
+              "security_id": "syn-sec-0001"
+            }
+          }
+        },
+        {
+          "text": "重现运行。",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "diff 2 版本的摄入数据集.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/diff"
+        },
+        {
+          "text": "打开版本页面。",
+          "page": "/data-lab/versions"
+        }
+      ],
+      "expected_outputs": [
+        "相同的复制和diff 命名更改的记录。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "pinned",
+          "text": "复制人的名字是相同的快照版本 id和SHA -256."
+        },
+        {
+          "id": "identical",
+          "text": "判决相同。"
+        }
+      ],
+      "failure_modes": [
+        "重运行(当前数据)而不是复制(绑定数据)."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "研究宇宙的宇宙"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "diff( M5) 版本( 微调)"
+        }
+      ]
+    },
+    {
+      "id": "data-raw-vs-total-return",
+      "lab": "data-lab",
+      "prd_item": 8,
+      "mode": "research",
+      "title": "比较原始价格和总回报回程测试",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "解释股息和分红如何扭曲原始价格回溯测试.",
+        "使用同样的原始和全返程快照策略并进行比较."
+      ],
+      "prerequisites": [
+        "4.10",
+        "5.33"
+      ],
+      "datasets": [
+        {
+          "name": "合成股票固定(种子) 7: 8家化妆公司结束 756 届会",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "计划事件:分拆,反向分拆,股利,滴滴变化,股利,破产除名,重述和迟上市."
+        }
+      ],
+      "variables": [
+        "视图 : raw, , (中文). split_adjusted, , (中文). dividend_adjusted 或 或 时 间 total_return",
+        "security_id"
+      ],
+      "steps": [
+        {
+          "text": "以原景快照的合成秒来运行策略.0001.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "运行在全返景.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "比较一下这两条跑道",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "两者的度量衡和调整所产生的差异。"
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-spec",
+          "text": "两者运行都使用相同的实验;只有视图不同."
+        }
+      ],
+      "failure_modes": [
+        "原始系列读作分数 50% 损失。"
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "`total_return`"
+        }
+      ]
+    }
+  ]
+}

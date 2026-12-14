@@ -1,0 +1,69 @@
+{
+  "defaultLocale": "en",
+  "siteUrl": "https://quant.nevatal.id",
+  "locales": {
+    "en": {
+      "label": "English",
+      "nativeLabel": "English",
+      "direction": "ltr",
+      "pathSegment": "",
+      "hreflang": "en",
+      "ogLocale": "en_US",
+      "indexable": true
+    },
+    "ru": {
+      "label": "Russian",
+      "nativeLabel": "Русский",
+      "direction": "ltr",
+      "pathSegment": "ru",
+      "hreflang": "ru",
+      "ogLocale": "ru_RU",
+      "indexable": true
+    },
+    "id": {
+      "label": "Indonesian",
+      "nativeLabel": "Bahasa Indonesia",
+      "direction": "ltr",
+      "pathSegment": "id",
+      "hreflang": "id",
+      "ogLocale": "id_ID",
+      "indexable": true
+    },
+    "ja": {
+      "label": "Japanese",
+      "nativeLabel": "日本語",
+      "direction": "ltr",
+      "pathSegment": "ja",
+      "hreflang": "ja",
+      "ogLocale": "ja_JP",
+      "indexable": true
+    },
+    "es": {
+      "label": "Spanish",
+      "nativeLabel": "Español",
+      "direction": "ltr",
+      "pathSegment": "es",
+      "hreflang": "es",
+      "ogLocale": "es_ES",
+      "indexable": true
+    },
+    "zh-CN": {
+      "label": "Mandarin Chinese",
+      "nativeLabel": "简体中文",
+      "direction": "ltr",
+      "pathSegment": "zh-cn",
+      "hreflang": "zh-CN",
+      "ogLocale": "zh_CN",
+      "indexable": true
+    },
+    "hi": {
+      "label": "Hindi",
+      "nativeLabel": "हिन्दी",
+      "direction": "ltr",
+      "pathSegment": "hi",
+      "hreflang": "hi",
+      "ogLocale": "hi_IN",
+      "indexable": true
+    }
+  }
+}

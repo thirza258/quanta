@@ -1,0 +1,2775 @@
+{
+  "$schema": "./exercises.schema.json",
+  "version": 1,
+  "note": "Latihan praktis untuk empat laboratorium (PRD 's16). Setiap data adalah fixture sintetis atau data sintetis yang dihasilkan oleh para pelajar; simulasi dan hasil hipotetis tidak pernah benar-benar berhasil.",
+  "modes": {
+    "guided": "Langkah-by@-@ langkah latihan dengan sebelumnya didefinisikan dataset sintetis dan instruksi (PRD 's16, Lab Guided).",
+    "research": "Eksperimen bebas: nama-nama latihan apa yang harus bervariasi; pelajar memilih nilai-nilai dan laporan apa yang berubah (PRD 's16, Research Mode).",
+    "challenge": "Tugas-tugas berakhir dinilai terhadap objek yang dinyatakan dan batasan (PRD 's16, Modus Tantangan)."
+  },
+  "labs": [
+    {
+      "id": "market-simulator",
+      "title": "Simulator Pasar Institusional",
+      "prd_section": "§5",
+      "purpose": "Mekanika pertukaran: buku urutan multi- tingkat, aturan yang cocok, peserta bersaing, dampak pasar, lelang dan pembuatan pasar, semua disimulasikan.",
+      "related_courses": [
+        "microstructure-execution",
+        "stock-bots",
+        "rl-trading-agents"
+      ]
+    },
+    {
+      "id": "research-workbench",
+      "title": "Research Workbene Quantatif",
+      "prd_section": "§6",
+      "purpose": "Riporous, reproduksi penelitian: studi hyperparameter, bersarang walk- maju validasi, perbandingan percobaan, garis keturunan dan sebuah model registry.",
+      "related_courses": [
+        "statistical-foundations",
+        "stock-machine-learning",
+        "econometrics",
+        "strategy-lab"
+      ]
+    },
+    {
+      "id": "risk-lab",
+      "title": "Lab Manajemen Resiko Institusional",
+      "prd_section": "§7",
+      "purpose": "Kerapuhan portfolio di bawah asumsi yang menyatakan: VAR dan ES, Monte Carlo, stres hipotetis, faktor, likuiditas dan risiko counterparty.",
+      "related_courses": [
+        "portfolio-optimization",
+        "derivatives-risk",
+        "fixed-income",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "data-lab",
+      "title": "Lab Teknik Data Keuangan",
+      "prd_section": "§8",
+      "purpose": "Data keuangan dalam waktu dekat: seorang ahli keamanan dengan daya tarik, aksi perusahaan, alam semesta, kemacetan, aturan kualitas, versi dan garis keturunan.",
+      "related_courses": [
+        "data-hygiene",
+        "statistical-foundations",
+        "strategy-lab"
+      ]
+    }
+  ],
+  "exercises": [
+    {
+      "id": "sim-matching-rules",
+      "lab": "market-simulator",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "Bandingkan prioritas price- waktu terhadap alokasi pro-rata",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Jelaskan bagaimana prioritas utama dan alokasi pro- rata membagi urutan masuk antara perintah istirahat dengan harga yang sama.",
+        "Mengukur bagaimana aturan yang cocok berubah setiap peserta mengisi, mengisi tingkat dan P&L untuk benih dan agen yang sama."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "variables": [
+        "market.matching: price_time atau pro_rata",
+        "Ukuran pembuat dan half_spread_ticks",
+        "seed (memisahkan efek aturan dari kebisingan)"
+      ],
+      "steps": [
+        {
+          "text": "Baca konfigurasi baku, jenis agen dan batas keras.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "Jalankan sesi singkat dengan dua pembuat, aliran ritel dan satu penjual TWAP di bawah prioritas pribadi-waktu.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "pembuat",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "sebagai",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "trip",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "ritel",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "price_time"
+            }
+          }
+        },
+        {
+          "text": "Jalankan konfigurasi dan benih identik dengan alokasi pro-rata.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "pembuat",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "sebagai",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "trip",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "ritel",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ],
+            "market": {
+              "matching": "pro_rata"
+            }
+          }
+        },
+        {
+          "text": "Baca laporan analisis dan bariskan setiap peserta mengisi, mengisi tingkat, puncak inventaris dan P&L.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Halaman melalui kaset untuk melihat bagaimana mengisi pada satu harga dibagi antara pembuat.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape",
+          "query": {
+            "offset": 0,
+            "limit": 500
+          }
+        },
+        {
+          "text": "Ulangi dengan tiga biji lagi dan laporkan penyebaran setiap perbedaan."
+        }
+      ],
+      "expected_outputs": [
+        "Dua simulasi yang disimpan yang konfigurasi berbeda hanya dalam market.matching.",
+        "Tabel per peserta: kuantitas yang diisi, tingkat isi, max_abs_inventory dan P&L Di bawah setiap aturan."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-inputs",
+          "text": "Dua konfigurasi ' config_sha256 Tetapi, meskipun telah diberikan bimbingan seperti itu, ternyata kebanyakan orang berpecah belah menurut hawa nafsu, dan memotong-motong urusan agama. Dan karenanya mereka menjadi banyak golongan yang saling berselisih. market.matching."
+        },
+        {
+          "id": "conservation",
+          "text": "Dalam setiap laporan, jumlah posisi peserta ke 0 dan setiap agen eksekusi yang diisi kuantitas paling banyak jumlah induknya."
+        },
+        {
+          "id": "reported-across-seeds",
+          "text": "Setiap perbedaan yang diklaim dilaporkan setidaknya empat benih, dengan tanda di masing-masing."
+        }
+      ],
+      "failure_modes": [
+        "Membandingkan berjalan dengan bibit yang berbeda atau agen dan menghubungkan perbedaan dengan aturan yang cocok.",
+        "Membaca perbedaan satu benih sebagai hasil umum.",
+        "Memperlakukan simulasi P&L sebagai pertunjukan yang sebenarnya."
+      ],
+      "references": [
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Prioritas price- waktu (`matching = 0`)"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Pro- rata (`matching = 1`)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Analytics"
+        }
+      ]
+    },
+    {
+      "id": "sim-book-imbalance",
+      "lab": "market-simulator",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "Analisa perintah - ketidakseimbangan buku dan bergerak harga jangka pendek",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Komputer atas ketidakseimbangan buku (ukuran penawaran ukuran Koresask) / (ukuran tawaran + ukuran tanya) dari L2 snapshot.",
+        "Uji apakah ketidakseimbangan memprediksi perubahan di pertengahan snapshot berikutnya, dari sampel."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "variables": [
+        "output.snapshot_interval_ms dan output.snapshot_depth",
+        "Ketinggiannya aliran kembali (interval_ms, max_lots) dan pedagang momentum data_delay_ms",
+        "Horizon prediksi, dalam snapshot"
+      ],
+      "steps": [
+        {
+          "text": "Jalankan sesi dengan pembuat, aliran ritel dan pedagang momentum, dengan satu - kedua L2 snapshot lima tingkat dalam.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 11,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "output": {
+              "snapshot_interval_ms": 1000,
+              "snapshot_depth": 5
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "pembuat",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "sebagai",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "ritel",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "momentum",
+                "name": "momentum",
+                "interval_ms": 1000,
+                "lookback_ms": 10000,
+                "threshold_bps": 2,
+                "information": "l2"
+              }
+            ]
+          }
+        },
+        {
+          "text": "Baca gambar gambar dari fase yang terus-menerus; hitung ketidakseimbangan dan perubahan pertengahan berikutnya untuk masing-masing.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots",
+          "query": {
+            "offset": 0,
+            "limit": 5000
+          }
+        },
+        {
+          "text": "Sesuaikan hubungan pada paruh pertama sesi dan evaluasi pada paruh kedua; ulangi untuk beberapa biji."
+        }
+      ],
+      "expected_outputs": [
+        "Kesalahan dan rangkaian perubahan tengah-berikutnya untuk fase kontinyu.",
+        "Sebuah korelasi dari contoh atau rate hit per benih, dengan cakrawala yang digunakan."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "continuous-only",
+          "text": "Hanya snapshot yang fase yang terus-menerus memasukkan analisis (snapshot lelang membawa harga yang menunjukkan bukan)."
+        },
+        {
+          "id": "no-lookahead",
+          "text": "Setiap prediksi hanya menggunakan snapshot di atau sebelum waktunya; setengah evaluasi tidak pernah digunakan untuk cocok."
+        },
+        {
+          "id": "seeds",
+          "text": "Hasil dilaporkan setidaknya lima biji, dengan rata-rata mereka dan jangkauan."
+        }
+      ],
+      "failure_modes": [
+        "Mencampurkan lelang - fase snapshot, yang bukunya adalah panggilan, dengan perdagangan terus menerus.",
+        "Cocok dan mengevaluasi pada snapshot yang sama.",
+        "Mengabaikan sisi buku kosong, dimana ketidakseimbangan tidak didefinisikan."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Waktu dan sebab-sebabnya"
+        },
+        {
+          "doc": "docs/ORDER_BOOK.md",
+          "cite": "Tampilan"
+        }
+      ]
+    },
+    {
+      "id": "sim-large-order-cost",
+      "lab": "market-simulator",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Mengukur biaya eksekusi untuk perintah besar",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Mengukur slippage, penyebaran biaya dan dampak permanen dan sementara dari urutan induk.",
+        "Bandingkan biaya yang diukur dengan kurva referensi squear- root dan jelaskan jarak."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.5"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "variables": [
+        "Jumlah induk dari sebuah agen implementation-shortfall (misalnya 1,000 ke 20,000)",
+        "Its risk_aversion dan iris",
+        "Ukuran pembuat"
+      ],
+      "steps": [
+        {
+          "text": "Jalankan sesi dengan pembuat, aliran ritel dan sebuah implementasi - penjualan shortfall.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 7,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "pembuat",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "sebagai",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "ritel",
+                "interval_ms": 300,
+                "max_lots": 100
+              },
+              {
+                "kind": "implementation_shortfall",
+                "name": "adalah",
+                "side": "sell",
+                "quantity": 5000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 10,
+                "risk_aversion": 1e-05
+              }
+            ]
+          }
+        },
+        {
+          "text": "Baca baris eksekusi dan referensi skuadron-root.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Ulangi dengan jumlah orang tua yang lebih besar dan biaya plot terhadap partisipasi."
+        }
+      ],
+      "expected_outputs": [
+        "Slippage, biaya menyebar, permanen, dampak sementara dan cepat per kuantitas.",
+        "Mengukur biaya terhadap referensi squear- root pada partisipasi yang sama."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "decomposition",
+          "text": "Untuk setiap baris eksekusi, dampak sementara sama dengan slippage minus dampak permanen."
+        },
+        {
+          "id": "fill-rate",
+          "text": "Setiap laporan yang ada, laporan yang ada, yang tidak mengisi pesanan, tidak turun."
+        },
+        {
+          "id": "reference-assumptions",
+          "text": "Perbandingan menyatakan asumsi kurva referensi (Y = 1, diukur oleh, volume sesi) dari laporan."
+        }
+      ],
+      "failure_modes": [
+        "Membandingkan biaya berjalan yang mengisi jumlah yang berbeda tanpa mengatakan begitu.",
+        "Memperlakukan kurva squear- akar sesuai dengan pasar ini; itu adalah referensi."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Almgren, R. and Chriss, N (2000/2001)"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "AnomaIous Price Impact and the Kritical Nature of Liquidity"
+        }
+      ]
+    },
+    {
+      "id": "sim-twap",
+      "lab": "market-simulator",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "Implementasikan sebuah algoritma eksekusi TWAP",
+      "estimated_minutes": 45,
+      "learning_objectives": [
+        "Atur jadwal TWAP: Kuantitas induk, jendela, dan jumlah irisan yang sama.",
+        "Baca laporan eksekusi: isi tingkat, geser terhadap pertengahan kedatangan dan pembusukan ke dalam dampak permanen dan sementara.",
+        "Periksa bahwa simulasi replay tersimpan bit untuk bit dari konfigurasi dan benih."
+      ],
+      "prerequisites": [
+        "29.6",
+        "5.14"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Baca baku: jenis agen, batas dan kode penolakan.",
+          "endpoint": "GET /api/v1/simulator/markets/defaults"
+        },
+        {
+          "text": "Jalankan 300-sesession kontinyu kedua dimana seorang agen TWAP menjual 3,000 bagi antara 60 s dan 300 s in 12 iris, melawan dua pembuat dan aliran ritel.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 5,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "pembuat",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "sebagai",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "twap",
+                "name": "trip",
+                "side": "sell",
+                "quantity": 3000,
+                "start_s": 60,
+                "end_s": 300,
+                "slices": 12
+              },
+              {
+                "kind": "retail",
+                "name": "ritel",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "Baca analisis: baris eksekusi agen TWAP dan baris peserta.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Putar ulang konfigurasi dan benih yang tersimpan dan bandingkan hasil pencernaan.",
+          "endpoint": "POST /api/v1/simulator/markets/{simulation_id}/replay"
+        }
+      ],
+      "expected_outputs": [
+        "Simulasi yang disimpan disimulasikan, dengan hasil tercerna.",
+        "Baris eksekusi TWAP: diisi 3,000 dari 3,000, dengan slippage, biaya menyebar dan dampak dalam poin dasar.",
+        "Sebuah replay dengan identik: benar."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "Simulasi dan laporannya mengatakan simulasi: benar, dengan label."
+        },
+        {
+          "id": "slices",
+          "text": "Peserta TWAP mengajukan tepat 12 perintah untuk 3,000 berbagi dalam semua."
+        },
+        {
+          "id": "filled",
+          "text": "Baris eksekusi menunjukkan isi = 3,000 dan fill_rate = 1."
+        },
+        {
+          "id": "window",
+          "text": "Kedatangan adalah di 60,000 ms dan isi terakhir tidak lebih dari 300,000 Nn."
+        },
+        {
+          "id": "decomposition",
+          "text": "Dampak sementara sama dengan slippage minus dampak permanen, untuk dalam 1 -9 bps."
+        },
+        {
+          "id": "replay",
+          "text": "Laporan rekaman ulang sama: benar dengan hasil yang disimpan dicerna."
+        }
+      ],
+      "failure_modes": [
+        "Sebuah jendela lebih panjang dari sesi yang terus menerus: jadwal berjalan ke lelang penutupan.",
+        "Membaca slippage dengan tanda yang salah: biaya positif ketika mereka menyakiti agen.",
+        "Terlalu sedikit likuiditas istirahat, jadi iris berjalan buku dan biaya adalah buku, bukan jadwal itu."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Agen eksekusi institusi"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Analytics"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_market_simulator_twap"
+    },
+    {
+      "id": "sim-inventory-market-maker",
+      "lab": "market-simulator",
+      "prd_item": 5,
+      "mode": "challenge",
+      "title": "Implement an inventory- aware market maker",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Jelaskan bagaimana Avellaneda- Stoikov harga reservasi menusuk kutipan dengan inventaris.",
+        "Tune pembuat sehingga mendapatkan penyebaran sementara menjaga persediaan dibatasi."
+      ],
+      "prerequisites": [
+        "29.7",
+        "5.40"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "constraints": [
+        "Gunakan satu avellaneda_stoikov Pencipta melawan benih yang sama, aliran ritel dan agen eksekusi sebagai dasar pembuat simetris.",
+        "Pembuat max_abs_inventory harus tinggal di atau di bawah 1,000 saham.",
+        "Laporkan setidaknya lima benih; tidak ada parameter yang dapat dipilih pada benih yang digunakan untuk melaporkan."
+      ],
+      "steps": [
+        {
+          "text": "Jalankan garis dasar dengan pembuat simetris, aliran ritel dan penjualan TWAP.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Jalankan sesi yang sama dengan avellaneda_stoikov pembuat; pilih gamma, k dan ukuran pada tuning biji saja.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Baca setiap peserta P&L, Persediaan puncak dan tingkat pengisian.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Laporkan kedua pembuat pada lima biji segar."
+        }
+      ],
+      "expected_outputs": [
+        "Per benih: setiap pembuat P&L, max_abs_inventory dan mengisi tingkat.",
+        "Parameter tuned dan benih mereka disetel pada."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "inventory-bound",
+          "text": "Pada setiap benih yang dilaporkan yang menemukan-menyadari pembuat max_abs_inventory paling banyak 1,000."
+        },
+        {
+          "id": "pnl-vs-baseline",
+          "text": "Artinya P&L Lebih dari biji dilaporkan dinyatakan di sebelah baseline, dengan jangkauan."
+        },
+        {
+          "id": "fresh-seeds",
+          "text": "Benih yang dilaporkan adalah disjoint dari tuning biji."
+        }
+      ],
+      "failure_modes": [
+        "Mendadak benih yang digunakan untuk melaporkan.",
+        "Seorang pembuat yang tidak pernah mengutip tidak memiliki risiko inventaris dan tidak ada P&L: periksa tingkat pengisian."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Avellaneda, M. and Stoikov, S (2008)"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Pembuat pasar"
+        }
+      ]
+    },
+    {
+      "id": "sim-auctions",
+      "lab": "market-simulator",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Bandingkan terus-menerus trading dan pemanggilan lelang",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Jelaskan bagaimana lelang panggilan mengumpulkan perintah dan salib pada satu harga kliring.",
+        "Bandingkan formasi harga dalam panggilan siang hari dengan perdagangan terus-menerus di sekitarnya."
+      ],
+      "prerequisites": [
+        "29.1",
+        "29.2"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Jalankan sesi dengan lelang pembukaan, panggilan di intraday 150 Dan lelang penutupan.",
+          "endpoint": "POST /api/v1/simulator/markets",
+          "body": {
+            "seed": 3,
+            "session": {
+              "pre_open_s": 20,
+              "continuous_s": 300,
+              "closing_auction_s": 20,
+              "auctions": [
+                {
+                  "at_s": 150,
+                  "call_s": 30
+                }
+              ]
+            },
+            "agents": [
+              {
+                "kind": "symmetric_maker",
+                "name": "pembuat",
+                "half_spread_ticks": 2,
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "avellaneda_stoikov",
+                "name": "sebagai",
+                "size": 100,
+                "interval_ms": 500,
+                "max_inventory": 5000
+              },
+              {
+                "kind": "retail",
+                "name": "ritel",
+                "interval_ms": 300,
+                "max_lots": 100
+              }
+            ]
+          }
+        },
+        {
+          "text": "Baca fase sesi dan lelang dengan harga kliring mereka, volume dan ketidakseimbangan.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}"
+        },
+        {
+          "text": "Baca foto ini: selama panggilan mereka membawa harga dan volume yang menunjukkan.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        },
+        {
+          "text": "Bandingkan cetakan lelang di rekaman (tempat terbuka, dalam hari atau tutup) dengan perdagangan terus-menerus di sekitar mereka.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        }
+      ],
+      "expected_outputs": [
+        "Fase yang diurutkan: pre- terbuka, membuka uncross, terus menerus, panggilan intraday, terus menerus, menutup lelang.",
+        "Setiap lelang akan mengeluarkan harga dan volume, dan penyebaran sebelum dan sesudah itu."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "phases",
+          "text": "Fase termasuk dijadwalkan panggilan dalam hari mulai di 150 s."
+        },
+        {
+          "id": "one-price",
+          "text": "Setiap cetakan dari satu lelang memiliki harga kliring lelang itu."
+        },
+        {
+          "id": "indicative",
+          "text": "Snapshot diambil selama panggilan laporan harga yang menunjukkan; snapshot terus-menerus melaporkan pertengahan."
+        }
+      ],
+      "failure_modes": [
+        "Menghitung cetakan lelang sebagai perdagangan yang terus menerus ketika mengukur penyebaran.",
+        "Membaca harga yang menunjukkan sebagai perdagangan."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Hubungi lelang"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Sesi"
+        }
+      ]
+    },
+    {
+      "id": "sim-liquidity-stress",
+      "lab": "market-simulator",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Studi likuiditas kehabisan selama simulasi stres pasar",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Buat sesi stres: urutan satu sisi besar, pembuat tipis dan pita harga yang ketat.",
+        "Mengukur kedalaman, penyebaran dan gangguan respon."
+      ],
+      "prerequisites": [
+        "29.4",
+        "29.8"
+      ],
+      "datasets": [
+        {
+          "name": "Pasar yang telah di-simulasikan: agen sintetis pada buku pesanan Quota (tidak ada data pasar)",
+          "synthetic": true,
+          "endpoint": "GET /api/v1/simulator/markets/defaults",
+          "note": "Setiap respon simulasi membawa simulasi: benar dan label mengatakan itu bukan data pasar, bukan perkiraan dan bukan kinerja yang sebenarnya."
+        }
+      ],
+      "constraints": [
+        "Jaga benih dan setiap agen kecuali penjual yang tetap antara tenang dan stres berjalan.",
+        "Tetap dalam batas-batas yang sulit: 24 agen, sebuah 4-hour sesi, 150,000 peristiwa.",
+        "Laporan menyebar, kedalaman di lima tingkat terbaik dan setiap gangguan."
+      ],
+      "steps": [
+        {
+          "text": "Jalankan sesi tenang dengan pembuat dan aliran ritel.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Jalankan sesi yang sama dengan sebuah penjualan POV agresif besar dan sebuah band volatilitas dari 100 bps.",
+          "endpoint": "POST /api/v1/simulator/markets"
+        },
+        {
+          "text": "Bandingkan rata-rata pasar yang dikutip menyebar, sesi volatilitas dan interupsi.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/analytics"
+        },
+        {
+          "text": "Baca kedalaman setiap sisi dari snapshot sebelum, selama dan setelah stres.",
+          "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/snapshots"
+        }
+      ],
+      "expected_outputs": [
+        "Menyebar dan seri mendalam untuk kedua berjalan.",
+        "Interupsi (lelang volatilitas atau berhenti) stres yang disebabkan, dengan kali."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "controlled",
+          "text": "Kedua konfigurasi berbeda hanya dalam pengaturan agen stres dan band."
+        },
+        {
+          "id": "interruptions",
+          "text": "Setiap gangguan volatilitas dalam analitik dilaporkan dengan waktunya."
+        },
+        {
+          "id": "no-stop",
+          "text": "Tidak dijalankan berhenti di anggaran acara (berhenti adalah kosong), atau berhenti dilaporkan."
+        }
+      ],
+      "failure_modes": [
+        "Mengubah beberapa hal sekaligus dan menghubungkan hasilnya ke salah satu dari mereka.",
+        "Sebuah run yang berhenti pada acara laporan anggaran sesi dipotong."
+      ],
+      "references": [
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Harga band, gangguan volatilitas dan pemutus sirkuit"
+        },
+        {
+          "doc": "docs/MARKET_SIMULATOR.md",
+          "cite": "Batas"
+        }
+      ]
+    },
+    {
+      "id": "res-bayesian-momentum",
+      "lab": "research-workbench",
+      "prd_item": 1,
+      "mode": "research",
+      "title": "Optimasi strategi momentum dengan optimisasi Bayesian (TPE)",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Jalankan Tree- terstruktur Parzen Estimator studi selama aturan momentum lookback dan ambang.",
+        "Baca percobaan, uji coba terbaik dan parameter penting, dan memeriksa yang terbaik pada jendela tes."
+      ],
+      "prerequisites": [
+        "7.13",
+        "4.22"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "variables": [
+        "Ruang pencarian: lookback (integer 21 ke 252) threshold (0 ke 0.1)",
+        "max_trials dan studi seed",
+        "Tujuannya: Sharpe, sortino atau cost_adjusted_return"
+      ],
+      "steps": [
+        {
+          "text": "Buat percobaan dari template momentum seri waktu pada data sintetis, tanpa menjalankannya.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Antrian studi TPE. Optimisasi proses Gaussian- membutuhkan PyTorch, yang bukan ketergantungan Quanta, sehingga ditolak; TPE adalah optimizer Bayesian yang ditawarkan.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "tpe",
+            "search_space": {
+              "lookback": {
+                "type": "integer",
+                "low": 21,
+                "high": 252
+              },
+              "threshold": {
+                "type": "float",
+                "low": 0.0,
+                "high": 0.1
+              }
+            },
+            "max_trials": 30,
+            "seed": 1
+          }
+        },
+        {
+          "text": "Baca ujian secara teratur, dengan nilai dan status mereka.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}/trials"
+        },
+        {
+          "text": "Buka penelitian di halaman percobaan.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Sebuah studi selesai dijalankan dengan uji coba dan percobaan terbaik.",
+        "Test-window percobaan terbaik menghasilkan nilai validasinya."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "reproducible",
+          "text": "Benih dan pengaturan yang sama memberikan urutan percobaan yang sama."
+        },
+        {
+          "id": "test-window",
+          "text": "Laporan menyatakan hasil percobaan terbaik adalah sampel terluar (test-window), bukan hanya nilai validasinya."
+        }
+      ],
+      "failure_modes": [
+        "Melaporkan nilai validasi terbaik seperti yang diharapkan.",
+        "Meminta gp: Permintaan ditolak 422."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M7 hyperparameter study and compare"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Algoritma"
+        }
+      ]
+    },
+    {
+      "id": "res-grid-vs-tpe",
+      "lab": "research-workbench",
+      "prd_item": 2,
+      "mode": "research",
+      "title": "Bandingkan pencarian dan TPE",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Menjalankan kajian jaringan dan studi TPE selama ruang dan anggaran yang sama.",
+        "Bandingkan seberapa cepat tiap orang menemukan konfigurasi yang baik, dan seberapa banyak yang cocok."
+      ],
+      "prerequisites": [
+        "7.13",
+        "10.10"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "variables": [
+        "algoritma: grid, random atau tpe",
+        "max_trials",
+        "Studi seed"
+      ],
+      "steps": [
+        {
+          "text": "Buat percobaan dengan grid dua parameter.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Grid melawan TPE",
+            "hypothesis": "TPE mencapai validasi terbaik grid ini Sharpe dalam percobaan yang lebih sedikit.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "cepat",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "lambat",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": false
+          }
+        },
+        {
+          "text": "Antrian sebuah studi grid.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies",
+          "body": {
+            "algorithm": "grid",
+            "seed": 0
+          }
+        },
+        {
+          "text": "Antrian studi TPE dengan jumlah percobaan yang sama.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/studies"
+        },
+        {
+          "text": "Bandingkan kedua studi ini berjalan berdampingan.",
+          "endpoint": "GET /api/v1/research/compare",
+          "query": {
+            "runs": "{grid_run_id},{tpe_run_id}"
+          }
+        },
+        {
+          "text": "Buka halaman perbandingan.",
+          "page": "/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Baik percobaan studi dan nilai terbaik, dan tabel perbandingan.",
+        "Nilai terbaik-sangat jauh terhadap nomor sidang untuk setiap algoritma."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-budget",
+          "text": "Kedua studi menggunakan ruang pencarian yang sama dan jumlah percobaan."
+        },
+        {
+          "id": "trials-counted",
+          "text": "rasio Sharpe yang terbengkalai kemudian menghitung percobaan studi sebagai uji coba sebelumnya."
+        }
+      ],
+      "failure_modes": [
+        "Membandingkan studi dengan ruang atau anggaran yang berbeda.",
+        "Membandingkan satu benih TPE dengan jaringan deterministik."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Algoritma"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey dan López de Prado (2014)"
+        }
+      ]
+    },
+    {
+      "id": "res-nested-walk-forward",
+      "lab": "research-workbench",
+      "prd_item": 3,
+      "mode": "guided",
+      "title": "Implemen bersarang walk- maju validasi",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Atur sebuah setapak dalam ke depan yang memilih konfigurasi di dalam setiap jendela latihan luar.",
+        "Baca pilihan jendela per- dan hasil dari contoh keluar tanpa kebocoran temporal."
+      ],
+      "prerequisites": [
+        "4.22",
+        "5.41"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Membuat dan menjalankan percobaan dengan validasi bersarang: 126-Bar pelatihan batin, 63-bar validasi batin, 5-Bar embargo.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Bersarang walk-forward",
+            "hypothesis": "Penyeberangan ini bersarang out- of -sample Sharpe tetap di atas nol.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "cepat",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "lambat",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1,
+                "nested": {
+                  "inner_train_bars": 126,
+                  "inner_validation_bars": 63,
+                  "embargo_bars": 5
+                }
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "Tunggu sampai run untuk menyelesaikan dan membaca hasilnya.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Buka bagian validasi percobaan.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Per jendela luar: konfigurasi yang dipilih oleh loop dalam dan hasil tesnya.",
+        "Kurva sampel dan metrik dijahit."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "no-leakage",
+          "text": "Setiap jendela validasi batin berakhir sebelum jendela tes terluar dimulai, dengan embargo di antara mereka."
+        },
+        {
+          "id": "selection-per-window",
+          "text": "Setiap jendela luar mencatat konfigurasi yang dipilih sendiri."
+        }
+      ],
+      "failure_modes": [
+        "Sebuah embargo atau cakrawala label setidaknya selama jendela pelatihan dalam (menolak).",
+        "Membaca hasil seleksi contoh tidak dari contoh."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bersarang walk-forward (M6)"
+        }
+      ]
+    },
+    {
+      "id": "res-overfitting",
+      "lab": "research-workbench",
+      "prd_item": 4,
+      "mode": "challenge",
+      "title": "Mendeteksi overfitting dalam strategi dengan banyak parameter",
+      "estimated_minutes": 120,
+      "learning_objectives": [
+        "Jelaskan bagaimana mencari banyak konfigurasi inflasi in- contoh terbaik rasio Sharpe.",
+        "Gunakan defledasi rasio Sharpe dan kemungkinan backtest overfitting untuk menilai konfigurasi yang dipilih."
+      ],
+      "prerequisites": [
+        "3.5",
+        "12.10",
+        "26.10"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "constraints": [
+        "Gunakan kisi setidaknya 24 konfigurasi pada data sintetis dengan nol drift (dataset.params.mu = 0).",
+        "Putuskan sebelum menjalankan apa yang defledasi rasio Sharpe dan PBO akan membuatmu menolak strategi.",
+        "Laporkan setiap konfigurasi mencoba, termasuk sebelumnya berjalan dan studi percobaan."
+      ],
+      "steps": [
+        {
+          "text": "Membuat dan menjalankan eksperimen berparameter.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Baca diagnostik: kempikan rasio Sharpe, PBO dan hitungan persidangan.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Baca laporan penelitian bagian risiko.",
+          "endpoint": "GET /api/v1/research/experiments/{experiment_id}/report"
+        }
+      ],
+      "expected_outputs": [
+        "Contoh in- terbaik rasio Sharpe, kemiringan rasio Sharpe dan PBO.",
+        "Sebuah putusan terhadap ambang batas tetap sebelum berjalan."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "thresholds-first",
+          "text": "Batas penolakan dinyatakan sebelum hasil (dalam hipotesis atau notebook, yang merekam ketika ditulis)."
+        },
+        {
+          "id": "trial-count",
+          "text": "Putusan nama jumlah uji coba yang dihitung deflasi."
+        }
+      ],
+      "failure_modes": [
+        "Melaporkan in- contoh terbaik rasio Sharpe tanpa jumlah percobaan di belakangnya.",
+        "Berlari lagi dengan jaringan baru sampai sesuatu berlalu."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey dan López de Prado (2014)"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Bailey, Borwein, López de Prado dan Zhu (2017)"
+        }
+      ]
+    },
+    {
+      "id": "res-regime-stability",
+      "lab": "research-workbench",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "Bandingkan stabilitas model di seluruh rezim pasar",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Hasilkan jalur sintetis dengan rezim switching dan membandingkan hasil aturan dengan mereka pada jalan tunggal-rezim.",
+        "Baca jendela depan dan jalur alternatif sebagai bukti stabilitas."
+      ],
+      "prerequisites": [
+        "3.37",
+        "7.19"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "variables": [
+        "dataset.params.model: gbm atau regime (juga merton atau heston)",
+        "dataset.params.seed",
+        "validation.train_bars dan test_bars"
+      ],
+      "steps": [
+        {
+          "text": "Jalankan percobaan di jalur gerak geometris Brownian.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Garpu dan ganti model dataset ke rezim.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "Jalankan garpu.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Bandingkan kedua jendela depan dan jalur alternatif.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Per- jendela keluar -of -sample hasil untuk kedua-duanya berjalan.",
+        "Penyebaran hasil atas jalan yang dihasilkan alternatif."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-rule",
+          "text": "Keduanya menggunakan strategi, jaringan yang sama, biaya dan pengaturan validasi."
+        },
+        {
+          "id": "per-window",
+          "text": "Stabilitas dilaporkan setiap walk- jendela depan, tidak hanya secara total."
+        }
+      ],
+      "failure_modes": [
+        "Mengubah strategi dan data bersama-sama.",
+        "Memanggil rezim sintetis jalur sejarah."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Jalur pasar alternatif"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Berjalan-maju"
+        }
+      ]
+    },
+    {
+      "id": "res-reproduce",
+      "lab": "research-workbench",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Menghasilkan kembali percobaan dari metadata yang tersimpan",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Nama apa yang diolah oleh sebuah provenance yang membeku: spesifikasi, versi datet, versi strategi, revisi kode dan lingkungan.",
+        "Menghasilkan kembali run lengkap dari metadata yang tersimpan dan membaca putusan."
+      ],
+      "prerequisites": [
+        "4.8",
+        "25.5"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Daftarkan percobaan pada data sintetis dan jalankan.",
+          "endpoint": "POST /api/v1/research/experiments",
+          "body": {
+            "title": "Penyeberangan reproduksi",
+            "hypothesis": "A 20/150 Perempatan rata-rata mengalahkan uang tunai setelah biaya.",
+            "spec": {
+              "dataset": {
+                "kind": "synthetic",
+                "params": {
+                  "model": "gbm",
+                  "seed": 42,
+                  "years": 3
+                }
+              },
+              "strategy": {
+                "parameters": [
+                  {
+                    "name": "cepat",
+                    "values": [
+                      10,
+                      20
+                    ]
+                  },
+                  {
+                    "name": "lambat",
+                    "values": [
+                      100,
+                      150
+                    ]
+                  }
+                ],
+                "base": {
+                  "fast": 20,
+                  "slow": 150
+                }
+              },
+              "validation": {
+                "permutations": 20,
+                "seed_paths": 1
+              }
+            },
+            "run": true
+          }
+        },
+        {
+          "text": "Tunggu sampai jalankan selesai, membaca asalnya dan hasil mencerna.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Menghasilkan ulang menjalankan: spesifikasi beku yang sama pada versi dataset yang dibaca.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "Bacalah dengan (membaca) kitab itu apa yang telah Kami ceritakan kepadamu dan telah Kami turunkan kepadamu sebagian dari beritanya.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Buka bagian percobaan provenance.",
+          "page": "/research/:experimentId"
+        }
+      ],
+      "expected_outputs": [
+        "Sebuah menjalankan reproduksi jenis yang nama asli rerun_of.",
+        "Putusan reproduksi identik, dengan setiap masukan yang sama."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kind",
+          "text": "Reproduksi memiliki baik bereproduksi dan rerun_of id asli run."
+        },
+        {
+          "id": "pinned",
+          "text": "Reproduksi spec.dataset_version names versi dataset yang asli dibaca."
+        },
+        {
+          "id": "identical",
+          "text": "Putusan identik: output_identical benar dan changed_inputs Kosong."
+        },
+        {
+          "id": "same-result",
+          "text": "Reproduksi result_sha256 Sama dengan yang asli."
+        }
+      ],
+      "failure_modes": [
+        "Rerrunning daripada mereproduksi: sebuah tayangan ulang membaca data saat ini.",
+        "Strategi yang berubah mencatat versi strategi baru; putusannya lalu menamainya."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "M2 mereproduksi dan garpu"
+        },
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Provenance dan reproduksi"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_research_workbench_reproduce"
+    },
+    {
+      "id": "res-transaction-costs",
+      "lab": "research-workbench",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Selidiki bagaimana biaya transaksi mempengaruhi pilihan strategi",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Tunjukkan bagaimana perubahan konfigurasi yang dipilih sebagai biaya meningkat.",
+        "Gunakan hasil stres-biaya untuk menyebutkan tingkat biaya di mana strategi gagal."
+      ],
+      "prerequisites": [
+        "4.27",
+        "10.8"
+      ],
+      "datasets": [
+        {
+          "name": "Jalur harga sintetis yang dihasilkan dari pengaturan data percobaan (gerak geometris Brownian, benih 42, 3 tahun)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/research/experiments",
+          "note": "Run meregenerasi jalur dari pengaturan yang disimpan, sehingga reproduksi membaca bar. ini bukan data historis."
+        }
+      ],
+      "constraints": [
+        "Tahan data, strategi, dan kisi-kisi tetap; hanya bervariasi commission_bps dan slippage_bps.",
+        "Laporkan konfigurasi yang dipilih dan hasil sampel keluar dari - dari pada tiga atau lebih tingkat biaya.",
+        "Nama biaya break- bahkan, atau mengatakan bahwa tidak ada ditemukan dalam jangkauan diuji."
+      ],
+      "steps": [
+        {
+          "text": "Jalankan percobaan dengan biaya baku.",
+          "endpoint": "POST /api/v1/research/experiments"
+        },
+        {
+          "text": "Garpu dengan biaya yang lebih tinggi dan menjalankan setiap garpu.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/fork"
+        },
+        {
+          "text": "Baca transkasi. biaya stres setiap dijalankan.",
+          "endpoint": "GET /api/v1/research/runs/{run_id}"
+        },
+        {
+          "text": "Bandingkan jalannya.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Konfigurasi yang dipilih dan persnomoran pada setiap tingkat biaya.",
+        "Tingkat biaya di mana hasil dari sampel keluar turun ke nol."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "fixed-inputs",
+          "text": "Hanya pengaturan biaya yang berbeda antara jalankan."
+        },
+        {
+          "id": "turnover",
+          "text": "Setiap tingkat melaporkan ada perubahan di samping hasil internet."
+        }
+      ],
+      "failure_modes": [
+        "Memilih konfigurasi dengan biaya nol dan hanya menekankan yang satu itu.",
+        "Mengabaikan pengarah ketika membandingkan konfigurasi."
+      ],
+      "references": [
+        {
+          "doc": "docs/RESEARCH_PLATFORM.md",
+          "cite": "Transaksi. Biaya stres."
+        }
+      ]
+    },
+    {
+      "id": "risk-historical-vs-parametric",
+      "lab": "risk-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "Bandingkan sejarah VAR dan paratmetric VAR",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Komputer satu hari VAR dan ES dengan simulasi sejarah dan dengan metode normal parametrik pada sejarah pengembalian yang sama.",
+        "Jelaskan mengapa dua berbeda dan yang asumsi masing-masing membuat.",
+        "Periksa apakah laporan tersebut dapat direproduksi dari konfigurasi dan benih."
+      ],
+      "prerequisites": [
+        "2.25",
+        "2.40"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Muat portofolio sintetis.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute a report with the historis and paratmetric method at 95% dan 99%.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Komputer laporan yang sama lagi.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "historical",
+                "parametric"
+              ],
+              "confidence": [
+                0.95,
+                0.99
+              ],
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Bariskan dua laporan dari satu sisi ke sisi lainnya.",
+          "endpoint": "GET /api/v1/risk/reports/compare",
+          "query": {
+            "ids": [
+              "{report_id}",
+              "{second_report_id}"
+            ]
+          }
+        }
+      ],
+      "expected_outputs": [
+        "VAR dan ES sebagai pecahan NAV dan dalam mata uang dasar, untuk kedua metode dan kedua tingkat kepercayaan.",
+        "Dua laporan dengan pola yang sama dan angka yang sama."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "Laporan ini mengatakan sintetis: benar dan alam simulated_hypothetical."
+        },
+        {
+          "id": "both-methods",
+          "text": "Kedua metode dihitung atas 756-return sample at 95% dan 99%."
+        },
+        {
+          "id": "es-at-least-var",
+          "text": "Untuk setiap metode dan tingkat, ES setidaknya VAR."
+        },
+        {
+          "id": "var-rises",
+          "text": "Untuk setiap metode, 99% VAR ada di atas 95% VAR."
+        },
+        {
+          "id": "reproducible",
+          "text": "Laporan kedua memiliki hal yang sama config_sha256 dan bagian VAR yang sama."
+        },
+        {
+          "id": "compared",
+          "text": "Perbandingan daftar VAR historis dan paratmetric di 99% untuk kedua laporan."
+        }
+      ],
+      "failure_modes": [
+        "Membaca VAR sebagai kerugian terburuk: ES menggambarkan ekor di luar itu.",
+        "Metode yang membandingkan dihitung pada sejarah yang berbeda atau cakrawala.",
+        "Mempersembahkan VAR dari portofolio sintetis sebagai paparan yang nyata."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "VAR dan ES"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Perbaikan sintetis"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_risk_lab_historical_vs_parametric"
+    },
+    {
+      "id": "risk-monte-carlo",
+      "lab": "risk-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "Implement simulasi portfolio Monte Carlo",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Simulasikan portofolio kembali dengan normal, t Mahasiswa dan model bootstrap.",
+        "Baca Monte Carlo VAR dan ES dengan interval kepercayaan mereka, dan memeriksa biji."
+      ],
+      "prerequisites": [
+        "2.34",
+        "28.6"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Muat portofolio sintetis.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute laporan dengan metode Monte Carlo dan bootstrap blok.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "methods": [
+                "parametric",
+                "monte_carlo"
+              ],
+              "horizon_days": 10,
+              "monte_carlo": {
+                "model": "block_bootstrap",
+                "simulations": 5000
+              },
+              "seed": 7
+            }
+          }
+        },
+        {
+          "text": "Baca bagian Monte Carlo dan interval nya.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        },
+        {
+          "text": "Ulangi dengan benih lain dan bandingkan.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Monte Carlo VAR dan ES di setiap tingkat dengan interval kepercayaan mereka.",
+        "Ringkasan dari distribusi kerugian yang disimulasikan."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "seeded",
+          "text": "Benih yang sama memberikan sosok Monte Carlo yang sama."
+        },
+        {
+          "id": "intervals",
+          "text": "Setiap sosok Monte Carlo dilaporkan dengan interval."
+        }
+      ],
+      "failure_modes": [
+        "Terlalu sedikit simulasi untuk 99% ekor: beberapa menarik jatuh di atasnya.",
+        "Membandingkan 10-day Monte Carlo VAR dengan 1-hari bersejarah VAR."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Monte Carlo"
+        }
+      ]
+    },
+    {
+      "id": "risk-correlation-breakdown",
+      "lab": "risk-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Evaluasi portofolio di bawah korelasi kerusakan",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Terapkan skenario hipotetis yang mengatur setiap hubungan pairwise dengan satu nilai dan skala volatilitas.",
+        "Komponen stres dan parimetri VAR tidak menekankan dan menjelaskan efek dari posisi pendek."
+      ],
+      "prerequisites": [
+        "2.26",
+        "2.5"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "variables": [
+        "shocks.correlation (−1 ke 1)",
+        "shocks.volatility (a multiple)",
+        "Tingkat kepercayaan diri"
+      ],
+      "steps": [
+        {
+          "text": "Baca contoh hipotetis, termasuk korelasi.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "Buat skenario dari template, lalu variants.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "Komputer laporan per skenario.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Bandingkan laporan yang menekankan VAR.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Stres terhadap unstressed paratmetric VAR untuk setiap korelasi diuji."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "hypothetical",
+          "text": "Setiap skenario adalah hipotetis dan mengatakan demikian."
+        },
+        {
+          "id": "one-change",
+          "text": "Setiap varian berubah satu kejutan dari template."
+        }
+      ],
+      "failure_modes": [
+        "Membaca skenario hipotetis sebagai perkiraan atau episode sejarah."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Stres VAR"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Skenario"
+        }
+      ]
+    },
+    {
+      "id": "risk-liquidity-adjusted",
+      "lab": "risk-lab",
+      "prd_item": 4,
+      "mode": "research",
+      "title": "Mengukur likuidity-disesuaikan kerugian",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Tambahkan biaya dan dampak pasar ke VAR (likuidity-disesuaikan VAR).",
+        "Mengukur hari-hari yang diperlukan untuk melikuidasi setiap posisi pada tingkat partisipasi."
+      ],
+      "prerequisites": [
+        "2.26",
+        "29.4"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "variables": [
+        "liquidity.participation",
+        "liquidity.spread_multiple",
+        "liquidity.impact_coefficient"
+      ],
+      "steps": [
+        {
+          "text": "Muat portofolio sintetis.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute laporan dengan masukan likuiditas ficture 's.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "liquidity": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "Vary tingkat partisipasi dan menghitung lagi.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Bandingkan bagian likuiditas.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "LVAR, biaya menyebar, biaya dampak dan hari untuk melikuidasi per posisi."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "recorded",
+          "text": "Setiap laporan mencatat asumsi likuiditas nya."
+        },
+        {
+          "id": "days",
+          "text": "Hari untuk melikuidasi jatuh sebagai tingkat partisipasi meningkat."
+        }
+      ],
+      "failure_modes": [
+        "Memperlakukan posisi tanpa masukan likuiditas sebagai bebas untuk melikuidasi."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "A. Bangia, F. X. Diebold, T. Schuermann dan J. D. Stronghair"
+        },
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Liquidity (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-factor-decomposition",
+      "lab": "risk-lab",
+      "prd_item": 5,
+      "mode": "guided",
+      "title": "Lakukan dekomposisi resiko faktor",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Perkiraan faktor paparan dari kembali sejarah dan memperdalam perbedaan menjadi faktor dan sisa kontribusi.",
+        "Periksa kontribusi untuk perubahan total."
+      ],
+      "prerequisites": [
+        "2.23",
+        "2.24"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Muat portofolio sintetis.",
+          "endpoint": "POST /api/v1/risk/portfolios/fixture"
+        },
+        {
+          "text": "Compute laporan dengan faktor bagian pada faktor sintetis.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "factors": {}
+            }
+          }
+        },
+        {
+          "text": "Baca eksposur, kontribusi dan R ².",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "Eksposur per faktor, kontribusi untuk varietas dan volatilitas, dan R ²."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "sums",
+          "text": "Faktor dan residual kontribusi jumlah untuk perubahan total."
+        },
+        {
+          "id": "labelled",
+          "text": "Data faktor diberi label sintetis."
+        }
+      ],
+      "failure_modes": [
+        "Membaca dugaan eksposur sebagai sensitivitas dikenal."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Resiko Faktor (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-counterparty-stress",
+      "lab": "risk-lab",
+      "prd_item": 6,
+      "mode": "research",
+      "title": "Analisa paparan counterparty di bawah stres",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Simulasikan yang diharapkan dan potensi masa depan paparan dengan jaring dan jaminan.",
+        "Mengukur seberapa salah-cara risiko dan faktor korelasi mengubah CVA."
+      ],
+      "prerequisites": [
+        "30.6",
+        "30.7"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "variables": [
+        "counterparty.factor_correlation",
+        "counterparty.wrong_way.spread_multiplier",
+        "Jaminan threshold dan margin periode risiko"
+      ],
+      "steps": [
+        {
+          "text": "Compute laporan dengan fixture 's counterparties dan set netting.",
+          "endpoint": "POST /api/v1/risk/reports",
+          "body": {
+            "portfolio_id": "{portfolio_id}",
+            "config": {
+              "counterparty": {
+                "fixture": true
+              }
+            }
+          }
+        },
+        {
+          "text": "Naikkan pengganda dan perhitungan salah-cara lagi.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Bandingkan EE, PFE dan CVA.",
+          "endpoint": "GET /api/v1/risk/reports/compare"
+        }
+      ],
+      "expected_outputs": [
+        "EE, PFE dan CVA per jaringan ditetapkan, dengan dan tanpa salah-cara risiko."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "netting",
+          "text": "Setiap jaringan melaporkan nilai positif kotor dan keuntungan netting samping eksposur nya."
+        },
+        {
+          "id": "educational",
+          "text": "Bagian ini diberi label sebagai model pendidikan yang disederhanakan."
+        }
+      ],
+      "failure_modes": [
+        "Membaca model pendidikan 's CVA sebagai figur regulasi."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Pemaparan pihak pihak (M12)"
+        }
+      ]
+    },
+    {
+      "id": "risk-multi-factor-scenario",
+      "lab": "risk-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Konstruksi sebuah skenario stres multi-faktor portofolio",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Kombinasi ekuitas, tingkat, penyebaran, FX dan guncangan komoditas dalam satu skenario hipotetis koheren.",
+        "Atribut kehilangan skenario ke posisi dan guncangan."
+      ],
+      "prerequisites": [
+        "2.26",
+        "30.2"
+      ],
+      "datasets": [
+        {
+          "name": "Portofolio multi- aset sintetis (benih 11)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/risk/portfolios/fixture",
+          "note": "Made-up instrumen, harga dan tingkat pertukaran dengan 756 Kembali setiap hari, tidak nyata kepemilikan dan tidak sejarah."
+        }
+      ],
+      "constraints": [
+        "Skenario ini hipotetis dan dokumen sumber dan metodologi.",
+        "Gunakan setidaknya empat jenis kejut dengan unit eksplisit.",
+        "Kehilangan skenario harus melebihi 99% sejarah VAR; jelaskan yang mengejutkan drive itu."
+      ],
+      "steps": [
+        {
+          "text": "Baca contoh dan unit mereka.",
+          "endpoint": "GET /api/v1/risk/scenario-templates"
+        },
+        {
+          "text": "Buat skenario.",
+          "endpoint": "POST /api/v1/risk/scenarios"
+        },
+        {
+          "text": "Komputer laporan dengan skenario.",
+          "endpoint": "POST /api/v1/risk/reports"
+        },
+        {
+          "text": "Baca skenario bagian per- kerugian posisi.",
+          "endpoint": "GET /api/v1/risk/reports/{report_id}"
+        }
+      ],
+      "expected_outputs": [
+        "Skenario P&L oleh posisi dan oleh shock, di samping 99% VAR."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "units",
+          "text": "Setiap kejutan diberikan dalam unit dokumen API skenario."
+        },
+        {
+          "id": "attribution",
+          "text": "Posisi orang dalam P&L dari jumlah skenario ke total P&L."
+        }
+      ],
+      "failure_modes": [
+        "Mencampur poin dan pecahan dalam ukuran kejut."
+      ],
+      "references": [
+        {
+          "doc": "docs/RISK_LAB.md",
+          "cite": "Shocks dan unit"
+        }
+      ]
+    },
+    {
+      "id": "data-delisted-universe",
+      "lab": "data-lab",
+      "prd_item": 1,
+      "mode": "guided",
+      "title": "Membangun data ekuaset sejarah dengan sekuritas yang telah habis",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Tetap delisted securities di master keamanan sehingga sejarah tidak survivors- saja.",
+        "Baca kembali devisting ini dan mengapa dilaporkan, tidak dijatuhkan."
+      ],
+      "prerequisites": [
+        "4.10",
+        "25.4"
+      ],
+      "datasets": [
+        {
+          "name": "Perbaikan persamaan sintetis (benih 7): delapan perusahaan dibuat-up atas 756 sesi",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Peristiwa yang direncanakan: split, split terbalik, dividen, perubahan ticker, pembagian saham, kebangkrutan, pernyataan ulang dan daftar terlambat."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Muat fixture sintetis.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Daftar master keamanan setelah kebangkrutan.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities",
+          "query": {
+            "as_of": "2022-06-01"
+          }
+        },
+        {
+          "text": "Baca SYN.Eseri dan devisting nya.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "Buka halaman titik waktunya.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "syn- sec-0005 terdaftar sebagai delisted pada 2021-09-24 dengan −100% Memuaskan kembali."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "kept",
+          "text": "Master masih daftar syn- sec-0005 setelah delisting nya, dengan status dested."
+        },
+        {
+          "id": "ends",
+          "text": "Serinya berakhir pada 2021-09-23, sesi terakhir."
+        }
+      ],
+      "failure_modes": [
+        "Membangun alam semesta dari securities terdaftar saat ini saja."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Delisting"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Universes dan identitas"
+        }
+      ]
+    },
+    {
+      "id": "data-index-constituents",
+      "lab": "data-lab",
+      "prd_item": 2,
+      "mode": "guided",
+      "title": "Rekonstruksi indeks konstituen untuk tanggal historis",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Merekrut kembali anggota alam semesta seperti mereka dikenal pada tanggal, dari peristiwa keanggotaan.",
+        "Jelaskan pernyataan penghapusan, daftar akhir dan delisting dalam titik-dalam-waktu keanggotaan."
+      ],
+      "prerequisites": [
+        "4.10",
+        "2.21"
+      ],
+      "datasets": [
+        {
+          "name": "Perbaikan persamaan sintetis (benih 7): delapan perusahaan dibuat-up atas 756 sesi",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Peristiwa yang direncanakan: split, split terbalik, dividen, perubahan ticker, pembagian saham, kebangkrutan, pernyataan ulang dan daftar terlambat."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Muat fixture sintetis.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Baca alam semesta SYN-BROAD sebelum daftar terlambat bergabung.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-24"
+          }
+        },
+        {
+          "text": "Baca itu pada hari daftar terlambat bergabung.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-03-25"
+          }
+        },
+        {
+          "text": "Baca di sesi terakhir sebelum kebangkrutan yang memuaskan.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-23"
+          }
+        },
+        {
+          "text": "Baca pada tanggal yang delisting.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2021-09-24"
+          }
+        },
+        {
+          "text": "Baca sehari sebelum penghapusan diumumkan terjadi.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-20"
+          }
+        },
+        {
+          "text": "Baca ini pada tanggal efektif penghapusan.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/universes/{universe}",
+          "query": {
+            "as_of": "2022-04-21"
+          }
+        },
+        {
+          "text": "Periksa tanggal yang sama pada titik-dalam-waktu halaman.",
+          "page": "/data-lab/point-in-time"
+        }
+      ],
+      "expected_outputs": [
+        "Tujuh anggota pada 2021-03-24 dan delapan pada 2021-03-25 (syn- sec-0007 bergabung).",
+        "syn- sec-0005 anggota pada 2021-09-23 dan tidak pada 2021-09-24.",
+        "syn- sec-0002 anggota pada 2022-04-20 dan tidak pada 2022-04-21."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "Setiap respon alam semesta mengatakan sintetis: benar."
+        },
+        {
+          "id": "late-listing",
+          "text": "syn- sec-0007 tidak hadir di 2021-03-24 dan hadir di 2021-03-25."
+        },
+        {
+          "id": "delisting",
+          "text": "syn- sec-0005 hadir di 2021-09-23 (Dan orang-orang yang tidak mengetahui) hal tersebut. 2021-09-24."
+        },
+        {
+          "id": "announced-removal",
+          "text": "syn- sec-0002 hadir di 2022-04-20Setelah pemindahan diumumkan, dan absen di 2022-04-21."
+        },
+        {
+          "id": "counts",
+          "text": "Anggota menghitung pada enam tanggal 7, 8, 8, 7, 7 dan 6."
+        }
+      ],
+      "failure_modes": [
+        "Menghapus keamanan pada tanggal pengumuman bukannya tanggal efektif.",
+        "Menggunakan anggota hari ini untuk tanggal yang lalu (keberlanjutan bias).",
+        "Melewati waktu yang naif: API menolak waktu ISO tanpa zona."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Universes dan identitas"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Perbaikan sintetis"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_index_constituents"
+    },
+    {
+      "id": "data-lookahead",
+      "lab": "data-lab",
+      "prd_item": 3,
+      "mode": "research",
+      "title": "Deteksi pencarian bias depan dalam suatu data keuangan",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Periode fakta distingula dari ketika diterbitkan.",
+        "Cari sosok yang sudah direset dan tunjukkan apa yang diketahui sebelum pernyataan restatement."
+      ],
+      "prerequisites": [
+        "2.21",
+        "34.8"
+      ],
+      "datasets": [
+        {
+          "name": "Perbaikan persamaan sintetis (benih 7): delapan perusahaan dibuat-up atas 756 sesi",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Peristiwa yang direncanakan: split, split terbalik, dividen, perubahan ticker, pembagian saham, kebangkrutan, pernyataan ulang dan daftar terlambat."
+        }
+      ],
+      "variables": [
+        "as_of",
+        "security_id dan bidang pengamatan"
+      ],
+      "steps": [
+        {
+          "text": "Muat fixture sintetis.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Baca syn- sec-0006EPS 2021Q2 yang dikenal pada beberapa tanggal.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations",
+          "query": {
+            "security_id": "syn-sec-0006",
+            "field": "eps",
+            "as_of": "2021-09-01"
+          }
+        },
+        {
+          "text": "Bandingkan dengan nilai yang dikenal setelah pernyataan ulang.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/observations"
+        }
+      ],
+      "expected_outputs": [
+        "EPS asli dan direset, dengan instant masing-masing menjadi terlihat."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "as-known",
+          "text": "Setiap jawaban hanya menggunakan revisi yang diterbitkan oleh as_of instan."
+        }
+      ],
+      "failure_modes": [
+        "Bergabung dengan revisi terakhir ke setiap tanggal terakhir."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Semantik penanda waktu"
+        }
+      ]
+    },
+    {
+      "id": "data-adjustments",
+      "lab": "data-lab",
+      "prd_item": 4,
+      "mode": "guided",
+      "title": "Implement split and dividen adstment",
+      "estimated_minutes": 50,
+      "learning_objectives": [
+        "Terapkan penyesuaian terpisahnya dan dividen kebelakang dari harga mentah.",
+        "Periksa apakah tampilan sebagai tanggal sebelum aksi dikenal adalah seri mentah."
+      ],
+      "prerequisites": [
+        "5.33",
+        "8.8"
+      ],
+      "datasets": [
+        {
+          "name": "Perbaikan persamaan sintetis (benih 7): delapan perusahaan dibuat-up atas 756 sesi",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Peristiwa yang direncanakan: split, split terbalik, dividen, perubahan ticker, pembagian saham, kebangkrutan, pernyataan ulang dan daftar terlambat."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Muat fixture sintetis.",
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          }
+        },
+        {
+          "text": "Baca syn- sec-0001's raw and split- alignment series around its 2:1 split.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series",
+          "query": {
+            "view": "split_adjusted"
+          }
+        },
+        {
+          "text": "Baca pembagian-disesuaikan dan total- lihat kembali.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/securities/{security_id}/series"
+        },
+        {
+          "text": "Daftar aksi perusahaan yang dikenal pada tanggal.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/actions"
+        },
+        {
+          "text": "Bandingkan pandangan pada halaman penjelajah.",
+          "page": "/data-lab/explorer"
+        }
+      ],
+      "expected_outputs": [
+        "Rangkaian mentah dan disesuaikan dengan id aksi terapan."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "ratio",
+          "text": "Sebelum tanggal-ex- split, split- harga disesuaikan adalah harga mentah dibagi oleh 2."
+        },
+        {
+          "id": "as-of",
+          "text": "Sebuah tampilan sebagai tanggal sebelum perpecahan diumumkan adalah seri mentah."
+        }
+      ],
+      "failure_modes": [
+        "Menyesuaikan dengan tindakan sebelum itu publik."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Tampilan yang disesuaikan"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Titik waktu"
+        }
+      ]
+    },
+    {
+      "id": "data-ingestion",
+      "lab": "data-lab",
+      "prd_item": 5,
+      "mode": "research",
+      "title": "Bangun pipa insuffic OHLCV",
+      "estimated_minutes": 75,
+      "learning_objectives": [
+        "Menggali CSV dari batang harian dengan pemeriksaan skema, normalisasi zona waktu dan huruf mati.",
+        "Lanjutkan pekerjaan yang diistirahatkan dari pos pemeriksaan."
+      ],
+      "prerequisites": [
+        "7.3",
+        "25.2"
+      ],
+      "datasets": [
+        {
+          "name": "Sebuah OHLCV sintetis CSV ditulis oleh pelajar, diunggah dengan sintetis = true",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "note": "Unggah data yang Anda hasilkan; itu berlabel sintetis."
+        }
+      ],
+      "variables": [
+        "page_rows",
+        "zona waktu dan pemetaan kolom",
+        "Kesalahan yang diimplikasikan dalam CSV"
+      ],
+      "steps": [
+        {
+          "text": "Upload CSV sebagai data baru.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "barku",
+            "symbol": "SYN.X",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Baca pekerjaan: keadaan, statistik dan pos pemeriksaan.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}"
+        },
+        {
+          "text": "Lanjutkan jika itu berhenti.",
+          "endpoint": "POST /api/v1/data/jobs/{job_id}/resume"
+        },
+        {
+          "text": "Buka halaman insurious.",
+          "page": "/data-lab/ingestion"
+        }
+      ],
+      "expected_outputs": [
+        "Pekerjaan yang selesai, statistik dan versi dataset yang didaftarkan."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "accounted",
+          "text": "Baris membaca baris diterima sama dengan baris ditambah huruf mati ditambah duplikat dijatuhkan."
+        }
+      ],
+      "failure_modes": [
+        "Penanda waktu tanpa zona dan tidak ada pengaturan zona waktu: ditolak sebagai naif."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Hambatan (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-duplicates",
+      "lab": "data-lab",
+      "prd_item": 6,
+      "mode": "guided",
+      "title": "Mendeteksi duplikat dan catatan pasar yang tidak konsisten",
+      "estimated_minutes": 40,
+      "learning_objectives": [
+        "Katakanlah tiruan yang tepat (jatuh) dari catatan konflik (surat mati).",
+        "Jalankan aturan kualitas dan membaca temuan mereka."
+      ],
+      "prerequisites": [
+        "25.3",
+        "7.3"
+      ],
+      "datasets": [
+        {
+          "name": "Sebuah CSV sintetis bar harian (membuat-up harga) dengan satu duplikat yang tepat (2024-01-03) dan satu rekor yang bertentangan (2024-01-04, sebuah jarak yang berbeda)",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/ingest",
+          "content": "date,open,high,low,close,volume\n2024-01-02,10.00,10.40,9.90,10.20,1000\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-03,10.20,10.60,10.10,10.50,1200\n2024-01-04,10.50,10.70,10.30,10.40,900\n2024-01-04,10.50,10.70,10.30,10.45,900\n2024-01-05,10.40,10.80,10.35,10.70,1100\n",
+          "note": "Unggah isi sebagai tubuh permintaan. Sebuah nama huruf mati CSV baris berkas: header adalah baris 1."
+        }
+      ],
+      "steps": [
+        {
+          "text": "Unggah CSV sebagai suatu data sintetis, dengan tanggal yang dibaca di UTC.",
+          "endpoint": "POST /api/v1/data/ingest",
+          "query": {
+            "format": "csv",
+            "name": "dupes",
+            "symbol": "SYN.D2",
+            "timezone": "UTC",
+            "synthetic": "true"
+          }
+        },
+        {
+          "text": "Baca surat-surat mati pekerjaan dan alasan mereka.",
+          "endpoint": "GET /api/v1/data/jobs/{job_id}/dead-letters"
+        },
+        {
+          "text": "Jalankan aturan kualitas pada dataset.",
+          "endpoint": "POST /api/v1/data/datasets/{dataset_id}/quality"
+        },
+        {
+          "text": "Buka halaman kualitas.",
+          "page": "/data-lab/quality"
+        }
+      ],
+      "expected_outputs": [
+        "Pekerjaan selesai: enam baris dibaca, empat bar diterima, satu duplikat yang tepat menjatuhkan dan satu surat mati.",
+        "Satu duplicate_conflict huruf mati untuk SYN.D2 nyala 2024-01-04 yang nama baris disimpan dan lapangan yang berbeda (dekat).",
+        "Sebuah duplikat yang dijalankan pada data baru yang memerintah berlalu, karena konflik tidak pernah mencapai dataset."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "labelled",
+          "text": "Data baru ini berlabel sintetis."
+        },
+        {
+          "id": "dropped",
+          "text": "Pekerjaan duplicates_dropped adalah 1 Sesungguhnya kebangkitan dan lainnya yang telah dijanjikan kepada kalian adalah benar-benar terjadi. Demikian pula balasan atas semua perbuatan kalian pasti akan terjadi. 4."
+        },
+        {
+          "id": "conflict",
+          "text": "Satu-satunya huruf mati memiliki alasan duplicate_conflict, adalah baris 6 dari baris berkas, dan nama 5, catatan pertama (dekat 10.40), seperti yang disimpan dan ditutup sebagai lapangan yang berbeda."
+        },
+        {
+          "id": "accounted",
+          "text": "Baris dibaca (6) sama dengan menerima batang-batang dan huruf-huruf mati ditambah duplikat yang dijatuhkan."
+        },
+        {
+          "id": "clean",
+          "text": "Aturan duplikat yang digandakan berdasarkan versi yang tertelan."
+        }
+      ],
+      "failure_modes": [
+        "Menyimpan catatan terakhir dari konflik: rekor pertama menang."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Validasi dan normalisasi"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Aturan kualitas"
+        }
+      ],
+      "verified_by": "backend/tests/test_lab_exercises.py::test_guided_data_lab_duplicates"
+    },
+    {
+      "id": "data-reproduce-old-version",
+      "lab": "data-lab",
+      "prd_item": 7,
+      "mode": "challenge",
+      "title": "Menghasilkan kembali strategi sejarah menggunakan versi dataset yang lebih tua",
+      "estimated_minutes": 90,
+      "learning_objectives": [
+        "Pin sebuah penelitian dijalankan ke versi dataset tak termodifikasi dan mereproduksi itu.",
+        "Tampilkan bahwa versi dataset yang lebih baru tidak mengubah apa yang lebih tua kembali."
+      ],
+      "prerequisites": [
+        "25.5",
+        "4.8"
+      ],
+      "datasets": [
+        {
+          "name": "Perbaikan persamaan sintetis (benih 7): delapan perusahaan dibuat-up atas 756 sesi",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Peristiwa yang direncanakan: split, split terbalik, dividen, perubahan ticker, pembagian saham, kebangkrutan, pernyataan ulang dan daftar terlambat."
+        }
+      ],
+      "constraints": [
+        "Jalankan strategi pada as- snapshot alam semesta dari toko perbaikan.",
+        "Reproduksi harus membaca versi snapshot disematkan dan identik.",
+        "Termakan dua versi batang sintetis Anda sendiri dan tampilkan dengan diff dan seri? versi itu 1 tidak berubah."
+      ],
+      "steps": [
+        {
+          "text": "Jalankan percobaan di Syn- sec-0001 dalam SYN-BROAD seperti 2022-12-30.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs",
+          "body": {
+            "store": {
+              "dataset_id": "{dataset_id}",
+              "universe": "SYN-BROAD",
+              "as_of": "2022-12-30",
+              "view": "total_return",
+              "security_id": "syn-sec-0001"
+            }
+          }
+        },
+        {
+          "text": "Membangkitkan kembali larinya.",
+          "endpoint": "POST /api/v1/research/runs/{run_id}/reproduce"
+        },
+        {
+          "text": "Diff dua versi dari sebuah dataset yang tak tergoyahkan.",
+          "endpoint": "GET /api/v1/data/datasets/{dataset_id}/diff"
+        },
+        {
+          "text": "Buka halaman versi.",
+          "page": "/data-lab/versions"
+        }
+      ],
+      "expected_outputs": [
+        "Reproduksi identik dan diff penamaan catatan berubah."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "pinned",
+          "text": "Reproduksi nama yang sama versi snapshot id dan SHA-256."
+        },
+        {
+          "id": "identical",
+          "text": "Putusan identik."
+        }
+      ],
+      "failure_modes": [
+        "Rerrunning (data saat ini) daripada mereproduksi (data yang disematkan)."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Penelitian berjalan pada as- alam semesta"
+        },
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "Diff versi (M5)"
+        }
+      ]
+    },
+    {
+      "id": "data-raw-vs-total-return",
+      "lab": "data-lab",
+      "prd_item": 8,
+      "mode": "research",
+      "title": "Bandingkan harga dan totall-back-test",
+      "estimated_minutes": 60,
+      "learning_objectives": [
+        "Jelaskan bagaimana dividen dan split mendistorsi sebuah uji coba mentah-harga.",
+        "Jalankan strategi yang sama pada mentah dan total--kembali snapshot dan membandingkan."
+      ],
+      "prerequisites": [
+        "4.10",
+        "5.33"
+      ],
+      "datasets": [
+        {
+          "name": "Perbaikan persamaan sintetis (benih 7): delapan perusahaan dibuat-up atas 756 sesi",
+          "synthetic": true,
+          "endpoint": "POST /api/v1/data/datasets/fixtures",
+          "body": {
+            "seed": 7
+          },
+          "note": "Peristiwa yang direncanakan: split, split terbalik, dividen, perubahan ticker, pembagian saham, kebangkrutan, pernyataan ulang dan daftar terlambat."
+        }
+      ],
+      "variables": [
+        "tampilan: raw, split_adjusted, dividend_adjusted atau total_return",
+        "security_id"
+      ],
+      "steps": [
+        {
+          "text": "Jalankan strategi pada snapshot raw-view syn- se-0001.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Jalankan di total- kembali tampilan.",
+          "endpoint": "POST /api/v1/research/experiments/{experiment_id}/runs"
+        },
+        {
+          "text": "Bandingkan dua larinya.",
+          "endpoint": "GET /api/v1/research/compare"
+        }
+      ],
+      "expected_outputs": [
+        "Keduanya berjalan 'metrik dan perbedaan penyesuaian membuat."
+      ],
+      "evaluation_criteria": [
+        {
+          "id": "same-spec",
+          "text": "Keduanya menggunakan percobaan yang sama; hanya pandangan berbeda."
+        }
+      ],
+      "failure_modes": [
+        "Seri mentah dibaca split sebagai 50% kehilangan."
+      ],
+      "references": [
+        {
+          "doc": "docs/DATA_LAB.md",
+          "cite": "`total_return`"
+        }
+      ]
+    }
+  ]
+}

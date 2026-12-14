@@ -11,6 +11,7 @@
  */
 import { lessonTrack, tracks } from "@/features/learning/model/catalog";
 import type { CaseStudy, Lesson, Track } from "@/features/learning/model/types";
+import { courseChunks } from "@/i8n/courses";
 import { caseChunks, lessonChunks } from "virtual:curriculum-chunks";
 
 export type CourseCases = {
@@ -50,7 +51,12 @@ function chunk<T>(
 
 /** The case studies of one course, without its lesson texts. */
 export function loadCases(trackId: string): Promise<CourseCases> {
-  return cached(caseStore, trackId, () => chunk(caseChunks, trackId));
+  return cached(caseStore, trackId, () =>
+    chunk(
+      (courseChunks()?.cases as typeof caseChunks | undefined) ?? caseChunks,
+      trackId,
+    ),
+  );
 }
 
 /** One whole course: its index entry with every body merged back in. */
@@ -59,7 +65,11 @@ export function loadTrack(trackId: string): Promise<Track> {
     const meta = tracks.find((track) => track.id === trackId);
     if (!meta) throw new Error(`Unknown course: ${trackId}`);
     const [bodies, cases] = await Promise.all([
-      chunk(lessonChunks, trackId),
+      chunk(
+        (courseChunks()?.lessons as typeof lessonChunks | undefined) ??
+          lessonChunks,
+        trackId,
+      ),
       loadCases(trackId),
     ]);
     return {
@@ -92,7 +102,11 @@ let searchText: Promise<Record<string, string>> | undefined;
  * assembles it until someone searches.
  */
 export function loadSearchText(): Promise<Record<string, string>> {
-  searchText ??= import("virtual:curriculum-search")
+  // A translated locale searches its own text, so a reader can type in it.
+  const translated = courseChunks()?.search;
+  searchText ??= (
+    translated ? translated() : import("virtual:curriculum-search")
+  )
     .then((module) => module.default)
     .catch((error: unknown) => {
       searchText = undefined;
