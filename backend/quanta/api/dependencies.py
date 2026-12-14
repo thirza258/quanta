@@ -16,6 +16,12 @@ def key(request: Request, scope: str, user: User | None = None):
 
 
 def owner(request: Request, response: Response, user: User | None = Depends(auth.optional_user)):
+    # The audit log (core/audit.py) records the owner a write was made for.
+    request.state.owner = _owner(request, response, user)
+    return request.state.owner
+
+
+def _owner(request: Request, response: Response, user: User | None) -> str:
     if user:
         return user.id
     token = request.cookies.get("quanta_trading_guest", "")
@@ -29,7 +35,7 @@ def owner(request: Request, response: Response, user: User | None = Depends(auth
             options={"require": ["exp", "sub"]},
         )
         return "guest:" + str(UUID(claims["sub"]))
-    except (jwt.PyJWTError, ValueError, KeyError):
+    except jwt.PyJWTError, ValueError, KeyError:
         guest = str(uuid4())
         token = jwt.encode(
             {

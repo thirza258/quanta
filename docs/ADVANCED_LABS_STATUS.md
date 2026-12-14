@@ -49,11 +49,11 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §8 Data Engineering | 112 | 4 | 0 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
-| §12 Security, reliability, integrity | 23 | 3 | 0 | 2 | 28 |
+| §12 Security, reliability, integrity | 24 | 2 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **502** | **22** | **0** | **12** | **536** |
+| **Total** | **503** | **21** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -767,7 +767,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Job quotas | Done | `services/jobs.py:42-47`; `test_every_lab_gives_guests_smaller_caps_than_accounts` | One active job per owner, guest caps, byte quota. |
 | Secure credential storage | Partial | `backend/quanta/core/auth.py:15-26` (0600 JWT secret) | No store for data-source credentials. The REST adapter takes a URL only (`services/adapters.py:99-101`). |
 | Dataset access controls | Done | `test_another_owner_gets_404` (`backend/tests/test_data_lab.py:818`, `test_data_ingestion.py:667`) | Per owner. |
-| Audit logs | Partial | `models.py:341` (`ModelStageEvent`), `:407` (`ExperimentEdit`), `:559` (`DatasetRestore`) | Model stage changes, experiment edits after the first result and dataset restores. No general audit log of lab writes or reads. |
+| Audit logs | Done | `core/audit.py`, `AuditEvent` (revision 0013), `GET /api/v1/labs/audit`; per-object histories `ModelStageEvent`, `ExperimentEdit`, `DatasetRestore` | Every lab write request (POST, PUT, PATCH, DELETE) with owner, route, resource ids, status and duration, owner-scoped to read, immutable, kept `QUANTA_AUDIT_RETENTION_DAYS`. Scope choice: reads are not logged (volume) and no body or query string is kept ([LABS_OPERATIONS.md](LABS_OPERATIONS.md#audit-log)). Tests: `test_audit_log.py`. |
 | Dependency vulnerability scanning | Done | `.github/workflows/ci.yml` (Dependency audit: `pip-audit --strict`, `npm audit`) | Runs on every push. No Dependabot. |
 | Input validation | Done | Pydantic models, e.g. `marketsim/config.py:60-266`; `test_the_api_refuses_over_limit_configurations_with_their_codes` | |
 | Artifact access authorization | Done | `test_another_owner_cannot_see_a_simulation`; `test_models_are_private_to_their_owner` | No artifact route exists. Artifacts are reached only through their owner-checked producers. |
@@ -879,7 +879,7 @@ The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come fro
 14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Left: call-auction uncross in C++. A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
 15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates (done as store layers in `ade0ffb`; see DATA_LAB.md); financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema (done as store layers); a local SQLite file adapter (done in `348a184`; native DuckDB files refused). Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
-17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration (done); a commission input in liquidity-adjusted VaR (done); two simulations side by side; indicator overlays (done); the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script.
+17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration (done); a commission input in liquidity-adjusted VaR (done); two simulations side by side; indicator overlays (done); the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script. Done (`95a6030`): indicator overlays. Done (this commit): the general audit log of lab writes. Left: risk tolerance and an external signal input for every agent, a staging model as a simulation agent, two simulations side by side, panel docking.
 
 ## Needs a user decision
 

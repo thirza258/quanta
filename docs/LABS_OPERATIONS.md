@@ -42,6 +42,7 @@ The `QUANTA_` variables that M1 to M13 read. Variables not listed here (`DATABAS
 | `QUANTA_ENGINE_LIB` | the built library | simulator, research | Path of the C++ engine library; its SHA-256 is recorded in provenance |
 | `QUANTA_SIM_THREADS` | hardware, at most 8 | simulator | Engine threads per request; the Docker image sets 2 |
 | `QUANTA_API_IMAGE` | `quanta-api:latest` | build only | Base image of `backend/Dockerfile.sandbox` (a build argument) |
+| `QUANTA_AUDIT_RETENTION_DAYS` | `365` | API | Days an audit event is kept; older ones are deleted when the API starts |
 | `QUANTA_TEST_POSTGRES_URL` | unset | tests only | Runs the migration tests on Postgres too |
 | `QUANTA_ENGINE_CORPUS` | unset | tests only | Writes the engine's differential-test corpus |
 
@@ -205,6 +206,18 @@ Ownership is per owner: a signed-in account, or a guest identified by the signed
 `GET /api/v1/simulator/markets/defaults` lists `simulations_per_owner` and `simulations_per_guest`.
 
 The caps live in the services: `datasets.LIMITS` and `quota`, `ingestion.USER_CAPS` and `GUEST_CAPS`, `studies.LIMITS` and `GUEST_LIMITS`, `model_registry.LIMITS`, `market_sim.LIMITS` and `GUEST_LIMITS`, `risk.LIMITS` and `GUEST_LIMITS`. `backend/tests/test_labs_operations.py` checks that every lab gives guests caps no larger than accounts.
+
+## Audit log
+
+Every write request to a lab API (POST, PUT, PATCH or DELETE under `/api/v1/data/`, `/api/v1/research/`, `/api/v1/risk/`, `/api/v1/simulator/markets`, `/api/v1/labs/` or `/api/v1/contracts/`) is kept as an `auditevent` row (revision `0013`, `core/audit.py`), written by the request middleware after the response:
+
+- **Who:** the owner the route resolved, a user id or `guest:<uuid>`. A route that resolves no owner records none. A guest's first request that fails gets no guest cookie, so its event names a guest the browser never received.
+- **What:** the method, the route template (`/api/v1/data/datasets/{dataset_id}`), the path and its path parameters, which name the resource.
+- **Outcome:** the status code and the duration.
+
+It keeps no request body and no query string: a body can be a whole upload, and neither is needed to say who changed what. Reads are not logged, because their volume would swamp the log; a request refused before routing (a disallowed origin, a body over the size cap) is not logged either. Rows are never updated (the ORM refuses it). Writing one uses its own session, and a failure is logged and dropped, so the log never fails or changes a request.
+
+`GET /api/v1/labs/audit` returns the caller's own events, newest first (`limit` up to 500, `offset`, `method`, `prefix`). No endpoint reads another owner's events; an operator reads the table directly. Events older than `QUANTA_AUDIT_RETENTION_DAYS` are deleted when the API starts. The per-object histories stay where they were: `modelstageevent`, `experimentedit` and `datasetrestore`.
 
 ## Deletion
 

@@ -353,9 +353,15 @@ def _versions(db: Session, dataset_id: str) -> list[tuple[DatasetVersionLink, Da
 
 def _detail(db: Session, dataset: Dataset) -> dict:
     versions = _versions(db, dataset.id)
+    # The store's own checks (registration, ingestion, request). A reconciliation compares
+    # it with another source and is listed by GET /quality, not here, so a detail's
+    # newest result (which the desktop shows as the store's status) stays its own.
     results = db.exec(
         select(DataQualityResult)
-        .where(DataQualityResult.dataset_id == dataset.id)
+        .where(
+            DataQualityResult.dataset_id == dataset.id,
+            DataQualityResult.trigger != "reconciliation",
+        )
         .order_by(DataQualityResult.created_at.desc())
         .limit(20)
     ).all()

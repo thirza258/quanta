@@ -29,6 +29,7 @@ from quanta.api.routes import (
     workbench,
     workspace,
 )
+from quanta.core import audit
 from quanta.core.http import request_guards
 from quanta.db.session import initialize
 from quanta.domain.errors import DomainError
@@ -39,6 +40,7 @@ from quanta.services.experiments import start_workers
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    audit.prune()
     # Embedded mode only: an external worker (QUANTA_WORKER=external) runs the jobs.
     start_workers()
     labjobs.start_workers()

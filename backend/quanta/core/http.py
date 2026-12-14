@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import os
+import time
 
 from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+
+from quanta.core import audit
 
 # POST routes that read their body as a stream under their own size cap (data lab M5).
 STREAMED_UPLOADS = frozenset({"/api/v1/data/ingest"})
 
 
 async def request_guards(request: Request, call_next):
+    started = time.perf_counter()
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         origin = request.headers.get("origin")
         allowed = set(
@@ -29,6 +34,8 @@ async def request_guards(request: Request, call_next):
             if len(body) > 1500000:
                 return JSONResponse({"detail": "Request is too large."}, status_code=413)
     response = await call_next(request)
+    if audit.audited(request.method, request.url.path):
+        await run_in_threadpool(audit.write, audit.event_of(request, response.status_code, started))
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
     if request.url.path.startswith(

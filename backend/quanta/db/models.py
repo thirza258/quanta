@@ -431,6 +431,33 @@ event.listen(ExperimentEdit, "before_update", _refuse_changes)
 _MUTABLE[ExperimentEdit] = set()
 
 
+class AuditEvent(SQLModel, table=True):
+    """One write request to a lab API, as it was answered (revision 0013).
+
+    Recorded by the request middleware (`core/audit.py`) for POST, PUT, PATCH and DELETE
+    under the lab prefixes: who (the owner the route resolved, or none), what (the
+    method, the route template and its path parameters, which name the resource) and
+    the outcome (the status code). No body and no query string is kept. Rows are written
+    once, never updated, and kept for `QUANTA_AUDIT_RETENTION_DAYS`."""
+
+    __table_args__ = (Index("ix_auditevent_owner_created", "owner", "created_at"),)
+    id: str = Field(primary_key=True)
+    owner: str | None = None
+    method: str
+    route: str
+    path: str
+    resource: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    status_code: int
+    duration_ms: int
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat(), index=True
+    )
+
+
+event.listen(AuditEvent, "before_update", _refuse_changes)
+_MUTABLE[AuditEvent] = set()
+
+
 class Strategy(SQLModel, table=True):
     """A named strategy of one owner: the parent of its versions (revision 0010).
 

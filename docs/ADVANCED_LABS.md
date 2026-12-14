@@ -72,7 +72,7 @@ Portfolio risk, VaR and ES, Monte Carlo, hypothetical stress, factors, liquidity
 
 ## Shared infrastructure
 
-- **Migrations.** Alembic owns the schema. The API and the worker apply pending revisions at start, under a lock, and adopt databases made before migrations. The labs added revisions `0001` to `0012` in `backend/quanta/db/migrations/versions/`. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
+- **Migrations.** Alembic owns the schema. The API and the worker apply pending revisions at start, under a lock, and adopt databases made before migrations. The labs added revisions `0001` to `0013` in `backend/quanta/db/migrations/versions/`. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
 - **Job queue.** Research runs and studies are rows of `researchjob`. The API runs them itself (`QUANTA_WORKER=embedded`, the default), or separate workers poll the database for them (`QUANTA_WORKER=external` and `python -m quanta.execution.worker`). Jobs are leased, recovered when a worker dies, cancellable (`POST /api/v1/research/runs/{run_id}/cancel`), deadline-limited and idempotent through an `Idempotency-Key` header. Market simulations, risk reports and ingestion are rows of `labjob`, served by the same worker with their own claims, threads and per-kind deadlines and caps, so they never block a research run. They are cancellable (`POST /api/v1/labs/jobs/{id}/cancel`) and listed at `GET /api/v1/labs/jobs` ([LABS_OPERATIONS.md](LABS_OPERATIONS.md#lab-jobs)).
 - **Artifacts and blobs.** The `artifact` table records every output with its SHA-256, producer and provenance. Bytes live on the local storage volume (`QUANTA_STORAGE`) behind `backend/quanta/services/blob_store.py`, are content-addressed and are verified on read.
 - **Shared contracts.** `backend/quanta/contracts/` (see [below](#shared-contracts-and-identifiers)).
@@ -133,7 +133,7 @@ The user made these decisions while the labs were built. [ADVANCED_LABS_STATUS.m
 | #   | Decision                                                      | What it means in the code                                                                                                                                                                                                                                                    |
 | --- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Synthetic data first, labelled, never presented as historical | The labs ship deterministic synthetic fixtures only. Every synthetic dataset, portfolio and response carries `synthetic: true` and a label. User-supplied data is labelled unverified. Historical stress scenarios are refused.                                              |
-| 2   | Alembic for migrations                                        | Revisions `0001`–`0012`, applied at start-up under a lock, with legacy adoption and a drift test.                                                                                                                                                                            |
+| 2   | Alembic for migrations                                        | Revisions `0001`–`0013`, applied at start-up under a lock, with legacy adoption and a drift test.                                                                                                                                                                            |
 | 3   | A database-polled worker, with no new queue dependency        | The `researchjob` table and `python -m quanta.execution.worker`, with leases, recovery, deadlines, cancellation and idempotent submission.                                                                                                                                   |
 | 4   | Optuna behind Quanta's own optimizer interface                | Optuna (`optuna>=5.1,<6`) supplies TPE, Hyperband and NSGA-II with in-memory storage, so it needs no database of its own. Grid, random and successive halving are Quanta's own.                                                                                              |
 | 5   | Desktop read-only                                             | The desktop Labs page lists and opens lab objects with `GET` requests only. Every workflow stays on the web.                                                                                                                                                                 |
@@ -203,6 +203,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `5e54bc7` | 2026-12-14 | Item 15     | FX rates and commodity prices as point-in-time store layers; negative futures settlements kept and counted | |
 | `95a6030` | 2026-12-14 | Item 17     | SMA, EMA, Bollinger and session VWAP overlays on the simulator's candles, each from its bar and earlier bars only | |
 | `e6fa0b1` | 2026-12-14 | Item 17     | An explicit liquidity-dependent cost: a parent order's sweep of the arrival book and the session's walk-cost curve by size (analytics 3) | |
+| `e3ca96c` | 2026-12-14 | Item 17     | Cross-source reconciliation: a store version's bars against another source's, matched by ticker and session, with price and volume tolerances, kept as a quality result | |
 
 ## Verification
 
@@ -224,7 +225,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 
 ## Requirement status
 
-[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 502 done, 22 partial, 0 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
+[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 503 done, 21 partial, 0 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
 
 ## Known limitations
 

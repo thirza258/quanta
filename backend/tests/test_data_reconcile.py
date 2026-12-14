@@ -45,6 +45,12 @@ def test_matching_sources_reconcile_and_a_difference_fails_beyond_its_tolerance(
     # Every run is kept with the store's quality results.
     listed = client.get(f"{DATA}/datasets/{mine}/quality").json()["results"]
     assert [r["trigger"] for r in listed[:3]] == ["reconciliation"] * 3
+    # A reconciliation is not the store's own status: the catalog and the detail (whose
+    # newest result the desktop shows) keep the store's own checks.
+    detail = client.get(f"{DATA}/datasets/{mine}").json()
+    assert detail["quality"] and all(r["trigger"] != "reconciliation" for r in detail["quality"])
+    summary = next(d for d in client.get(f"{DATA}/datasets").json()["datasets"] if d["id"] == mine)
+    assert summary["quality"] == detail["quality"][0]["status"]
 
 
 def test_volumes_and_missing_sessions_are_warnings():
