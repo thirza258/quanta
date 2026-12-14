@@ -43,7 +43,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
-| §5 Market Simulator | 84 | 5 | 0 | 2 | 91 |
+| §5 Market Simulator | 85 | 4 | 0 | 2 | 91 |
 | §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
 | §8 Data Engineering | 111 | 5 | 0 | 0 | 116 |
@@ -53,7 +53,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **500** | **24** | **0** | **12** | **536** |
+| **Total** | **501** | **23** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -144,7 +144,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | Square-root impact | Done | `marketsim/models.py:198-213`; `test_square_root_reference_curve` | Reference curve beside measured impact (`WorkspacePage.tsx:718`). |
 | Order-flow imbalance | Done | `marketsim/microstructure.py:77` (`event_ofi`), `:135` (`ofi_bars`); `test_event_ofi_matches_the_hand_computed_contributions`; `test_the_regression_recovers_a_known_slope`; `microstructure.tsx:98` | Event OFI, OFI per bar regressed on the mid change, and the imbalance-to-next-move table. |
 | Volume-sensitive impact | Done | `marketsim/models.py:198` | Square-root cost takes volume. |
-| Liquidity-dependent cost | Partial | `engine/src/orderbook.cpp:273` | Cost emerges from book depth. No explicit model or metric. |
+| Liquidity-dependent cost | Done | `marketsim/liquidity.py`, `analytics.py` (`execution`, `market`) | The book walk of displayed depth: a parent order's sweep cost at arrival, saved vs sweep, size to depth, and the session's cost curve by size with coverage. Tests: `test_market_sim_liquidity.py`. |
 
 ### §5.2E Auctions and circuit breakers
 

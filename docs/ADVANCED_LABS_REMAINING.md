@@ -2,7 +2,7 @@
 
 This lists every requirement of the Advanced Practical Laboratories PRD ([ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md)) that is not fully implemented, taken from the audited status table in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). That file holds the evidence (file and test references) for every row, done ones included; this one only collects the gaps so they can be planned.
 
-Status of the 536 requirements: 500 done, 24 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
+Status of the 536 requirements: 501 done, 23 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
 
 ## Missing (0)
 
@@ -11,7 +11,7 @@ Nothing of these exists yet.
 | PRD section | Requirement | What is missing |
 | --- | --- | --- |
 
-## Partly done (24)
+## Partly done (23)
 
 Some of the requirement works; the note says what does not.
 
@@ -20,7 +20,6 @@ Some of the requirement works; the note says what does not.
 | §5.2B Matching engine | Matching in the C++ engine | Continuous matching is C++. Call-auction uncross is Python (`marketsim/auction.py`). |
 | §5.2C Competing participants | Quantitative agents | Momentum and mean reversion. No statistical arbitrage (one instrument). No external signal input. |
 | §5.2C Competing participants | Risk tolerance | Only the A–S maker (`gamma`) and IS agent (`risk_aversion`) have one. |
-| §5.2D Market impact | Liquidity-dependent cost | Cost emerges from book depth. No explicit model or metric. |
 | §5.2E Auctions and circuit breakers | Compare continuous vs auction price discovery | One run shows both venues. No side-by-side view of two simulations. |
 | §6.2E Model registry | Staging | A label. No simulator loads a staging model. |
 | §6.2F Reproducible environments | Recreate without latest dependencies | Reproduce pins the data only and reports environment drift. |

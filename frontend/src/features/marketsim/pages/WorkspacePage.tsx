@@ -55,6 +55,7 @@ import {
 } from "@/features/marketsim/model/replay";
 import type {
   Analytics,
+  LiquidityCost,
   Phase,
   Replayed,
   Simulation,
@@ -778,6 +779,15 @@ function Workspace({
                   <th>Temporary</th>
                   <th>Permanent</th>
                   <th>√ reference</th>
+                  <th title="Cost of sweeping the whole quantity through the arrival book's displayed depth">
+                    Sweep at arrival
+                  </th>
+                  <th title="Sweep cost minus slippage: positive means slicing saved">
+                    Saved vs sweep
+                  </th>
+                  <th title="Parent quantity / displayed depth on the opposite side at arrival">
+                    Size / depth
+                  </th>
                   <th title="Mark-out per share at 5 s, in bp: positive is a gain">
                     Mark-out · 5 s
                   </th>
@@ -807,6 +817,17 @@ function Workspace({
                     <td>{bps(e.permanent_impact_bps)}</td>
                     <td>{bps(e.square_root_reference_bps)}</td>
                     <td>
+                      {e.arrival_book && !e.arrival_book.covered
+                        ? "deeper than shown"
+                        : bps(e.book_walk_cost_bps ?? null)}
+                    </td>
+                    <td>{bps(e.saved_vs_sweep_bps ?? null)}</td>
+                    <td>
+                      {e.arrival_book?.size_to_depth == null
+                        ? "—"
+                        : `${e.arrival_book.size_to_depth.toFixed(2)}×`}
+                    </td>
+                    <td>
                       {bps(
                         markoutAt(e.adverse_selection, DEFAULT_HORIZON)
                           ?.markout_bps,
@@ -826,7 +847,13 @@ function Workspace({
           is slippage plus fees. Impacts are signed in the agent&apos;s
           direction. The mark-out values the agent&apos;s fills at the mid 5 s
           later, positive when it gained; the panels below give every horizon.
+          The sweep is the whole parent quantity taken at once from the arrival
+          snapshot&apos;s displayed levels; &quot;deeper than shown&quot; means
+          the displayed depth could not fill it.
         </p>
+        {analytics.market.liquidity_cost?.points.length ? (
+          <LiquidityCostTable cost={analytics.market.liquidity_cost} />
+        ) : null}
       </section>
       <OrderFlowPanel micro={analytics.microstructure} />
       <ImbalancePanel micro={analytics.microstructure} />
@@ -1183,6 +1210,49 @@ function Tape({
           The last {TAPE_ROWS} of {whole(until)} trades to the cursor.
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** The session's walk cost by size, from the displayed depth of each snapshot. */
+function LiquidityCostTable({ cost }: { cost: LiquidityCost }) {
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  return (
+    <div className="dl-table-wrap">
+      <table
+        className="dl-table"
+        aria-label="Liquidity cost by size from displayed depth"
+      >
+        <caption className="dl-muted" style={{ textAlign: "left" }}>
+          Liquidity cost by size: the mean cost of sweeping each quantity
+          through a continuous-session snapshot&apos;s displayed levels, over
+          the snapshots that can fill it (coverage). Mean displayed depth{" "}
+          {whole(Math.round(cost.mean_depth ?? 0))} per side. Hidden quantity is
+          not displayed, so real depth may be larger.
+        </caption>
+        <thead>
+          <tr>
+            <th>Size</th>
+            <th>Share of depth</th>
+            <th>Buy cost</th>
+            <th>Buy coverage</th>
+            <th>Sell cost</th>
+            <th>Sell coverage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {cost.points.map((p) => (
+            <tr key={p.fraction}>
+              <td>{whole(p.quantity)}</td>
+              <td>{pct(p.fraction)}</td>
+              <td>{bps(p.buy_cost_bps)}</td>
+              <td>{pct(p.buy_coverage)}</td>
+              <td>{bps(p.sell_cost_bps)}</td>
+              <td>{pct(p.sell_coverage)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

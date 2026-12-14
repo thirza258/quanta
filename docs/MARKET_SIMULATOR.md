@@ -419,12 +419,17 @@ Random books are checked against the literal rules, and their residuals against 
 | Fill rate | Filled / parent quantity |
 | Participation | Filled / market volume from arrival to the last fill |
 | Square-root reference | `Y σ √(Q/V)`, bps |
+| Sweep at arrival | `s (average price walking the whole parent quantity through the arrival snapshot's opposite levels − its mid) / mid`, bps; none when the displayed depth is smaller than the quantity |
+| Saved vs sweep | Sweep at arrival − slippage: what slicing saved against an immediate sweep (negative: it cost more) |
+| Size / depth | Parent quantity / displayed depth on the opposite side at arrival |
 
 **Participants.** Cash, fees, position, mark, P&L before and after fees, equity, peak absolute inventory, orders, fill rate, outcomes by reason code, and `adverse_selection`: mark-outs and the spread decomposition of the participant's fills ([below](#order-flow-imbalance-and-adverse-selection)). Each execution row carries its agent's `adverse_selection` too.
 
-**Version.** The report carries `analytics_version` (2 since order-flow imbalance and adverse selection). It names the report's shape only. No analytics version is stored with a result, because every report is computed when it is asked for, so stored results need no migration: a market-model-1 or -2 result gets the new figures on its next report.
+**Version.** The report carries `analytics_version` (2 since order-flow imbalance and adverse selection, 3 since the liquidity cost). It names the report's shape only. No analytics version is stored with a result, because every report is computed when it is asked for, so stored results need no migration: a market-model-1 or -2 result gets the new figures on its next report.
 
-**Market.** Trades, volume by venue, fees collected, VWAP, high and low, average quoted spread, session volatility, auctions and interruptions.
+**Market.** Trades, volume by venue, fees collected, VWAP, high and low, average quoted spread, session volatility, auctions, interruptions and the liquidity cost.
+
+**Liquidity cost.** The explicit liquidity-dependent cost model is the book walk (`marketsim/liquidity.py`): the cost of taking a quantity at once from one snapshot's displayed levels on the opposite side, in bps of that snapshot's mid. `liquidity_cost` gives the session's curve: for quantities of 5%, 10%, 25%, 50% and 100% of the mean displayed depth, the mean walk cost to buy and to sell over the continuous snapshots that can fill them, and `coverage`, the share of snapshots that can. Snapshots record the top levels only and no hidden or iceberg quantity, so displayed depth is a lower bound of real depth. Each execution agent's row gives the same walk for its whole quantity at its arrival, which shows what slicing saved against an immediate sweep.
 
 **Square-root model.** This is a reference curve, not a fitted model. Its assumptions are stated in every report:
 

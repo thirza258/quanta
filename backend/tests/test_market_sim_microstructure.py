@@ -396,7 +396,7 @@ def test_the_analytics_never_change_the_result_or_its_digest():
     again, _ = simulate(config)
     assert again["result_sha256"] == result["result_sha256"]
     assert again["tape"] == result["tape"]
-    assert report["analytics_version"] == analytics.ANALYTICS_VERSION == 2
+    assert report["analytics_version"] == analytics.ANALYTICS_VERSION == 3
     assert report["microstructure"]["source"] == "book_log"
 
 
@@ -451,7 +451,7 @@ def test_the_api_reports_microstructure_from_the_stored_log(client, monkeypatch)
     assert made.status_code == 201, made.text
     path = f"{MARKETS}/{made.json()['id']}/analytics"
     report = client.get(path).json()
-    assert report["analytics_version"] == 2 and report["simulated"] is True
+    assert report["analytics_version"] == 3 and report["simulated"] is True
     micro = report["microstructure"]
     assert micro["available"] and micro["source"] == "book_log" and micro["simulated"] is True
     assert {h["unit"] for h in micro["horizons"]} == {"events", "ms"}

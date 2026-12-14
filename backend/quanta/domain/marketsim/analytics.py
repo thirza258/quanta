@@ -13,7 +13,9 @@ s = +1; for a sell, s = -1.
 - fill rate = filled / parent quantity; participation = filled / market volume
   between the agent's arrival and its last fill
 - fee cost = fees paid on the fills / (filled * arrival mid); total cost = slippage
-  + fee cost. A result stored before fees (market model 1) has no fee columns: its
+  + fee cost.
+- book walk cost: the parent quantity swept at once through the arrival snapshot's
+  displayed levels (`liquidity`); saved vs sweep = book walk cost - slippage. A result stored before fees (market model 1) has no fee columns: its
   fees are zero.
 
 Order-flow imbalance, mark-outs and the spread decomposition are in `microstructure`;
@@ -27,7 +29,7 @@ from __future__ import annotations
 import bisect
 import math
 
-from quanta.domain.marketsim import microstructure, models
+from quanta.domain.marketsim import liquidity, microstructure, models
 
 LABEL = (
     "Simulated market: synthetic agents trading on a simulated order book. Not market "
@@ -35,7 +37,9 @@ LABEL = (
 )
 REVERSION_MS = 60_000
 # 2: order-flow imbalance, mark-outs and adverse selection (microstructure).
-ANALYTICS_VERSION = 2
+# 3: the liquidity-dependent cost (`liquidity`): a parent order's book walk at arrival
+#    and the session's walk-cost curve by size.
+ANALYTICS_VERSION = 3
 SQRT_Y = 1.0
 PARTICIPATIONS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2]
 PARENT_KINDS = ("twap", "vwap", "pov", "implementation_shortfall")
@@ -83,6 +87,13 @@ def execution(result: dict, config: dict, tape: list[dict], snapshots: list[dict
         mine = [t for t in tape if (t["buyer"] if sign > 0 else t["seller"]) == index]
         arrival = result["arrivals"].get(str(index))
         filled = sum(t["quantity"] for t in mine)
+        walked = (
+            liquidity.at_arrival(
+                snapshots, times, arrival["time_ms"], spec["side"], spec["quantity"]
+            )
+            if arrival
+            else None
+        )
         row = {
             "agent": index,
             "name": spec["name"],
@@ -93,6 +104,8 @@ def execution(result: dict, config: dict, tape: list[dict], snapshots: list[dict
             "fill_rate": filled / spec["quantity"],
             "arrival_time_ms": arrival["time_ms"] if arrival else None,
             "arrival_mid": arrival["mid"] if arrival else None,
+            "arrival_book": walked,
+            "book_walk_cost_bps": walked["cost_bps"] if walked and walked["covered"] else None,
         }
         if not mine or not arrival:
             out.append(row | {"note": "No fills: nothing to measure."})
@@ -130,6 +143,10 @@ def execution(result: dict, config: dict, tape: list[dict], snapshots: list[dict
             "post_trade_mid": post,
             "last_fill_ms": last,
             "fills": len(mine),
+            # What slicing saved against sweeping the arrival book at once (positive saved).
+            "saved_vs_sweep_bps": row["book_walk_cost_bps"] - slippage
+            if row["book_walk_cost_bps"] is not None
+            else None,
         }
         out.append(row)
     return out
@@ -163,6 +180,7 @@ def market(result: dict, tape: list[dict], snapshots: list[dict]) -> dict:
         "session_volatility": _session_volatility(snapshots),
         "auctions": result["auctions"],
         "interruptions": [p for p in result["phases"] if p["cause"] not in ("session", "opening")],
+        "liquidity_cost": liquidity.curve(snapshots),
     }
 
 
@@ -251,6 +269,15 @@ def report(
             "total_cost_bps": "slippage + fee cost",
             "immediate_impact_bps": "q-weighted s * (mid after - mid before) of aggressive fills",
             "participation": "filled / market volume from arrival to the last fill",
+            "book_walk_cost_bps": "s * (average price walking the whole parent quantity "
+            "through the arrival snapshot's opposite levels - its mid) / mid; none when the "
+            "displayed depth is smaller than the quantity",
+            "saved_vs_sweep_bps": "book walk cost - slippage: what slicing saved against "
+            "an immediate sweep of the arrival book (negative: it cost more)",
+            "liquidity_cost": "mean walk cost by size over continuous snapshots, sizes as "
+            "fractions of the mean displayed depth; coverage is the share of snapshots "
+            "whose displayed depth fills the size. Displayed depth is the recorded top "
+            "levels only, without hidden quantity",
             "fill_rate": "filled / parent quantity (execution); filled / submitted (participants)",
             "ofi": "sum over a bar's book events of e_n = I{Pb_n >= Pb_n-1} qb_n - I{Pb_n <= "
             "Pb_n-1} qb_n-1 - I{Pa_n <= Pa_n-1} qa_n + I{Pa_n >= Pa_n-1} qa_n-1 (Cont, "

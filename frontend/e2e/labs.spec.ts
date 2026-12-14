@@ -110,6 +110,11 @@ test("the market simulator runs a simulation and replays its snapshots", async (
   await expect(
     flow.getByLabel("Order-flow imbalance regression"),
   ).toBeVisible();
+  await expect(
+    page.getByRole("table", {
+      name: "Liquidity cost by size from displayed depth",
+    }),
+  ).toBeVisible();
   const buckets = page.getByRole("region", {
     name: "Imbalance and the next mid move · Simulated",
   });

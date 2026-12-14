@@ -360,6 +360,10 @@ export type Execution = {
   total_cost_bps?: number;
   /** Since analytics version 2: the agent's mark-outs and spread decomposition. */
   adverse_selection?: AdverseSelection | null;
+  /** Since analytics version 3: the whole quantity swept through the arrival book. */
+  arrival_book?: ArrivalBook | null;
+  book_walk_cost_bps?: number | null;
+  saved_vs_sweep_bps?: number | null;
 };
 
 /** A mark-out horizon: book events after the fill's own event, or milliseconds. */
@@ -473,6 +477,8 @@ export type Analytics = {
     average_quoted_spread: number | null;
     average_quoted_spread_bps: number | null;
     session_volatility: number | null;
+    /** Since analytics version 3. */
+    liquidity_cost?: LiquidityCost;
     auctions: Auction[];
     interruptions: {
       time_ms: number;
@@ -512,3 +518,29 @@ export type Replayed = {
 
 /** The body of a 422 refusal before a run. */
 export type Refusal = { code: number; reason: string; message: string };
+
+/** A book walk: the cost of taking a quantity at once from displayed depth. */
+export type ArrivalBook = {
+  snapshot_ms: number;
+  depth: number;
+  levels: number;
+  walked: number;
+  covered: boolean;
+  cost_bps: number | null;
+  size_to_depth: number | null;
+};
+
+/** The session's walk cost by size, over continuous snapshots (analytics 3). */
+export type LiquidityCost = {
+  mean_depth: number | null;
+  mean_depth_by_side?: { buy: number; sell: number };
+  snapshots?: number;
+  points: {
+    fraction: number;
+    quantity: number;
+    buy_cost_bps: number | null;
+    buy_coverage: number;
+    sell_cost_bps: number | null;
+    sell_coverage: number;
+  }[];
+};
