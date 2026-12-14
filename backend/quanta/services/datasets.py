@@ -99,6 +99,7 @@ from quanta.domain.data import (
     ingest_reference,
     pit,
     quality,
+    reconcile,
     sectors,
     timeline,
 )
@@ -977,6 +978,77 @@ def run_quality(
     row = _store_quality(
         db, owner, dataset, version, result, "request", config_version=config_version
     )
+    db.commit()
+    db.refresh(row)
+    return _quality_view(row, dataset)
+
+
+def _version_numbered(db: Session, dataset: Dataset, number: int | None):
+    """(number, version) of a store: `number`, or the latest when None."""
+    versions = _versions(db, dataset.id)
+    if not versions:
+        raise HTTPException(409, f"{dataset.name} has no version.")
+    if number is None:
+        link, version = versions[-1]
+        return link.number, version
+    for link, version in versions:
+        if link.number == number:
+            return number, version
+    raise HTTPException(404, f"{dataset.name} has no version {number}.")
+
+
+def reconcile_with(
+    db: Session,
+    owner: str,
+    dataset_id: str,
+    reference_dataset_id: str,
+    *,
+    version: int | None = None,
+    reference_version: int | None = None,
+    params: dict | None = None,
+) -> dict:
+    """Reconcile a store version's bars with another store version's (cross-source
+    reconciliation, `domain/data/reconcile.py`) and keep the result as a quality result
+    of the checked version (trigger `reconciliation`). Both stores must be the owner's."""
+    if reference_dataset_id == dataset_id and reference_version == version:
+        raise HTTPException(422, "Reconcile with another dataset or another version.")
+    try:
+        checked = reconcile.validate(params)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    dataset = _owned(db, owner, dataset_id, STORE)
+    other = _owned(db, owner, reference_dataset_id, STORE)
+    number, found = _version_numbered(db, dataset, version)
+    other_number, other_found = _version_numbered(db, other, reference_version)
+    try:
+        mine, theirs = _tables(db, dataset, found), _tables(db, other, other_found)
+    except (artifacts.ContentNotRetained, artifacts.ContentMismatch) as error:
+        raise HTTPException(409, str(error)) from None
+    entry = reconcile.reconcile(mine, theirs, checked)
+    config = {
+        "reconciliation": {
+            "version": number,
+            "reference": {
+                "dataset_id": other.id,
+                "name": other.name,
+                "number": other_number,
+                "version_id": other_found.id,
+                "sha256": other_found.sha256,
+                "synthetic": other.synthetic,
+            },
+            "params": checked,
+            "match": "ticker as of each session (symbol history), then session",
+        }
+    }
+    status = entry["status"]
+    result = {
+        "status": status,
+        "config": config,
+        "config_sha256": provenance.digest(config),
+        "rules": [entry],
+        "rows": {"bars": len(mine["bars"]), "reference_bars": len(theirs["bars"])},
+    }
+    row = _store_quality(db, owner, dataset, found, result, "reconciliation")
     db.commit()
     db.refresh(row)
     return _quality_view(row, dataset)

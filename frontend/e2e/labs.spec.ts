@@ -651,6 +651,67 @@ test("the workbench compares runs of two experiments with their prediction metri
   expect(errors).toEqual([]);
 });
 
+test("two uploaded sources are reconciled with a price tolerance", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/data-lab");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const csv = (third: number) =>
+    "date,symbol,open,high,low,close,volume\n" +
+    [
+      ["2024-01-02", 100],
+      ["2024-01-03", third],
+      ["2024-01-04", 102],
+    ]
+      .map(
+        ([d, c]) =>
+          `${d},RCN.A,${c},${Number(c) + 1},${Number(c) - 1},${c},1000`,
+      )
+      .join("\n");
+  const upload = async (name: string, third: number) => {
+    const response = await page.request.post(
+      `/api/v1/data/ingest?format=csv&name=${name}-${Date.now()}`,
+      {
+        data: csv(third),
+        headers: { "Content-Type": "application/octet-stream" },
+      },
+    );
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as { dataset_id: string }).dataset_id;
+  };
+  const mine = await upload("e2e-recon-mine", 101);
+  const other = await upload("e2e-recon-other", 101.2);
+
+  await page.goto(`/data-lab/quality?dataset=${mine}`);
+  const form = page.getByRole("form", {
+    name: "Reconcile with another source",
+  });
+  await form.getByLabel("Reconcile with").selectOption(other);
+  await form.getByLabel("Price tolerance (bp)").fill("5");
+  await form.getByRole("button", { name: "Reconcile" }).click();
+  await expect(
+    page
+      .getByRole("table", { name: "Quality rules" })
+      .getByRole("cell", { name: "Cross-source reconciliation", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Result", exact: true }),
+  ).toContainText("reconciliation · fail");
+
+  // About 20 bp apart: within a 25 bp tolerance the sources agree.
+  await form.getByLabel("Price tolerance (bp)").fill("25");
+  await form.getByRole("button", { name: "Reconcile" }).click();
+  await expect(
+    page
+      .getByRole("combobox", { name: "Result", exact: true })
+      .locator("option:checked"),
+  ).toContainText("reconciliation · pass");
+  expect(errors).toEqual([]);
+});
+
 test("a store's quality rules are configured, saved as a version, run, and drift is compared", async ({
   page,
 }) => {

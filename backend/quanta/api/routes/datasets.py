@@ -17,7 +17,7 @@ from typing import Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlmodel import Session
 
 from quanta.api.dependencies import key, owner
@@ -229,6 +229,39 @@ def quality_drift(
         reference_sessions=reference_sessions,
         base=base,
         security_id=security_id,
+    )
+
+
+class ReconcileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference_dataset_id: str = Field(max_length=80)
+    version: int | None = Field(None, ge=1, description="The checked version; the latest.")
+    reference_version: int | None = Field(None, ge=1, description="Default: the latest.")
+    params: dict[str, bool | int | float] | None = None
+
+
+@router.post("/datasets/{dataset_id}/reconcile", status_code=201)
+def reconcile(
+    dataset_id: str,
+    payload: ReconcileRequest,
+    request: Request,
+    user: User | None = Depends(auth.optional_user),
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Reconcile a store version's bars with another of the owner's stores, matched by
+    ticker and session, with tolerances; the result is kept as a quality result of the
+    checked version (trigger `reconciliation`)."""
+    _limit(request, user)
+    return service.reconcile_with(
+        db,
+        account,
+        dataset_id,
+        payload.reference_dataset_id,
+        version=payload.version,
+        reference_version=payload.reference_version,
+        params=payload.params,
     )
 
 

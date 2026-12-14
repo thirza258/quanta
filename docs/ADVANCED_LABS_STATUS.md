@@ -46,14 +46,14 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §5 Market Simulator | 85 | 4 | 0 | 2 | 91 |
 | §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
-| §8 Data Engineering | 111 | 5 | 0 | 0 | 116 |
+| §8 Data Engineering | 112 | 4 | 0 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
 | §12 Security, reliability, integrity | 23 | 3 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **501** | **23** | **0** | **12** | **536** |
+| **Total** | **502** | **22** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -624,7 +624,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Volume validation | Done | `quality.py:187` | |
 | Corporate-action checks | Done | `quality.py:216`; `test_data_lab.py:747` | |
 | Schema validation | Done | `quality.py:1064`; `test_data_quality.py:655`, `:826` | Enforced on write, and stored as the `schema` rule at every write with the schema version and the ingestion's `validate_schema` step. |
-| Cross-source reconciliation | Partial | `dataset_diff.py:69` | Manual diff. No tolerance, rule or stored result. |
+| Cross-source reconciliation | Done | `domain/data/reconcile.py`, `POST /datasets/{id}/reconcile`, Quality page | Bars matched by ticker as of each session and by session, with price and volume tolerances and coverage checks; kept as a quality result (`trigger: reconciliation`) naming the reference version. Tests: `test_data_reconcile.py`; e2e "two uploaded sources are reconciled with a price tolerance". |
 | Outlier detection | Done | `quality.py:446`; `test_data_quality.py:256`, `:275` | Robust z-scores (median and MAD) on returns and volume, action ex-dates left out. |
 | Distribution drift | Done | `quality.py:602`; `drift.py`; `test_data_quality.py:304`-`:360`, `:888` | KS on returns, PSI on volume with a no-drift bound; window or version mode; drift view endpoint. |
 | Revision detection | Done | `quality.py:660`; `test_data_quality.py:389`-`:428`, `:851` | Changed, removed and backfilled bars against an earlier version; counts agree with the version diff. |
@@ -879,7 +879,7 @@ The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come fro
 14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Left: call-auction uncross in C++. A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
 15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates (done as store layers in `ade0ffb`; see DATA_LAB.md); financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema (done as store layers); a local SQLite file adapter (done in `348a184`; native DuckDB files refused). Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
-17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays (done); the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script.
+17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration (done); a commission input in liquidity-adjusted VaR (done); two simulations side by side; indicator overlays (done); the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script.
 
 ## Needs a user decision
 

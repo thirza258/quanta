@@ -36,6 +36,31 @@ export default function Quality() {
     `quality:${id}:${refresh}`,
   );
 
+  const others = (catalog?.datasets ?? []).filter(
+    (d) => d.kind === "security_store" && d.id !== id,
+  );
+  const [reference, setReference] = useState("");
+  const [tolerance, setTolerance] = useState(5);
+  const against = others.find((d) => d.id === reference) ?? others[0] ?? null;
+
+  async function reconcileNow() {
+    if (!against) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await dataApi.reconcile(id, {
+        reference_dataset_id: against.id,
+        params: { price_tolerance_bps: tolerance },
+      });
+      setChosen(result.id);
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function rerun() {
     setBusy(true);
     setError("");
@@ -82,6 +107,49 @@ export default function Quality() {
           Run the rules now
         </Button>
       </div>
+      <form
+        className="dl-toolbar"
+        aria-label="Reconcile with another source"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void reconcileNow();
+        }}
+      >
+        <label>
+          Reconcile with
+          <select
+            value={against?.id ?? ""}
+            onChange={(e) => setReference(e.target.value)}
+            disabled={!others.length}
+          >
+            {others.length ? null : <option value="">No other dataset</option>}
+            {others.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} · v{d.number ?? "?"}
+                {d.synthetic ? " · synthetic" : " · user-supplied"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Price tolerance (bp)
+          <input
+            type="number"
+            min={0}
+            max={10000}
+            step="any"
+            value={tolerance}
+            onChange={(e) =>
+              setTolerance(
+                Math.min(10000, Math.max(0, Number(e.target.value) || 0)),
+              )
+            }
+          />
+        </label>
+        <Button size="sm" type="submit" disabled={busy || !id || !against}>
+          Reconcile
+        </Button>
+      </form>
       {error || results.error ? (
         <div className="dl-error" role="alert">
           {error || results.error}
@@ -192,6 +260,14 @@ export default function Quality() {
                     >
                       {rule.description}
                       {rule.note ? <div>{rule.note}</div> : null}
+                      {rule.metrics ? (
+                        <details>
+                          <summary>Metrics</summary>
+                          <pre className="dl-json">
+                            {JSON.stringify(rule.metrics, null, 2)}
+                          </pre>
+                        </details>
+                      ) : null}
                     </td>
                     <td>{rule.severity}</td>
                     <td className="num">{rule.count}</td>

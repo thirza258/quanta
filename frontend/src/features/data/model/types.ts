@@ -344,7 +344,7 @@ export type QualityResult = Labelled & {
   id: string;
   dataset_id: string;
   version_id: string;
-  trigger: "registration" | "request" | "ingestion";
+  trigger: "registration" | "request" | "ingestion" | "reconciliation";
   status: QualityStatus;
   config: Record<string, unknown>;
   config_sha256: string;
@@ -584,4 +584,12 @@ export type StartedRun = {
   experiment_id: string;
   number: number;
   status: string;
+};
+
+/** A cross-source reconciliation request: another store's version as reference. */
+export type ReconcileRequest = {
+  reference_dataset_id: string;
+  version?: number;
+  reference_version?: number;
+  params?: Record<string, number | boolean>;
 };

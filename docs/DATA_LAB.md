@@ -347,6 +347,19 @@ The calendar rules use the configuration's `calendar` (weekend days, holidays, t
 
 Both clean fixtures pass the six default rules, and a corrupted copy fails each one (`test_a_corrupted_copy_fails_each_rule`). At their defaults the opt-in rules find nothing in either fixture, except `cross_asset`, which warns on two 5% moves of one equity against the market (`test_both_fixtures_pass_the_new_rules_at_their_defaults`). A store is stored as given, faults included: raw data is kept, never repaired. A view that meets a missing or non-positive price returns 422 and points to the rules.
 
+### Cross-source reconciliation
+
+`POST /datasets/{id}/reconcile` compares a store version's bars (`version`, else the latest) with another of the owner's stores (`reference_dataset_id`, `reference_version`, else its latest). The pure module is `domain/data/reconcile.py`.
+
+- **Matching.** The two sources have their own security ids, so rows are matched by ticker as of each session, from each store's symbol history (a security without history uses its current ticker), then by session. Tickers found in only one source are listed in the metrics and not compared.
+- **Tolerances** (`params`):
+  - `price_tolerance_bps` (default 5): an open, high, low or close more than this far from the reference's value is a failure;
+  - `max_fraction` (default 0): the share of matched rows that may have such a price before the result fails;
+  - `volume_tolerance` (default 0.05) with `check_volume` (default true): a volume more than this fraction apart, `|v − v_ref| / max(v, v_ref)`, is a warning, because consolidated and primary-venue volumes differ by design;
+  - `check_missing` (default true): within the span both sources cover for a ticker, a session one has and the other lacks is a warning.
+- **Stored result.** The result is kept as a quality result of the checked version, with `trigger: reconciliation`: its configuration names the reference (dataset, number, version id and digest), the parameters and the matching rule, and its one rule entry, `cross_source`, holds the findings and the metrics (matched rows, rows with a price outside the tolerance, volume and session differences, the maximum and median difference in bp). The Quality page runs it and lists it with the other results.
+- **What it does not do.** It reports differences and does not say which source is right, and it does not change either store.
+
 ## Research runs on an as-of universe
 
 `POST /api/v1/research/experiments/{id}/runs` accepts an optional body. A request without a body behaves exactly as before.

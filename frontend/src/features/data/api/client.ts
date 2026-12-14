@@ -37,6 +37,7 @@ import type {
   LayerList,
   LayerQuery,
   ObservationList,
+  ReconcileRequest,
   QualityList,
   QualityResult,
   RestoreResult,
@@ -238,6 +239,9 @@ export const dataApi = {
   /** Run the store's saved rules (an empty body) and store the result. */
   runQuality: (datasetId: string) =>
     post<QualityResult>(`${BASE}/datasets/${id(datasetId)}/quality`, {}),
+  /** Reconcile a store's bars with another store's; kept as a quality result. */
+  reconcile: (datasetId: string, body: ReconcileRequest) =>
+    post<QualityResult>(`${BASE}/datasets/${id(datasetId)}/reconcile`, body),
   /** Every rule with its defaults and bounds, the calendar presets, the default. */
   qualityRules: () => api<QualityCatalog>(`${BASE}/quality/rules`),
   qualityConfig: (datasetId: string) =>
