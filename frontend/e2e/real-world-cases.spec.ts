@@ -9,6 +9,9 @@ const catalog = JSON.parse(
   ),
 ) as Track[];
 
+/** The text a case shows: its markdown renders `inline code` without the backticks. */
+const shown = (markdown: string) => markdown.replace(/`([^`]+)`/g, "$1");
+
 for (const track of catalog) {
   test(`${track.id}: every lesson and unit has accessible case references and a worked application`, async ({
     page,
@@ -43,10 +46,10 @@ for (const track of catalog) {
         name: caseStudy.title,
         exact: true,
       });
-      await expect(panel).toContainText(caseStudy.context);
-      await expect(panel).toContainText(caseStudy.boundary);
-      await expect(panel).toContainText(lesson.realWorld.connection);
-      await expect(panel).toContainText(lesson.realWorld.task);
+      await expect(panel).toContainText(shown(caseStudy.context));
+      await expect(panel).toContainText(shown(caseStudy.boundary));
+      await expect(panel).toContainText(shown(lesson.realWorld.connection));
+      await expect(panel).toContainText(shown(lesson.realWorld.task));
       for (const reference of caseStudy.references) {
         await expect(
           panel.getByRole("link", { name: reference.title, exact: true }),
@@ -56,7 +59,7 @@ for (const track of catalog) {
       await expect(panel.locator(".case-walkthrough p")).not.toBeVisible();
       await panel.getByText("Compare your reasoning", { exact: true }).click();
       await expect(panel.locator(".case-walkthrough p")).toHaveText(
-        lesson.realWorld.walkthrough,
+        shown(lesson.realWorld.walkthrough),
       );
     }
     expect(errors).toEqual([]);

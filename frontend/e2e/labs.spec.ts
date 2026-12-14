@@ -347,7 +347,8 @@ test("the research workbench lists a study made here and keeps the sandbox as a 
     .toBe("completed");
 
   // The sidebar's Research Workbench is the hub.
-  await page.locator(`.sidebar a[href="/workbench"]`).click();
+  // The nav item, not the language switcher's link to the same page.
+  await page.locator(`.sidebar a.nav-item[href="/workbench"]`).click();
   await expect(page).toHaveURL(/\/workbench$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Research Workbench" }),
