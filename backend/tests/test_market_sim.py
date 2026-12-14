@@ -141,7 +141,7 @@ def test_a_stored_configuration_replays_bit_for_bit(baseline):
     assert again.book_log == sim.book_log
     # The record names the model, the book rules and the engine it ran under.
     assert (result["market_model_version"], result["book_rules_version"]) == (2, 3)
-    assert result["engine_abi"] == 3
+    assert result["engine_abi"] == 4
 
 
 # ---------------------------------------------------------------------------

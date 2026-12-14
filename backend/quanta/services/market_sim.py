@@ -177,6 +177,8 @@ def defaults() -> dict:
             ]
         ),
         "order_types": list(config.ORDER_TYPES),
+        "self_trade_modes": ["none", "cancel_newest", "cancel_oldest", "cancel_both"],
+        "profiles": config.profiles_view(),
         "limits": {
             "agents": config.MAX_AGENTS,
             "events": config.MAX_EVENTS,
@@ -470,12 +472,23 @@ def replay(db: Session, owner: str, simulation_id: str) -> dict:
     except SimulationLimit as error:
         raise _limit_error(error) from None
     original = row.provenance["result_sha256"]
+    identical = result["result_sha256"] == original
+    # The engine ABI number is part of the result document, but it describes the C
+    # interface, not the market: a run stored under an older ABI is compared with
+    # the replay's document re-hashed under the ABI it recorded.
+    recorded_abi = row.provenance.get("engine_abi")
+    abi_only = False
+    if not identical and recorded_abi is not None and recorded_abi != result["engine_abi"]:
+        relabelled = {k: v for k, v in result.items() if k != "result_sha256"}
+        relabelled["engine_abi"] = recorded_abi
+        abi_only = hashlib.sha256(canonical(relabelled)).hexdigest() == original
     return {
         "id": row.id,
         "simulated": True,
-        "identical": result["result_sha256"] == original,
+        "identical": identical or abi_only,
         "result_sha256": original,
         "replayed_sha256": result["result_sha256"],
         "book_log_sha256": result["book_log_sha256"],
         "market_model_version": result["market_model_version"],
+        "engine_abi": {"recorded": recorded_abi, "replayed": result["engine_abi"]},
     }

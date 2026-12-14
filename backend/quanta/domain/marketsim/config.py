@@ -301,7 +301,14 @@ class Fees(_Model):
         return self
 
 
+SelfTradeMode = Literal["none", "cancel_newest", "cancel_oldest", "cancel_both"]
+
+
 class Market(_Model):
+    # A label only: the profile the fields were filled from (EXCHANGE_PROFILES). The
+    # fields themselves are what the simulation runs on, so editing a profile later
+    # never changes a stored configuration.
+    profile: str | None = Field(None, min_length=1, max_length=40)
     tick_size: int = Field(1, ge=1, le=10_000)
     lot_size: int = Field(1, ge=1, le=10_000)
     matching: Literal["price_time", "pro_rata"] = "price_time"
@@ -314,12 +321,144 @@ class Market(_Model):
     halt_s: int = Field(120, ge=1, le=3_600)
     reopen_auction_s: int = Field(30, ge=1, le=3_600)
     fees: Fees = Field(default_factory=Fees)
+    # What happens when an order would trade with its own participant's order
+    # (docs/ORDER_BOOK.md#self-trade-prevention, docs/MARKET_SIMULATOR.md).
+    self_trade_prevention: SelfTradeMode = "none"
+
+    @model_serializer(mode="wrap")
+    def _without_defaults_added_later(self, handler):
+        """Leave out the fields added after market model 2 while unset, so every
+        configuration made before them dumps, and so digests, exactly as before."""
+        data = handler(self)
+        if isinstance(data, dict):
+            if self.profile is None:
+                data.pop("profile", None)
+            if self.self_trade_prevention == "none":
+                data.pop("self_trade_prevention", None)
+        return data
 
     @model_validator(mode="after")
     def _grid(self):
         if self.reference_price % self.tick_size:
             raise ValueError("reference_price must be a multiple of tick_size")
         return self
+
+
+# Named exchange profiles (PRD §5.2B): venue rules a configuration can start from.
+# They are teaching archetypes, not any real exchange's rulebook: every value is
+# illustrative. A profile fills `Market`'s venue fields (never the instrument's
+# reference price or price scale) and its name is kept as `Market.profile`, a label;
+# the stored configuration holds the fields, so a later edit here never changes it.
+EXCHANGE_PROFILES: dict[str, dict] = {
+    "continuous_equity": {
+        "title": "Continuous equity book (illustrative)",
+        "description": (
+            "Price-time priority, maker rebate and taker fee, a static price band, "
+            "volatility interruptions and cancel-newest self-trade prevention."
+        ),
+        "market": {
+            "tick_size": 1,
+            "lot_size": 1,
+            "matching": "price_time",
+            "static_band_bps": 1_000,
+            "volatility_band_bps": 300,
+            "volatility_auction_s": 30,
+            "circuit_breaker_bps": None,
+            "halt_s": 120,
+            "reopen_auction_s": 30,
+            "fees": {"maker_bps": -0.2, "taker_bps": 0.3, "per_order": 0},
+            "self_trade_prevention": "cancel_newest",
+        },
+    },
+    "pro_rata_futures": {
+        "title": "Pro-rata futures book (illustrative)",
+        "description": (
+            "Pro-rata allocation on a coarser tick, tighter bands, a circuit breaker "
+            "with a halt and reopening call, and cancel-oldest self-trade prevention."
+        ),
+        "market": {
+            "tick_size": 5,
+            "lot_size": 1,
+            "matching": "pro_rata",
+            "static_band_bps": 500,
+            "volatility_band_bps": 200,
+            "volatility_auction_s": 30,
+            "circuit_breaker_bps": 700,
+            "halt_s": 300,
+            "reopen_auction_s": 60,
+            "fees": {"maker_bps": 0.1, "taker_bps": 0.1, "per_order": 0},
+            "self_trade_prevention": "cancel_oldest",
+        },
+    },
+    "thin_market": {
+        "title": "Thin market with wide bands (illustrative)",
+        "description": (
+            "Price-time priority with wide static and dynamic bands, longer "
+            "volatility auctions, a flat taker fee and cancel-both self-trade prevention."
+        ),
+        "market": {
+            "tick_size": 1,
+            "lot_size": 1,
+            "matching": "price_time",
+            "static_band_bps": 2_000,
+            "volatility_band_bps": 800,
+            "volatility_auction_s": 60,
+            "circuit_breaker_bps": None,
+            "halt_s": 120,
+            "reopen_auction_s": 30,
+            "fees": {"maker_bps": 0.0, "taker_bps": 1.0, "per_order": 0},
+            "self_trade_prevention": "cancel_both",
+        },
+    },
+    "teaching_baseline": {
+        "title": "Teaching baseline: no protections",
+        "description": (
+            "Price-time priority with no bands, no circuit breaker, no fees and no "
+            "self-trade prevention, to see the book without venue rules."
+        ),
+        "market": {
+            "tick_size": 1,
+            "lot_size": 1,
+            "matching": "price_time",
+            "static_band_bps": None,
+            "volatility_band_bps": None,
+            "volatility_auction_s": 30,
+            "circuit_breaker_bps": None,
+            "halt_s": 120,
+            "reopen_auction_s": 30,
+            "fees": {"maker_bps": 0.0, "taker_bps": 0.0, "per_order": 0},
+            "self_trade_prevention": "none",
+        },
+    },
+}
+
+
+def apply_profile(name: str, market: Market | None = None) -> Market:
+    """`market` (the default if none) with a profile's venue fields and its label.
+
+    The instrument's reference price is moved down to the profile's tick grid."""
+    try:
+        profile = EXCHANGE_PROFILES[name]
+    except KeyError:
+        raise ValueError(f"unknown exchange profile {name!r}") from None
+    base = (market or Market()).model_dump()
+    base.update(profile["market"], profile=name)
+    tick = base["tick_size"]
+    base["reference_price"] = max(tick, base["reference_price"] // tick * tick)
+    return Market.model_validate(base)
+
+
+def profiles_view() -> list[dict]:
+    return [
+        {
+            "name": name,
+            "title": profile["title"],
+            "description": profile["description"],
+            "illustrative": True,
+            "market": profile["market"],
+        }
+        for name, profile in EXCHANGE_PROFILES.items()
+    ]
 
 
 class Auction(_Model):

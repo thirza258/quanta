@@ -118,7 +118,7 @@ def replay(log: bytes) -> tuple[list[tuple], list[int]]:
     """The L1 after each of the log's events (states[0] is the empty book), and the
     event of each fill, in tape order."""
     settings, events = decode_log(log)
-    book = Book(settings["tick_size"], settings["lot_size"], settings["matching"])
+    book = Book(**settings)
     states, fills = [EMPTY], []
     try:
         for n, event in enumerate(events, 1):

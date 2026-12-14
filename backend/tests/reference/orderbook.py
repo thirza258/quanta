@@ -26,6 +26,7 @@ from quanta.engine.orderbook import (
     OrderType,
     Reason,
     ReportKind,
+    SelfTrade,
     Side,
     Stats,
     Top,
@@ -86,11 +87,15 @@ def _int64(value):
 
 
 class ReferenceBook:
-    def __init__(self, tick_size=1, lot_size=1, matching=Matching.PRICE_TIME):
-        check_config(tick_size, lot_size, matching)
+    def __init__(
+        self, tick_size=1, lot_size=1, matching=Matching.PRICE_TIME, self_trade=SelfTrade.NONE
+    ):
+        check_config(tick_size, lot_size, matching, self_trade)
         self.tick = tick_size
         self.lot = lot_size
         self.matching = int(matching)
+        self.self_trade = int(self_trade)
+        self.self_stopped = False  # self-trade prevention stopped the current aggressor
         self.log = []
         self.live = {}  # every open order, resting or waiting, by id
         self.resting = {}  # the orders in the book, by id
@@ -217,6 +222,27 @@ class ReferenceBook:
             order.waiting = True
             if self.last[0] and self._through(order, self.last[0], self.last[0]):
                 self.marked.add(oid)
+        elif (
+            order.type == OrderType.FOK
+            and self.self_trade != SelfTrade.NONE
+            and any(
+                o.participant == order.participant
+                for o in self._others(order.side)
+                if self._acceptable(order.side, order.type, order.price, o.price)
+            )
+        ):
+            self._report(
+                ReportKind.CANCELLED,
+                Reason.SELF_TRADE,
+                0,
+                oid,
+                order.participant,
+                order.side,
+                order.price,
+                order.open,
+                0,
+            )
+            del self.live[oid]
         elif order.type == OrderType.FOK and self._available(order) < order.open:
             self._report(
                 ReportKind.CANCELLED,
@@ -426,12 +452,13 @@ class ReferenceBook:
         printed = []
         other = Side.SELL if taker.side == Side.BUY else Side.BUY
         capped = False
-        while taker.open > 0 and not capped:
+        self.self_stopped = False
+        while taker.open > 0 and not capped and not self.self_stopped:
             price = self._best_price(other)
             if price is None or not self._acceptable(taker.side, taker.type, taker.price, price):
                 break
             for hidden in (False, True):
-                if taker.open == 0:
+                if taker.open == 0 or self.self_stopped:
                     break
                 if self.matching == Matching.PRICE_TIME:
                     capped = not self._time_priority(taker, other, price, hidden, printed)
@@ -459,6 +486,13 @@ class ReferenceBook:
             if self.fills == MAX_FILLS:
                 return False
             first = tier[0]
+            if self.self_trade and first.participant == taker.participant:
+                if self.self_trade != SelfTrade.CANCEL_NEWEST:
+                    self._cancel_self(first)
+                if self.self_trade != SelfTrade.CANCEL_OLDEST:
+                    self.self_stopped = True
+                    return True
+                continue
             self._trade(
                 taker, first, min(taker.open, self._offer(first, hidden)), price, hidden, printed
             )
@@ -466,6 +500,16 @@ class ReferenceBook:
         return True
 
     def _pro_rata(self, taker, side, price, hidden, printed):
+        if self.self_trade:
+            # Once, on entering the tier: every own order in it, in priority order.
+            own = [o for o in self._tier(side, price, hidden) if o.participant == taker.participant]
+            if own:
+                if self.self_trade != SelfTrade.CANCEL_NEWEST:
+                    for order in own:
+                        self._cancel_self(order)
+                if self.self_trade != SelfTrade.CANCEL_OLDEST:
+                    self.self_stopped = True
+                    return True
         while taker.open > 0:
             tier = self._tier(side, price, hidden)
             if not tier:
@@ -543,6 +587,20 @@ class ReferenceBook:
             self._forget(order)
             return
         assert order.type != OrderType.FOK
+        if self.self_stopped:
+            self._report(
+                ReportKind.CANCELLED,
+                Reason.SELF_TRADE,
+                0,
+                order.id,
+                order.participant,
+                order.side,
+                order.price,
+                order.open,
+                0,
+            )
+            self._forget(order)
+            return
         if capped or order.type in ANY_PRICE or order.type == OrderType.IOC:
             if capped:
                 reason = Reason.FILL_LIMIT
@@ -575,6 +633,20 @@ class ReferenceBook:
     def _stamp(self):
         self.stamps += 1
         return self.stamps
+
+    def _cancel_self(self, maker):
+        self._report(
+            ReportKind.CANCELLED,
+            Reason.SELF_TRADE,
+            0,
+            maker.id,
+            maker.participant,
+            maker.side,
+            maker.price,
+            maker.open,
+            0,
+        )
+        self._forget(maker)
 
     def _forget(self, order):
         self.live.pop(order.id, None)
@@ -776,4 +848,4 @@ class ReferenceBook:
         )
 
     def save(self):
-        return encode_log(self.tick, self.lot, self.matching, self.log)
+        return encode_log(self.tick, self.lot, self.matching, self.log, self.self_trade)

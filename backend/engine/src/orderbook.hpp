@@ -98,6 +98,8 @@ class Book {
   bool is_order_id(std::int64_t id) const;
   bool would_cross(std::int64_t side, std::int64_t price) const;
   std::int64_t fillable(const Live& order) const;
+  bool meets_self(const Live& order) const;
+  void cancel_self(Live& maker);
   std::int64_t fill_bound(const Live& order) const;
 
   // A matching run returns false when the fill cap stopped it.
@@ -138,6 +140,7 @@ class Book {
   std::set<std::int64_t> pegs_;    // every live pegged order
   std::set<std::int64_t> parked_;  // pegged orders without a price, off the book
   std::int64_t reference_bid_ = 0;  // the reference the pegs were last priced against
+  bool self_stopped_ = false;  // self-trade prevention stopped the current aggressor
   std::int64_t reference_ask_ = 0;
   std::map<std::int64_t, qs_book_account> accounts_;
   std::int64_t last_price_ = 0;

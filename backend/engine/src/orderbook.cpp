@@ -12,7 +12,8 @@ namespace quanta::orderbook {
 namespace {
 
 constexpr char kMagic[8] = {'Q', 'S', 'B', 'O', 'O', 'K', 'L', 'G'};
-constexpr std::size_t kHeader = 48;
+constexpr std::size_t kHeader = 48;     // log format 2
+constexpr std::size_t kHeaderStp = 56;  // log format 3: the self-trade mode follows matching
 constexpr std::size_t kEventBytes = 80;
 
 bool in_range(std::int64_t value, std::int64_t high) { return value >= 1 && value <= high; }
@@ -67,6 +68,8 @@ void check_config(const Config& config) {
   require(in_range(config.lot_size, QS_BOOK_MAX_QUANTITY), "lot_size must be from 1 to 10^9");
   require(config.matching == QS_MATCH_PRICE_TIME || config.matching == QS_MATCH_PRO_RATA,
           "matching must be 0 (price-time) or 1 (pro-rata)");
+  require(config.self_trade >= QS_STP_NONE && config.self_trade <= QS_STP_CANCEL_BOTH,
+          "self_trade must be from 0 (none) to 3 (cancel both)");
 }
 
 }  // namespace
@@ -168,6 +171,12 @@ void Book::submit(const Event& e, std::int64_t id) {
                                                   ? last_price_ >= order.stop_price
                                                   : last_price_ <= order.stop_price);
     (through ? triggered_ : waiting_).insert(id);
+  } else if (order.type == QS_ORDER_FOK && config_.self_trade != QS_STP_NONE &&
+             meets_self(order)) {
+    // All or nothing: a fill-or-kill is never part-matched up to its own order.
+    emit(QS_REPORT_CANCELLED, QS_REASON_SELF_TRADE, 0, id, order.participant, order.side,
+         order.price, order.open, 0);
+    close(order);
   } else if (order.type == QS_ORDER_FOK && fillable(order) < order.open) {
     emit(QS_REPORT_CANCELLED, QS_REASON_FOK_UNFILLABLE, 0, id, order.participant, order.side,
          order.price, order.open, 0);
@@ -279,6 +288,25 @@ std::int64_t Book::fillable(const Live& order) const {
   return total;
 }
 
+// Whether an order's marketable range holds a resting order of its participant.
+bool Book::meets_self(const Live& order) const {
+  for (const auto& [key, level] : side_of(opposite(order.side))) {
+    if (!marketable(order.side, order.type, order.price, level.price)) break;
+    for (const auto* queue : {&level.shown, &level.hidden})
+      for (const std::int64_t id : *queue)
+        if (live_.at(id).participant == order.participant) return true;
+  }
+  return false;
+}
+
+// Cancels a resting order the aggressor met under self-trade prevention. The
+// caller has taken it out of its queue.
+void Book::cancel_self(Live& maker) {
+  emit(QS_REPORT_CANCELLED, QS_REASON_SELF_TRADE, 0, maker.id, maker.participant, maker.side,
+       maker.price, maker.open, 0);
+  close(maker);
+}
+
 // A bound on the fills a FOK could make, for the fill cap: walking the opposite
 // side from the best price over whole levels until their open quantity covers
 // the order, one fill per order and one per iceberg slice; and never more than
@@ -306,13 +334,14 @@ std::int64_t Book::fill_bound(const Live& order) const {
 bool Book::run(Live& taker) {
   Run run;
   bool done = true;
+  self_stopped_ = false;
   Side& other = side_of(opposite(taker.side));
-  while (taker.open > 0 && !other.empty()) {
+  while (taker.open > 0 && !self_stopped_ && !other.empty()) {
     const auto best = other.begin();
     Level& level = best->second;
     if (!marketable(taker.side, taker.type, taker.price, level.price)) break;
     done = trade_tier(taker, level, true, run);
-    if (done && taker.open > 0) done = trade_tier(taker, level, false, run);
+    if (done && taker.open > 0 && !self_stopped_) done = trade_tier(taker, level, false, run);
     if (level.shown.empty() && level.hidden.empty()) other.erase(best);
     if (!done) break;
   }
@@ -323,11 +352,23 @@ bool Book::run(Live& taker) {
 bool Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
   std::list<std::int64_t>& queue = shown ? level.shown : level.hidden;
   auto offer = [shown](const Live& order) { return shown ? order.visible : order.open; };
+  const std::int64_t stp = config_.self_trade;
 
   if (config_.matching == QS_MATCH_PRICE_TIME) {
     while (taker.open > 0 && !queue.empty()) {
       if (event_fills_ >= QS_BOOK_MAX_FILLS) return false;
       Live& maker = live_.at(queue.front());
+      if (stp && maker.participant == taker.participant) {
+        if (stp != QS_STP_CANCEL_NEWEST) {
+          queue.pop_front();
+          cancel_self(maker);
+        }
+        if (stp != QS_STP_CANCEL_OLDEST) {
+          self_stopped_ = true;
+          return true;
+        }
+        continue;
+      }
       fill(taker, maker, std::min(taker.open, offer(maker)), level.price, shown, run);
       if (maker.open == 0) {
         queue.pop_front();
@@ -342,6 +383,25 @@ bool Book::trade_tier(Live& taker, Level& level, bool shown, Run& run) {
 
   // Pro-rata: one round shares the aggressor's quantity across the tier as it
   // stands, in lots, leftovers by time; replenished icebergs join the next round.
+  // Self-trade prevention acts once, on entering the tier, before any round.
+  if (stp && taker.open > 0) {
+    bool met = false;
+    for (auto it = queue.begin(); it != queue.end();) {
+      Live& maker = live_.at(*it);
+      if (maker.participant != taker.participant) {
+        ++it;
+        continue;
+      }
+      met = true;
+      if (stp == QS_STP_CANCEL_NEWEST) break;
+      it = queue.erase(it);
+      cancel_self(maker);
+    }
+    if (met && stp != QS_STP_CANCEL_OLDEST) {
+      self_stopped_ = true;
+      return true;
+    }
+  }
   const std::int64_t lot = config_.lot_size;
   while (taker.open > 0 && !queue.empty()) {
     const std::vector<std::int64_t> ids(queue.begin(), queue.end());
@@ -440,6 +500,12 @@ void Book::finish(Live& order, bool capped) {
     return;
   }
   require(order.type != QS_ORDER_FOK, "a fill-or-kill order was left unfilled");
+  if (self_stopped_) {
+    emit(QS_REPORT_CANCELLED, QS_REASON_SELF_TRADE, 0, order.id, order.participant, order.side,
+         order.price, order.open, 0);
+    close(order);
+    return;
+  }
   std::int64_t reason = QS_REASON_NONE;
   if (capped) reason = QS_REASON_FILL_LIMIT;
   else if (takes_any_price(order.type)) reason = QS_REASON_UNFILLED_MARKET;
@@ -707,13 +773,15 @@ qs_book_stats Book::stats() const {
 // The event log
 
 std::string Book::save() const {
+  const bool stp = config_.self_trade != QS_STP_NONE;
   std::string out(kMagic, sizeof kMagic);
-  out.reserve(kHeader + kEventBytes * log_.size());
-  put_u32(out, QS_BOOK_LOG_FORMAT);
+  out.reserve((stp ? kHeaderStp : kHeader) + kEventBytes * log_.size());
+  put_u32(out, stp ? QS_BOOK_LOG_FORMAT_STP : QS_BOOK_LOG_FORMAT);
   put_u32(out, QS_BOOK_RULES_VERSION);
   put_u64(out, static_cast<std::uint64_t>(config_.tick_size));
   put_u64(out, static_cast<std::uint64_t>(config_.lot_size));
   put_u64(out, static_cast<std::uint64_t>(config_.matching));
+  if (stp) put_u64(out, static_cast<std::uint64_t>(config_.self_trade));
   put_u64(out, log_.size());
   for (const Event& e : log_) {
     for (const std::int64_t field : {e.kind, e.side, e.type, e.order_id, e.participant, e.price,
@@ -728,19 +796,27 @@ Book Book::load(std::string_view log) {
           "not an order-book log");
   const std::uint64_t format = get_u64(log, 8, 4);
   const std::uint64_t rules = get_u64(log, 12, 4);
-  if (format != QS_BOOK_LOG_FORMAT)
+  if (format != QS_BOOK_LOG_FORMAT && format != QS_BOOK_LOG_FORMAT_STP)
     fail("order-book log format " + std::to_string(format) + " is not supported");
   if (rules != QS_BOOK_RULES_VERSION)
     fail("the log was written under order-book rules " + std::to_string(rules) +
          ", and this engine implements rules " + std::to_string(QS_BOOK_RULES_VERSION));
-  const Config config{get_i64(log, 16), get_i64(log, 24), get_i64(log, 32)};
-  const std::uint64_t count = get_u64(log, 40, 8);
-  require(count <= (log.size() - kHeader) / kEventBytes &&
-              log.size() == kHeader + kEventBytes * count,
+  const bool stp = format == QS_BOOK_LOG_FORMAT_STP;
+  const std::size_t header = stp ? kHeaderStp : kHeader;
+  require(log.size() >= header, "the order-book log's header is truncated");
+  const Config config{get_i64(log, 16), get_i64(log, 24), get_i64(log, 32),
+                      stp ? get_i64(log, 40) : QS_STP_NONE};
+  // Format 3 writes the mode only when it is on; a format-3 log saying "none" is not one
+  // this engine wrote.
+  require(!stp || config.self_trade != QS_STP_NONE,
+          "a format-3 order-book log must carry a self-trade mode");
+  const std::uint64_t count = get_u64(log, header - 8, 8);
+  require(count <= (log.size() - header) / kEventBytes &&
+              log.size() == header + kEventBytes * count,
           "the order-book log's length does not match its event count");
   Book book(config);
   for (std::uint64_t n = 0; n < count; ++n) {
-    const std::size_t at = kHeader + kEventBytes * n;
+    const std::size_t at = header + kEventBytes * n;
     std::int64_t f[10];
     for (int i = 0; i < 10; ++i) f[i] = get_i64(log, at + 8 * static_cast<std::size_t>(i));
     const Event event{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]};

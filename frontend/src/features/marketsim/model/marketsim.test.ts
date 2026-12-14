@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { aggregateLevels, depthLadder } from "./book";
 import { BOOK_CODES, describeCode, outcomeText, refusalText } from "./codes";
-import { checkLimits, expectedEvents, sessionEnd } from "./config";
+import {
+  SELF_TRADE_LABELS,
+  applyProfile,
+  checkLimits,
+  expectedEvents,
+  sessionEnd,
+} from "./config";
 import { priceText, simTime } from "./format";
 import {
   clampIndex,
@@ -344,5 +350,50 @@ describe("market formatting", () => {
     expect(priceText(9994.5, 100)).toBe("99.945");
     expect(priceText(10000, 1)).toBe("10000");
     expect(priceText(null, 100)).toBe("—");
+  });
+});
+
+describe("exchange profiles and self-trade prevention", () => {
+  const base = {
+    seed: 1,
+    market: {
+      tick_size: 1,
+      lot_size: 1,
+      reference_price: 10_003,
+      price_scale: 100,
+    },
+  } as unknown as SimConfig;
+  const profile = {
+    name: "pro_rata_futures",
+    title: "Pro-rata futures book (illustrative)",
+    description: "",
+    illustrative: true,
+    market: {
+      tick_size: 5,
+      matching: "pro_rata",
+      self_trade_prevention: "cancel_oldest",
+    },
+  };
+
+  it("fills the venue fields, keeps the instrument and labels the profile", () => {
+    const applied = applyProfile(base, profile);
+    expect(applied.market.tick_size).toBe(5);
+    expect(applied.market.matching).toBe("pro_rata");
+    expect(applied.market.self_trade_prevention).toBe("cancel_oldest");
+    expect(applied.market.profile).toBe("pro_rata_futures");
+    expect(applied.market.price_scale).toBe(100);
+    expect(applied.market.reference_price).toBe(10_000); // down to the 5-tick grid
+    expect(base.market.tick_size).toBe(1); // not mutated
+  });
+
+  it("names the self-trade reason", () => {
+    expect(BOOK_CODES[37]).toBe("SELF_TRADE");
+    expect(describeCode(37, {}).meaning).toMatch(/own participant/);
+    expect(Object.keys(SELF_TRADE_LABELS)).toEqual([
+      "none",
+      "cancel_newest",
+      "cancel_oldest",
+      "cancel_both",
+    ]);
   });
 });

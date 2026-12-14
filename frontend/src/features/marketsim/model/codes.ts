@@ -25,6 +25,7 @@ export const BOOK_CODES: Record<number, string> = {
   34: "UNFILLED_MARKET",
   35: "FOK_UNFILLABLE",
   36: "FILL_LIMIT",
+  37: "SELF_TRADE",
 };
 
 /** What each code means, in a sentence. */
@@ -51,6 +52,8 @@ export const MEANINGS: Record<string, string> = {
   UNFILLED_MARKET: "Market-order remainder: the other side ran out.",
   FOK_UNFILLABLE: "Fill-or-kill could not fill completely.",
   FILL_LIMIT: "The event reached the engine's fill cap.",
+  SELF_TRADE:
+    "Self-trade prevention: the order would have traded with its own participant's order.",
   SESSION_CLOSED: "The market was closed, or the order was open at the close.",
   HALTED: "A new order during a trading halt.",
   NOT_IN_CALL:

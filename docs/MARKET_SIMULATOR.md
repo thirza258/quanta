@@ -49,7 +49,9 @@ PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs
 | --- | --- | --- |
 | `market_model_version` (2) | `config.MARKET_MODEL_VERSION` | Agent behaviour, session or auction rules, the random streams, the book's rules or the result's columns change |
 | `book_rules_version` (3) | `QS_BOOK_RULES_VERSION` | The book's matching rules change ([ORDER_BOOK.md](ORDER_BOOK.md#the-event-log-and-replay)) |
-| `engine_abi` (3) | `QS_ABI_VERSION` | The C interface changes |
+| `engine_abi` (4) | `QS_ABI_VERSION` | The C interface changes |
+
+**Engine ABI 3.** ABI 4 widened the book's configuration for self-trade prevention. The ABI number is a field of the result document, so a run stored under ABI 3 has a different `result_sha256` from its replay today. The replay re-hashes its document with the ABI the run recorded: if that matches, the run is reported `identical`, with `engine_abi: {recorded: 3, replayed: 4}`. Any other difference is still reported.
 
 **Market model 1.** Version 2 (build-queue item 5) added fees, every order type, amends, the scripted user, pegged orders (book rules 3) and the stored book log. The agents' random streams are named by `STREAM_VERSION` (1), not by the model version, so a version-1 configuration draws the same numbers under version 2, and with no fees and the default order types it gives the same tape. Results stored under version 1 still load, page and report: their trades have no fee columns (read as 0), their accounts no fees, and their L3 view says it is not available. A replay of a version-1 result is refused (409), like any replay under another model version; run the configuration again instead.
 
@@ -300,6 +302,25 @@ The session (`session`) runs these phases in order:
 - On-demand auctions (`session.auctions`: `at_s`, `call_s`) and scheduled halts (`session.halts`: `at_s`, `duration_s`) apply only during continuous trading. At any other time they are skipped.
 - A halt ends in a reopening auction lasting `market.reopen_auction_s`.
 - The closing call takes over any auction or halt still running at its start.
+
+### Venue rules: self-trade prevention and exchange profiles
+
+**Self-trade prevention** (`market.self_trade_prevention`): `none` (the default), `cancel_newest`, `cancel_oldest` or `cancel_both`. "Own" means the same agent; each agent, the scripted user and an external stream are separate participants.
+
+- **Continuous trading.** The book applies it ([ORDER_BOOK.md](ORDER_BOOK.md#self-trade-prevention)). A cancelled order closes with reason 37 (`SELF_TRADE`), and its agent learns of it like any other cancellation.
+- **Call phases.** A call has no matching sequence, so the check runs when an order joins the call: the arriving order meets every call order of its agent on the other side that it crosses (a market order crosses anything; limits cross when the buy price is at or above the sell price). Cancel-newest cancels the arriving order, cancel-oldest the orders it meets, in arrival order, and cancel-both all of them, each with reason 37. Orders moved into a call from the book never cross each other, because the book held no crossed orders. So an uncross never pairs an agent with itself, and its prints through the book never meet the book's own check.
+- **Off.** With `none`, an agent can trade with itself, as before. The configuration leaves the field out of its stored form while it is `none`, so every earlier configuration keeps its `config_sha256`, and the book log keeps format 2.
+
+**Exchange profiles** (`EXCHANGE_PROFILES` in `marketsim/config.py`, published by `/defaults` as `profiles`): named starting points for the venue rules. They are teaching archetypes, not any real exchange's rulebook, and every value in them is illustrative.
+
+| Profile | Matching | Tick | Bands (static, dynamic) | Breaker | Fees (maker, taker bp) | Self-trade prevention |
+| --- | --- | --- | --- | --- | --- | --- |
+| `continuous_equity` | price-time | 1 | 1 000, 300 | none | −0.2, 0.3 | cancel newest |
+| `pro_rata_futures` | pro-rata | 5 | 500, 200 | 700 bp, 300 s halt | 0.1, 0.1 | cancel oldest |
+| `thin_market` | price-time | 1 | 2 000, 800 | none | 0, 1.0 | cancel both |
+| `teaching_baseline` | price-time | 1 | none | none | 0, 0 | none |
+
+A profile fills the market's venue fields and keeps its name as `market.profile`, a label. It never sets the instrument's reference price or price scale; the reference price moves down to the profile's tick grid. The stored configuration holds the fields themselves, so changing a profile later never changes a stored simulation or its replay. In the web form, choosing a profile fills the fields, and editing a venue field by hand clears the label.
 
 ### Price bands, volatility interruptions and the circuit breaker
 
@@ -653,6 +674,8 @@ Times are a session clock (T+mm:ss from the session start), never a date. Replay
 | Market model 1: a stored version-1 result loads, pages and reports through the API, and its configuration reruns to the same tape | `test_market_sim_orders.py`, `fixtures/market_sim_v1.json` |
 | The stored log counts toward the quota | `test_market_sim_orders.py` |
 | Pegged orders: caps, never displayed midpoints, deterministic re-pricing, against the reference | `test_orderbook.cpp`, `test_orderbook.py` |
+| Self-trade prevention: each mode in continuous trading and in a call, never a print with one agent on both sides, the old config digest and log format when off; profiles resolve to explicit fields and run; a run stored under engine ABI 3 replays `identical` | `test_market_sim_venue.py`, `test_orderbook.cpp`, `test_orderbook.py` |
+| Only the engine ABI number moved the pinned result digests | `test_streaming_market.py` |
 | A scripted user order rests and shows in the L3 panel | `frontend/e2e/labs.spec.ts` |
 | e_n on a hand-computed book sequence (bid up and down, ask up and down, size-only changes, a side emptying and appearing); OFI, depth and mid change per bar | `test_market_sim_microstructure.py` |
 | The regression recovers a known slope; degenerate inputs give null, never NaN | `test_market_sim_microstructure.py` |

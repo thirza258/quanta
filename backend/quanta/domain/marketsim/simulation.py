@@ -51,6 +51,7 @@ from quanta.engine.orderbook import (
     OrderType,
     Reason,
     ReportKind,
+    SelfTrade,
     amend,
     cancel,
     submit,
@@ -165,7 +166,8 @@ class Simulation:
         market, session = config.market, config.session
         self.tick, self.lot = market.tick_size, market.lot_size
         matching = Matching.PRO_RATA if market.matching == "pro_rata" else Matching.PRICE_TIME
-        self.book = Book(self.tick, self.lot, matching)
+        self.self_trade = SelfTrade[market.self_trade_prevention.upper()]
+        self.book = Book(self.tick, self.lot, matching, self.self_trade)
         self.open_ms = session.pre_open_s * 1000
         self.close_ms = self.open_ms + session.continuous_s * 1000
         self.end_ms = session.end_s * 1000
@@ -562,9 +564,47 @@ class Simulation:
         if reason:
             return self._reject(order, reason)
         self.spend()
+        if self.self_trade != SelfTrade.NONE and self._self_trade_in_call(order):
+            return
         self._to_call(order, order.quantity)
         self._note(order, "accepted", order.price, order.quantity, order.quantity)
         self._record()
+
+    def _self_trade_in_call(self, order: SimOrder) -> bool:
+        """Self-trade prevention in a call: an arriving order meets every call order of
+        its participant on the other side that it crosses (a market order crosses
+        anything). True when the arriving order itself is cancelled.
+
+        A call has no matching sequence, so the modes act on the whole set the arriving
+        order meets: cancel-newest cancels the arriving order, cancel-oldest the orders
+        it meets (in arrival order), cancel-both all of them. Orders moved into the call
+        from the book never cross each other, because the book held no crossed orders."""
+        own = [
+            waiting
+            for waiting in sorted(self.call.values(), key=lambda o: o.arrival)
+            if waiting.agent == order.agent
+            and waiting.side != order.side
+            and self._call_cross(order, waiting)
+        ]
+        if not own:
+            return False
+        if self.self_trade != SelfTrade.CANCEL_NEWEST:
+            for waiting in own:
+                del self.call[waiting.handle]
+                self._close(waiting, "cancelled", Reason.SELF_TRADE)
+        if self.self_trade == SelfTrade.CANCEL_OLDEST:
+            return False
+        self._note(order, "accepted", order.price, order.quantity, order.quantity)
+        self._close(order, "cancelled", Reason.SELF_TRADE)
+        self._record()
+        return True
+
+    @staticmethod
+    def _call_cross(a: SimOrder, b: SimOrder) -> bool:
+        buy, sell = (a, b) if a.side == BUY else (b, a)
+        if buy.type == ag.MARKET or sell.type == ag.MARKET:
+            return True
+        return buy.price >= sell.price
 
     def _on_arrive(self, payload) -> None:
         kind, handle = payload[0], payload[1]

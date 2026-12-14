@@ -1,7 +1,9 @@
 import { Button, StatusBadge } from "@/design-system";
 import { NumInput, RefusalBox } from "@/features/marketsim/components/bits";
 import {
+  SELF_TRADE_LABELS,
   agentTemplate,
+  applyProfile,
   checkLimits,
   expectedEvents,
   sessionEnd,
@@ -208,6 +210,17 @@ export function ConfigEditor({
     key: string,
     value: unknown,
   ) => onChange({ ...config, [part]: { ...config[part], [key]: value } });
+  // A venue rule changed by hand is no longer the profile's: drop the label.
+  const INSTRUMENT = new Set(["reference_price", "price_scale"]);
+  const setVenue = (key: string, value: unknown) =>
+    onChange({
+      ...config,
+      market: {
+        ...config.market,
+        [key]: value,
+        ...(INSTRUMENT.has(key) ? {} : { profile: null }),
+      },
+    });
   const setAgent = (index: number, agent: AgentConfig) =>
     onChange({
       ...config,
@@ -250,21 +263,70 @@ export function ConfigEditor({
         <section className="dl-panel">
           <h2>Market</h2>
           <div className="dl-form">
+            {defaults.profiles?.length ? (
+              <label>
+                Exchange profile
+                <select
+                  value={config.market.profile ?? ""}
+                  onChange={(e) => {
+                    const chosen = defaults.profiles?.find(
+                      (p) => p.name === e.target.value,
+                    );
+                    if (chosen) onChange(applyProfile(config, chosen));
+                    else set("market", "profile", null);
+                  }}
+                >
+                  <option value="">Custom</option>
+                  {defaults.profiles.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label>
+              Self-trade prevention
+              <select
+                value={config.market.self_trade_prevention ?? "none"}
+                onChange={(e) =>
+                  setVenue("self_trade_prevention", e.target.value)
+                }
+              >
+                {(
+                  defaults.self_trade_modes ?? [
+                    "none",
+                    "cancel_newest",
+                    "cancel_oldest",
+                    "cancel_both",
+                  ]
+                ).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {SELF_TRADE_LABELS[mode] ?? mode}
+                  </option>
+                ))}
+              </select>
+            </label>
             {Object.entries(config.market)
-              .filter(([key]) => key !== "fees")
+              .filter(
+                ([key]) =>
+                  key !== "fees" &&
+                  key !== "profile" &&
+                  key !== "self_trade_prevention",
+              )
               .map(([key, value]) => (
                 <FieldInput
                   key={key}
                   name={key}
                   value={value}
-                  onChange={(v) => set("market", key, v)}
+                  onChange={(v) => setVenue(key, v)}
                 />
               ))}
           </div>
           <FeeFields
             fees={config.market.fees}
             limits={limits.fees}
-            onChange={(fees) => set("market", "fees", fees)}
+            onChange={(fees) => setVenue("fees", fees)}
           />
         </section>
         <section className="dl-panel">

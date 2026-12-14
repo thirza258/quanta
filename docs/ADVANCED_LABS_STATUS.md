@@ -43,7 +43,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
-| §5 Market Simulator | 82 | 7 | 0 | 2 | 91 |
+| §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
 | §6 Research Workbench | 113 | 5 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
 | §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
@@ -53,7 +53,7 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **486** | **30** | **8** | **12** | **536** |
+| **Total** | **487** | **29** | **8** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -97,7 +97,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | Price-time priority | Done | `engine/src/orderbook.cpp:294`; C++ test `price_time()` (`test_orderbook.cpp:261`) | |
 | Pro-rata allocation | Done | `engine/src/orderbook.cpp:310-332`; `test_pro_rata_differs_from_price_time_on_the_same_stream` | |
 | Auction-based matching | Done | `marketsim/auction.py:160` (`uncross`); `test_random_books_agree_with_the_literal_rules_and_leave_no_cross` | Uncross runs in Python, not C++. |
-| Configurable exchange-specific rules | Partial | `marketsim/config.py:187-198` (`Market`) | Tick, lot, matching, bands and breaker are configurable. No named exchange profiles. No self-trade prevention. |
+| Configurable exchange-specific rules | Done | `marketsim/config.py:307-326` (`Market`, `self_trade_prevention`), `:352-436` (`EXCHANGE_PROFILES`, `apply_profile`); `engine/src/orderbook.cpp:292`, `:361`, `:386`; `marketsim/simulation.py:573`; `tests/test_orderbook.py:295`, `tests/test_market_sim_venue.py` | Tick, lot, matching, bands, breaker and fees are configurable. Self-trade prevention (cancel newest, oldest or both) runs in the C++ book, matched by the Python reference, and in call phases as orders arrive ([ORDER_BOOK.md](ORDER_BOOK.md#self-trade-prevention)). Four named profiles fill the venue fields; they are illustrative archetypes, not real venues' rules. |
 | Deterministic processing | Done | `test_each_seed_gives_identical_tapes_and_analytics` (`backend/tests/test_market_sim.py:122`) | |
 | Partial execution | Done | `engine/src/orderbook.cpp:356` (`fill`); Ledger checks `backend/tests/test_orderbook.py:326-331` | |
 | Multiple simultaneous participants | Done | `marketsim/simulation.py`; `test_cash_and_inventory_reconcile_with_the_tape_for_every_participant` | |
@@ -578,13 +578,13 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | --- | --- | --- | --- |
 | OHLCV | Done | `ingest.py:39`; `test_data_ingestion.py:315` | Daily bars only (`ingest.py:172`). |
 | Tick data | Missing | `ingest.py:39` | Schema is OHLCV only. |
-| Trades | Missing | `ingest.py:39` | |
-| Quotes | Missing | `ingest.py:39` | |
-| Order-book snapshots | Missing | `ingest.py:39` | |
+| Trades | Missing | `ingest.py:39` | Not ingested: the ingestion schema is daily OHLCV only. |
+| Quotes | Missing | `ingest.py:39` | Not ingested: the ingestion schema is daily OHLCV only. |
+| Order-book snapshots | Missing | `ingest.py:39` | Not ingested from outside; the simulator records its own L2 snapshots, which the risk lab can read. |
 | Corporate actions | Done | `test_corporate_action_files_are_ingested_point_in_time` | Corporate-action files ingest point in time. |
 | Financial statements | Missing | `datasets.py:1047` | Ingestion writes no observations. |
-| Economic indicators | Missing | `ingest.py:39` | |
-| Interest-rate data | Missing | `ingest.py:39` | |
+| Economic indicators | Missing | `ingest.py:39` | Not ingested: no schema for indicator series. |
+| Interest-rate data | Missing | `ingest.py:39` | Not ingested: no schema for rates or curves. |
 | FX data | Partial | `adapters.py:61` | Daily OHLCV with a free-text asset class. No FX schema. |
 | Commodity data | Partial | `adapters.py:61` | Same as FX. |
 | Local CSV | Done | `adapters.py:254`; `test_data_ingestion.py:278` | |

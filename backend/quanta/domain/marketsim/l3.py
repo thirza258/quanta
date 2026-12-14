@@ -50,7 +50,11 @@ def book_at(log: bytes, events: int) -> Book:
     """The book after the log's first `events` events."""
     settings, decoded = decode_log(log)
     prefix = encode_log(
-        settings["tick_size"], settings["lot_size"], settings["matching"], decoded[:events]
+        settings["tick_size"],
+        settings["lot_size"],
+        settings["matching"],
+        decoded[:events],
+        settings["self_trade"],
     )
     return Book.load(prefix)
 

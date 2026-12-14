@@ -4,6 +4,7 @@
 // before it is sent. The server still decides.
 import type {
   AgentConfig,
+  ExchangeProfile,
   Limits,
   Refusal,
   SimConfig,
@@ -267,3 +268,29 @@ export function agentTemplate(
   for (let n = 2; taken.includes(name); n += 1) name = `${label} ${n}`;
   return { ...structuredClone(base), kind, name };
 }
+
+/**
+ * The configuration with a profile's venue fields and its name as a label
+ * (backend `apply_profile`). The instrument's reference price and price scale
+ * stay; the reference price moves down to the profile's tick grid.
+ */
+export function applyProfile(
+  config: SimConfig,
+  profile: ExchangeProfile,
+): SimConfig {
+  const market = { ...config.market, ...profile.market, profile: profile.name };
+  const tick = Number(market.tick_size) || 1;
+  market.reference_price = Math.max(
+    tick,
+    Math.floor(config.market.reference_price / tick) * tick,
+  );
+  return { ...config, market: market as SimConfig["market"] };
+}
+
+/** Plain words for a self-trade prevention mode. */
+export const SELF_TRADE_LABELS: Record<string, string> = {
+  none: "Off: a participant can trade with itself",
+  cancel_newest: "Cancel the newest (the incoming order)",
+  cancel_oldest: "Cancel the oldest (the resting order)",
+  cancel_both: "Cancel both",
+};

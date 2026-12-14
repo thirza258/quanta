@@ -2,7 +2,7 @@
 
 This lists every requirement of the Advanced Practical Laboratories PRD ([ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md)) that is not fully implemented, taken from the audited status table in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). That file holds the evidence (file and test references) for every row, done ones included; this one only collects the gaps so they can be planned.
 
-Status of the 536 requirements: 486 done, 30 partly done, 8 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
+Status of the 536 requirements: 487 done, 29 partly done, 8 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
 
 ## Missing (8)
 
@@ -19,13 +19,12 @@ Nothing of these exists yet.
 | §8.2D Ingestion | Interest-rate data | Not ingested: no schema for rates or curves. |
 | §8.2D Ingestion | Database connections | A network database needs stored credentials, which wait on the pending credentials and data-source decision. A local DuckDB or SQLite file adapter needs no decision (build-queue item 15). |
 
-## Partly done (30)
+## Partly done (29)
 
 Some of the requirement works; the note says what does not.
 
 | PRD section | Requirement | What is missing |
 | --- | --- | --- |
-| §5.2B Matching engine | Configurable exchange-specific rules | Tick, lot, matching, bands and breaker are configurable. No named exchange profiles. No self-trade prevention. |
 | §5.2B Matching engine | Matching in the C++ engine | Continuous matching is C++. Call-auction uncross is Python (`marketsim/auction.py`). |
 | §5.2C Competing participants | Quantitative agents | Momentum and mean reversion. No statistical arbitrage (one instrument). No external signal input. |
 | §5.2C Competing participants | Risk tolerance | Only the A–S maker (`gamma`) and IS agent (`risk_aversion`) have one. |

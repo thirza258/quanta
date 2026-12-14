@@ -1,6 +1,6 @@
 # Limit order book and matching engine
 
-Milestone M9 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSIS.md#phase-4-institutional-market-simulator)) adds a limit order book and matching engine to the C++ engine. It is separate from the paper-trading engine: that engine, its ABI functions and every stored run are unchanged. M10 drives the book with seeded agents, sessions and call auctions, and records a market-model version per simulation ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md)); M10 also added the fill cap below (rules version 2). M13 adds the interface. Build-queue item 5 of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) adds [pegged orders](#pegged-orders) (rules version 3, log format 2, ABI 3).
+Milestone M9 of the advanced labs ([gap analysis §8](ADVANCED_LABS_GAP_ANALYSIS.md#phase-4-institutional-market-simulator)) adds a limit order book and matching engine to the C++ engine. It is separate from the paper-trading engine: that engine, its ABI functions and every stored run are unchanged. M10 drives the book with seeded agents, sessions and call auctions, and records a market-model version per simulation ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md)); M10 also added the fill cap below (rules version 2). M13 adds the interface. Build-queue item 5 of [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) adds [pegged orders](#pegged-orders) (rules version 3, log format 2, ABI 3). [Self-trade prevention](#self-trade-prevention) followed (log format 3 when it is on, ABI 4; rules version unchanged).
 
 | Part | Where |
 | --- | --- |
@@ -19,7 +19,8 @@ This document is the specification both implementations follow. If one of them d
 - **Book configuration:**
   - `tick_size`, from 1 to 10^9;
   - `lot_size`, from 1 to 10^9;
-  - `matching`: `0` for price-time priority, `1` for pro-rata.
+  - `matching`: `0` for price-time priority, `1` for pro-rata;
+  - `self_trade`: `0` for none, `1` cancel newest, `2` cancel oldest, `3` cancel both ([Self-trade prevention](#self-trade-prevention)). A zero-initialised configuration has it off.
 
   The configuration is fixed when the book is created.
 - **No floating point.** All arithmetic is int64. A participant's cash is a sum of price × quantity products. The engine checks it for overflow. An overflow is not reachable with realistic inputs: it needs more than nine fills at the maximum price and size. If it does happen, the event fails and the book refuses every later event. A failed event may have been partly applied, so the book's views cannot be trusted afterwards; build a new book from the log.
@@ -121,6 +122,24 @@ One event makes at most `QS_BOOK_MAX_FILLS` = 10 000 fills (`MAX_FILLS` in Pytho
   If the bound exceeds the fills the event has left, the FOK is cancelled whole with `FILL_LIMIT` and no fills. The bound can be conservative: a FOK it kills might have filled within the cap.
 
 The cap never fails the book.
+
+### Self-trade prevention
+
+With `self_trade` set, an aggressor never trades with a resting order of its own participant. "Aggressor" means every order that matches: a new order, an amended order, a released stop and a re-priced peg. "Its own" means the same `participant`, whatever the resting order's type or visibility: a hidden order or an iceberg's reserve counts. What happens when the two meet depends on the mode:
+
+| Mode | Code | The resting order | The aggressor |
+| --- | --- | --- | --- |
+| Cancel newest | `1` | Stays | Its open remainder is cancelled; fills it made before stand |
+| Cancel oldest | `2` | Cancelled | Matching continues |
+| Cancel both | `3` | Cancelled | Its open remainder is cancelled |
+
+Each cancellation is a `CANCELLED` report with `SELF_TRADE` (37) for that order's open quantity. It moves no cash and no inventory.
+
+- **Price-time.** The check is per order, in queue order: when the next order in the queue is the aggressor's own, the mode applies there. Orders ahead of it in the queue have already traded. The fill cap is checked first.
+- **Pro-rata.** A round has no order sequence, so the check runs once, on entering a tier (the displayed tier, then the hidden tier), before any round: if the tier holds any order of the aggressor's participant, cancel-newest cancels the aggressor before it trades in that tier; cancel-oldest cancels every own order in the tier, in priority order, and the rest share the round; cancel-both does both.
+- **Stopped aggressor.** Under cancel-newest and cancel-both, the aggressor stops at that point. Its remainder is cancelled with `SELF_TRADE`, whatever its type: a limit order does not rest, like an order stopped by the fill cap.
+- **FOK.** A fill-or-kill is never part-matched up to its own order. Before its quantity check, if any resting order of its participant lies within its price limit, it is cancelled whole with `SELF_TRADE`, in every mode, and no resting order is touched. Otherwise matching cannot meet its own order, so the quantity and fill-bound checks below hold as written.
+- **Off.** With `self_trade` = 0 a participant can trade with itself, as before; reports, views and the log are exactly what they were.
 
 ## Order types
 
@@ -267,6 +286,7 @@ An amend names an order, a new limit `price` and a new **open** quantity: the qu
 | 34 | `UNFILLED_MARKET` | Remainder of a market order or triggered stop when the opposite side ran out |
 | 35 | `FOK_UNFILLABLE` | FOK could not fill completely |
 | 36 | `FILL_LIMIT` | The event reached the fill cap: the aggressor's remainder, a released stop that would trade, or a FOK over the fill bound |
+| 37 | `SELF_TRADE` | [Self-trade prevention](#self-trade-prevention): the aggressor's remainder, a resting order it met, or a FOK whose price range holds its participant's order |
 
 **Validation order.** Validation stops at the first failure, checked in this order:
 
@@ -321,31 +341,33 @@ Summed over the book, submitted = filled + open + cancelled + rejected. The prop
 
 The engine is deterministic. A book's state and every report it produced follow from its configuration and the sequence of events, so the log stores only those. `Book.save()` (C `qs_book_save`) writes the log. `Book.load()` builds a new book by applying every event again: the same reports in the same order, and the same book.
 
-Format, little-endian, 48-byte header:
+Format, little-endian. A book with self-trade prevention off writes log format 2, with a 48-byte header; a book with it on writes format 3, whose 56-byte header adds the mode after `matching`. So every log written before self-trade prevention existed, and every log written without it, has the same bytes as before.
 
-| Offset | Size | Field |
-| --- | --- | --- |
-| 0 | 8 | Magic `QSBOOKLG` |
-| 8 | 4 | Log format, `2` |
-| 12 | 4 | Matching rules version, `3` |
-| 16 | 8 | `tick_size` (int64) |
-| 24 | 8 | `lot_size` (int64) |
-| 32 | 8 | `matching` (int64) |
-| 40 | 8 | Event count `n` (uint64) |
-| 48 | 80 × n | Events |
+| Offset (format 2) | Offset (format 3) | Size | Field |
+| --- | --- | --- | --- |
+| 0 | 0 | 8 | Magic `QSBOOKLG` |
+| 8 | 8 | 4 | Log format, `2` or `3` |
+| 12 | 12 | 4 | Matching rules version, `3` |
+| 16 | 16 | 8 | `tick_size` (int64) |
+| 24 | 24 | 8 | `lot_size` (int64) |
+| 32 | 32 | 8 | `matching` (int64) |
+| | 40 | 8 | `self_trade` (int64), never 0 in format 3 |
+| 40 | 48 | 8 | Event count `n` (uint64) |
+| 48 | 56 | 80 × n | Events |
 
 Each event is ten int64 values: `kind`, `side`, `type`, `order_id`, `participant`, `price`, `stop_price`, `quantity`, `display`, `peg_offset`. Log format 1 (M9 and M10) had nine, without `peg_offset`; it is refused, as its rules version is. Events are stored as they were applied, except that a submit's `order_id` is the id it was given. Rejected events are kept, so a replay reproduces their reports too.
 
-**Load checks.** `load()` (C `qs_book_load`) refuses six kinds of log:
+**Load checks.** `load()` (C `qs_book_load`) refuses seven kinds of log:
 
 - the wrong magic;
 - an unknown format;
+- a format-3 log whose mode is 0 (this engine writes format 3 only with the mode on);
 - a different rules version;
 - an invalid configuration;
 - a length that does not match the count;
 - a submit whose stored id is not its sequence number.
 
-**Rules version.** The rules version (`QS_BOOK_RULES_VERSION`) changes whenever a change to these rules would make an existing log produce different reports. A log written under one rules version is never replayed under another. That is the per-simulation market-model version the gap analysis asks for (risk 8), applied to the book itself. Rules version 2 (M10) added [the fill cap](#the-fill-cap); M9's rules-1 logs are refused. Rules version 3 (build-queue item 5) added [pegged orders](#pegged-orders) and re-pricing after every event; rules-2 logs are refused. The C ABI went from 2 to 3 with the event's new field. The market simulator records its own, separate market-model version ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#design)).
+**Rules version.** The rules version (`QS_BOOK_RULES_VERSION`) changes whenever a change to these rules would make an existing log produce different reports. A log written under one rules version is never replayed under another. That is the per-simulation market-model version the gap analysis asks for (risk 8), applied to the book itself. Rules version 2 (M10) added [the fill cap](#the-fill-cap); M9's rules-1 logs are refused. Rules version 3 (build-queue item 5) added [pegged orders](#pegged-orders) and re-pricing after every event; rules-2 logs are refused. The C ABI went from 2 to 3 with the event's new field, and from 3 to 4 when `qs_book_config` gained `self_trade`. Self-trade prevention did not change the rules version: with it off, every log replays to the same reports. The market simulator records its own, separate market-model version ([MARKET_SIMULATOR.md](MARKET_SIMULATOR.md#design)).
 
 The Python reference writes byte-identical logs. The tests check that, and they replay logs through both implementations.
 
@@ -360,6 +382,7 @@ The Python reference writes byte-identical logs. The tests check that, and they 
   - the overflow failure;
   - the fill cap: a price-time sweep, released stops, a crossing amend, pro-rata rounds that would pass it, and the FOK bound;
   - pegged orders: validation, entry, parking, offsets and the clamp, odd-spread midpoint rounding, caps, re-pricing with loss of priority, a re-priced peg trading against hidden interest, refused amends, and replay;
+  - self-trade prevention: each mode under price-time and pro-rata, a FOK in and out of its own order's range, a hidden own order, and format-3 logs (and a corrupt one);
   - the C interface's buffer rules.
 - **Differential tests.**
   - Seeded random streams of thousands of events cover every order type (pegs included, with and without a cap), amend, cancel and invalid input, under both algorithms and several tick and lot sizes.
@@ -367,6 +390,7 @@ The Python reference writes byte-identical logs. The tests check that, and they 
   - The C++ engine and the Python reference must produce identical reports, L1, L2, L3, waiting stops and accounts after every event, and identical log bytes.
   - A scripted stream reaches the fill cap by every path, under both algorithms and two lot sizes, with the same comparisons and the invariants below.
   - Every book event of a market simulation (`test_market_sim.py`) is replayed through both implementations.
+  - With each self-trade prevention mode, streams in which six participants cross each other compare the two implementations after every event, check that no fill has the same participant on both sides, and replay the format-3 log; the invariants below are checked under each mode too.
 - **Property tests** check the PRD §14 invariants on the engine's own output, after every event:
   - no fill exceeds either order's open quantity;
   - a closed order never trades or changes again;

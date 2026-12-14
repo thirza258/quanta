@@ -56,8 +56,9 @@ using i64 = std::int64_t;
 constexpr i64 BUY = QS_SIDE_BUY;
 constexpr i64 SELL = QS_SIDE_SELL;
 
-qs_book_config config(i64 tick = 1, i64 lot = 1, i64 matching = QS_MATCH_PRICE_TIME) {
-  return {tick, lot, matching};
+qs_book_config config(i64 tick = 1, i64 lot = 1, i64 matching = QS_MATCH_PRICE_TIME,
+                      i64 self_trade = QS_STP_NONE) {
+  return {tick, lot, matching, self_trade};
 }
 
 qs_book_event submit(i64 participant, i64 side, i64 type, i64 quantity, i64 price = 0,
@@ -1097,8 +1098,109 @@ void fill_limit() {
   }
 }
 
+// Reasons of every CANCELLED report, as (order, reason), in order.
+std::vector<std::pair<i64, i64>> cancels(const Reports& reports) {
+  std::vector<std::pair<i64, i64>> out;
+  for (const auto& r : reports)
+    if (r.kind == QS_REPORT_CANCELLED) out.emplace_back(r.order_id, r.reason);
+  return out;
+}
+
+void self_trade_prevention() {
+  using Cancels = std::vector<std::pair<i64, i64>>;
+  CHECK_THROWS(Book(config(1, 1, QS_MATCH_PRICE_TIME, 4)));
+  CHECK_THROWS(Book(config(1, 1, QS_MATCH_PRICE_TIME, -1)));
+
+  // The queue at 100: another's 5 (order 1), own 5 (order 2), another's 5 (order 3).
+  auto seeded = [](i64 matching, i64 mode) {
+    Book book(config(1, 1, matching, mode));
+    book.apply(limit(2, SELL, 5, 100));
+    book.apply(limit(1, SELL, 5, 100));
+    book.apply(limit(3, SELL, 5, 100));
+    return book;
+  };
+
+  {  // Cancel newest: trades ahead of its own order, then its remainder is cancelled.
+    Book book = seeded(QS_MATCH_PRICE_TIME, QS_STP_CANCEL_NEWEST);
+    const Reports r = book.apply(limit(1, BUY, 12, 100));
+    CHECK((fills(r) == std::vector<Fill>{Fill{4, 1, 100, 5}}));
+    CHECK(cancels(r) == (Cancels{{4, QS_REASON_SELF_TRADE}}));
+    CHECK(find(book.orders(), 2) != nullptr);
+    CHECK(find(book.orders(), 3) != nullptr);
+    CHECK(find(book.orders(), 4) == nullptr);
+  }
+  {  // Cancel oldest: its resting order goes and matching carries on.
+    Book book = seeded(QS_MATCH_PRICE_TIME, QS_STP_CANCEL_OLDEST);
+    const Reports r = book.apply(limit(1, BUY, 12, 100));
+    CHECK(fills(r) == (std::vector<Fill>{Fill{4, 1, 100, 5}, Fill{4, 3, 100, 5}}));
+    CHECK(cancels(r) == (Cancels{{2, QS_REASON_SELF_TRADE}}));
+    const std::vector<qs_book_order> resting = book.orders();
+    const qs_book_order* rest = find(resting, 4);
+    CHECK(rest != nullptr && rest->quantity == 2 && rest->price == 100);
+  }
+  {  // Cancel both.
+    Book book = seeded(QS_MATCH_PRICE_TIME, QS_STP_CANCEL_BOTH);
+    const Reports r = book.apply(limit(1, BUY, 12, 100));
+    CHECK((fills(r) == std::vector<Fill>{Fill{4, 1, 100, 5}}));
+    CHECK(cancels(r) == (Cancels{{2, QS_REASON_SELF_TRADE}, {4, QS_REASON_SELF_TRADE}}));
+    CHECK(find(book.orders(), 3) != nullptr);
+  }
+  {  // Off: the participant trades with itself, as before.
+    Book book = seeded(QS_MATCH_PRICE_TIME, QS_STP_NONE);
+    const Reports r = book.apply(limit(1, BUY, 12, 100));
+    CHECK_EQ(fills(r).size(), std::size_t{3});
+    CHECK(cancels(r).empty());
+  }
+  {  // Pro-rata acts on entering the tier: newest stops before any fill there.
+    Book book = seeded(QS_MATCH_PRO_RATA, QS_STP_CANCEL_NEWEST);
+    const Reports r = book.apply(limit(1, BUY, 12, 100));
+    CHECK(fills(r).empty());
+    CHECK(cancels(r) == (Cancels{{4, QS_REASON_SELF_TRADE}}));
+  }
+  {  // Pro-rata, oldest: own orders leave first, the rest share the quantity.
+    Book book = seeded(QS_MATCH_PRO_RATA, QS_STP_CANCEL_OLDEST);
+    const Reports r = book.apply(limit(1, BUY, 6, 100));
+    CHECK(cancels(r) == (Cancels{{2, QS_REASON_SELF_TRADE}}));
+    CHECK(fills(r) == (std::vector<Fill>{Fill{4, 1, 100, 3}, Fill{4, 3, 100, 3}}));
+  }
+  {  // A FOK meeting its own order is cancelled whole, whatever else could fill it.
+    Book book = seeded(QS_MATCH_PRICE_TIME, QS_STP_CANCEL_OLDEST);
+    const Reports r = book.apply(submit(1, BUY, QS_ORDER_FOK, 5, 100));
+    CHECK(fills(r).empty());
+    CHECK(cancels(r) == (Cancels{{4, QS_REASON_SELF_TRADE}}));
+    CHECK(find(book.orders(), 2) != nullptr);
+    // Out of its price range, its own order does not stop it.
+    Book other(config(1, 1, QS_MATCH_PRICE_TIME, QS_STP_CANCEL_NEWEST));
+    other.apply(limit(2, SELL, 5, 100));
+    other.apply(limit(1, SELL, 5, 101));
+    const Reports f = other.apply(submit(1, BUY, QS_ORDER_FOK, 5, 100));
+    CHECK((fills(f) == std::vector<Fill>{Fill{3, 1, 100, 5}}));
+  }
+  {  // A hidden own order stops an aggressor too: the rule is the owner, not visibility.
+    Book book(config(1, 1, QS_MATCH_PRICE_TIME, QS_STP_CANCEL_NEWEST));
+    book.apply(submit(1, SELL, QS_ORDER_HIDDEN, 5, 100));
+    const Reports r = book.apply(submit(1, BUY, QS_ORDER_MARKET, 5));
+    CHECK(fills(r).empty());
+    CHECK(cancels(r) == (Cancels{{2, QS_REASON_SELF_TRADE}}));
+  }
+  {  // The log: format 3 carries the mode, and the replay matches; format 2 when off.
+    Book book = seeded(QS_MATCH_PRO_RATA, QS_STP_CANCEL_BOTH);
+    book.apply(limit(1, BUY, 12, 100));
+    const std::string log = book.save();
+    CHECK_EQ(log.size(), std::size_t{56 + 80 * 4});
+    CHECK(Book::load(log).config().self_trade == QS_STP_CANCEL_BOTH);
+    CHECK(all_same(Book::load(log).orders(), book.orders(), same_order));
+    Book off = seeded(QS_MATCH_PRO_RATA, QS_STP_NONE);
+    CHECK_EQ(off.save().size(), std::size_t{48 + 80 * 3});
+    CHECK(Book::load(off.save()).config().self_trade == QS_STP_NONE);
+    std::string bad = log;
+    bad[40] = 0;  // format 3 saying "none"
+    CHECK_THROWS(Book::load(bad));
+  }
+}
+
 void c_interface() {
-  static_assert(sizeof(qs_book_config) == 24, "config layout");
+  static_assert(sizeof(qs_book_config) == 32, "config layout");
   static_assert(sizeof(qs_book_event) == 80, "event layout");
   static_assert(sizeof(qs_book_report) == 112, "report layout");
   static_assert(sizeof(qs_book_top) == 56, "top layout");
@@ -1108,12 +1210,12 @@ void c_interface() {
   static_assert(sizeof(qs_book_stats) == 64, "stats layout");
 
   qs_book* book = nullptr;
-  const qs_book_config bad{0, 1, 0};
+  const qs_book_config bad{0, 1, 0, 0};
   CHECK(qs_book_create(&bad, &book) != 0);
   CHECK(book == nullptr);
   CHECK(std::string(qs_last_error()).find("tick") != std::string::npos);
   CHECK(qs_book_create(nullptr, &book) != 0);
-  const qs_book_config good{1, 1, QS_MATCH_PRICE_TIME};
+  const qs_book_config good{1, 1, QS_MATCH_PRICE_TIME, QS_STP_NONE};
   CHECK_EQ(qs_book_create(&good, &book), 0);
   CHECK(book != nullptr);
 
@@ -1202,6 +1304,7 @@ int main() {
       {"event log and replay", event_log},
       {"overflow fails the book", overflow_fails_the_book},
       {"fill limit per event", fill_limit},
+      {"self-trade prevention", self_trade_prevention},
       {"C interface", c_interface},
   };
   for (const auto& [name, suite] : suites) {

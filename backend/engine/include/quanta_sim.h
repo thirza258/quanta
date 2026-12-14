@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define QS_ABI_VERSION 3
+#define QS_ABI_VERSION 4
 
 int qs_abi_version(void);
 const char* qs_last_error(void);
@@ -117,9 +117,12 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 
 /* Bumped whenever a rule change would make an existing log produce different
  * reports; a log is only replayed under the rules version it was written with.
- * Rules 3 added pegged orders; log format 2 added the event's peg_offset. */
+ * Rules 3 added pegged orders; log format 2 added the event's peg_offset.
+ * Log format 3 adds the self-trade prevention mode to the header; a book with
+ * self-trade prevention off still writes format 2, so its log is unchanged. */
 #define QS_BOOK_RULES_VERSION 3
 #define QS_BOOK_LOG_FORMAT 2
+#define QS_BOOK_LOG_FORMAT_STP 3
 
 #define QS_BOOK_MAX_PRICE 1000000000
 #define QS_BOOK_MAX_QUANTITY 1000000000
@@ -130,6 +133,13 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 
 #define QS_MATCH_PRICE_TIME 0
 #define QS_MATCH_PRO_RATA 1
+
+/* Self-trade prevention: what happens when an aggressor would trade with a
+ * resting order of its own participant (docs/ORDER_BOOK.md). */
+#define QS_STP_NONE 0
+#define QS_STP_CANCEL_NEWEST 1
+#define QS_STP_CANCEL_OLDEST 2
+#define QS_STP_CANCEL_BOTH 3
 
 #define QS_SIDE_BUY 1
 #define QS_SIDE_SELL 2
@@ -161,7 +171,7 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 
 #define QS_FLAG_PRIORITY_LOST 1
 
-/* Rejections (1-16) and cancellations (32-36). */
+/* Rejections (1-16) and cancellations (32-37). */
 #define QS_REASON_NONE 0
 #define QS_REASON_INVALID_EVENT 1
 #define QS_REASON_INVALID_SIDE 2
@@ -184,6 +194,7 @@ int qs_python_random(uint64_t seed, int64_t n, double* uniforms, double* gauss, 
 #define QS_REASON_UNFILLED_MARKET 34
 #define QS_REASON_FOK_UNFILLABLE 35
 #define QS_REASON_FILL_LIMIT 36
+#define QS_REASON_SELF_TRADE 37
 
 typedef struct qs_book qs_book;
 
@@ -191,6 +202,7 @@ typedef struct {
   int64_t tick_size;
   int64_t lot_size;
   int64_t matching;
+  int64_t self_trade; /* QS_STP_*; 0 (none) for a zero-initialised config */
 } qs_book_config;
 
 /* Submit reads side..peg_offset; amend reads order_id, price, quantity (the new

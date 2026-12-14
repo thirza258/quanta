@@ -180,6 +180,8 @@ export type SimConfig = {
     reference_price: number;
     price_scale: number;
     fees?: Fees;
+    profile?: string | null;
+    self_trade_prevention?: SelfTradeMode;
     [field: string]: unknown;
   };
   session: {
@@ -305,6 +307,19 @@ export type Limits = {
   l3_levels?: number;
 };
 
+/** What happens when an order would trade with its own participant's order. */
+export type SelfTradeMode =
+  "none" | "cancel_newest" | "cancel_oldest" | "cancel_both";
+
+/** A named, illustrative set of venue rules (backend `EXCHANGE_PROFILES`). */
+export type ExchangeProfile = {
+  name: string;
+  title: string;
+  description: string;
+  illustrative: boolean;
+  market: Record<string, unknown>;
+};
+
 export type Defaults = {
   simulated: boolean;
   label: string;
@@ -312,6 +327,8 @@ export type Defaults = {
   config: SimConfig;
   agent_kinds: string[];
   order_types?: OrderTypeName[];
+  self_trade_modes?: SelfTradeMode[];
+  profiles?: ExchangeProfile[];
   limits: Limits;
   codes: Record<string, number>;
   run: string;

@@ -40,6 +40,7 @@ from quanta.engine.orderbook import (
     Reason,
     Report,
     ReportKind,
+    SelfTrade,
     Side,
     Stats,
     Top,
@@ -205,8 +206,8 @@ def run(book, flow, count, each=None):
 
 
 def test_the_library_is_the_new_abi_and_records_match_the_c_layouts():
-    assert engine.ABI_VERSION == 3
-    assert engine.library().qs_abi_version() == 3
+    assert engine.ABI_VERSION == 4
+    assert engine.library().qs_abi_version() == 4
     # Every C field is int64: the struct sizes the engine static_asserts.
     sizes = {Event: 80, Report: 112, Top: 56, Level: 40, Order: 96, Account: 40, Stats: 64}
     for record, size in sizes.items():
@@ -270,8 +271,9 @@ def test_the_engine_and_the_reference_agree_after_every_event(matching, seed, ti
     # The stream reached every report kind, order type and most reasons.
     assert seen_kinds == set(ReportKind)
     assert set(OrderType) <= seen_types
-    # Random streams never reach the fill cap; capped_stream below does.
-    unreachable = {Reason.NONE, Reason.FILL_LIMIT}
+    # Random streams never reach the fill cap; capped_stream below does. Self-trade
+    # prevention is off here; the self-trade tests below reach its reason.
+    unreachable = {Reason.NONE, Reason.FILL_LIMIT, Reason.SELF_TRADE}
     if tick == 1:
         unreachable |= {Reason.TICK_SIZE, Reason.STOP_TICK_SIZE}
     if lot == 1:
@@ -279,6 +281,83 @@ def test_the_engine_and_the_reference_agree_after_every_event(matching, seed, ti
     assert seen_reasons >= set(Reason) - unreachable, sorted(
         set(Reason) - unreachable - seen_reasons
     )
+
+
+# ---------------------------------------------------------------------------
+# Self-trade prevention (docs/ORDER_BOOK.md#self-trade-prevention)
+
+STP_MODES = [mode for mode in SelfTrade if mode != SelfTrade.NONE]
+
+
+@pytest.mark.parametrize("matching", list(Matching))
+@pytest.mark.parametrize("mode", STP_MODES)
+@pytest.mark.parametrize(("seed", "tick", "lot"), [(61, *CONFIGS[0]), (62, *CONFIGS[2])])
+def test_self_trade_prevention_agrees_with_the_reference_and_never_self_trades(
+    matching, mode, seed, tick, lot
+):
+    """Six participants cross each other at random, so streams meet their own orders often."""
+    book = Book(tick, lot, matching, mode)
+    reference = ReferenceBook(tick, lot, matching, mode)
+    prevented = []
+
+    def compare(event, produced, _before):
+        assert produced == reference.apply(event), event
+        assert views(book) == views(reference), event
+        for report in produced:
+            if report.kind == ReportKind.FILL:
+                assert report.participant != report.resting_participant, report
+            if report.reason == Reason.SELF_TRADE:
+                assert report.kind == ReportKind.CANCELLED
+                prevented.append(report)
+
+    run(book, Flow(seed, tick, lot), 2000, compare)
+    assert book.save() == reference.save()
+    assert len(prevented) > 10
+    rebuilt = Book.load(book.save())
+    assert views(rebuilt) == views(book)
+    assert rebuilt.save() == book.save()
+
+
+@pytest.mark.parametrize("matching", list(Matching))
+@pytest.mark.parametrize("mode", STP_MODES)
+def test_self_trade_prevention_keeps_the_market_invariants(matching, mode):
+    tick, lot = CONFIGS[0]
+    book = Book(tick, lot, matching, mode)
+    ledger = Ledger(tick, lot)
+
+    def each(event, produced, _before):
+        ledger.take(event, produced)
+        ledger.check(book)
+
+    run(book, Flow(63, tick, lot), 1500, each)
+    assert ledger.filled > 0 and ledger.cancelled > 0
+
+
+def test_self_trade_prevention_off_writes_the_old_log_format():
+    events = [
+        submit(1, Side.SELL, OrderType.LIMIT, 5, 100),
+        submit(1, Side.BUY, OrderType.LIMIT, 5, 100),
+    ]
+    off, on = Book(), Book(self_trade=SelfTrade.CANCEL_NEWEST)
+    for event in events:
+        off.apply(event)
+        on.apply(event)
+    # Off: format 2, 48-byte header, and the participant trades with itself as before.
+    assert off.save() == encode_log(1, 1, Matching.PRICE_TIME, off.events())
+    assert int.from_bytes(off.save()[8:12], "little") == 2 and len(off.save()) == 48 + 160
+    assert off.top().last_price == 100
+    # On: format 3, the mode after matching, and no trade.
+    log = on.save()
+    assert int.from_bytes(log[8:12], "little") == 3 and len(log) == 56 + 160
+    assert decode_log(log)[0]["self_trade"] == SelfTrade.CANCEL_NEWEST
+    assert on.top().last_price == 0
+    assert Book.load(log).save() == log
+    with pytest.raises(ValueError):
+        Book.load(log[:40] + bytes(8) + log[48:])  # format 3 saying "none"
+    with pytest.raises(ValueError):
+        decode_log(log[:40] + bytes(8) + log[48:])
+    with pytest.raises(ValueError):
+        Book(self_trade=4)
 
 
 # ---------------------------------------------------------------------------
@@ -684,7 +763,12 @@ def test_a_book_rebuilt_from_its_log_is_identical(matching):
     # The bytes: header, then the events as applied (submits carry their ids).
     config, decoded = decode_log(log)
     assert log[:8] == LOG_MAGIC and len(log) == 48 + 80 * len(events)
-    assert config == {"tick_size": tick, "lot_size": lot, "matching": matching}
+    assert config == {
+        "tick_size": tick,
+        "lot_size": lot,
+        "matching": matching,
+        "self_trade": SelfTrade.NONE,
+    }
     assert decoded == [
         e._replace(order_id=n) if e.kind == EventKind.SUBMIT else e for n, e in enumerate(events, 1)
     ]
