@@ -11,6 +11,10 @@ import {
   storeRunRequest,
   universeNames,
   validationLines,
+  FORMAT_LABELS,
+  TABLE_NAME,
+  formatOf,
+  isDatabase,
 } from "./events";
 import type {
   CorporateAction,
@@ -272,5 +276,23 @@ describe("storeRunRequest", () => {
     expect(storeRunRequest({ ...input, universe: "" })).toMatchObject({
       ok: false,
     });
+  });
+});
+
+describe("upload formats", () => {
+  it("reads the format from the file name and needs a table for a database", () => {
+    expect(formatOf("prices.csv")).toBe("csv");
+    expect(formatOf("prices.PARQUET")).toBe("parquet");
+    expect(formatOf("market.sqlite")).toBe("sqlite");
+    expect(formatOf("market.sqlite3")).toBe("sqlite");
+    expect(formatOf("market.db")).toBe("sqlite");
+    expect(formatOf("market.duckdb")).toBe("duckdb");
+    expect(formatOf("notes.txt")).toBe("csv");
+    expect(isDatabase("sqlite") && isDatabase("duckdb")).toBe(true);
+    expect(isDatabase("csv") || isDatabase("parquet")).toBe(false);
+    expect(TABLE_NAME.test("prices_2024")).toBe(true);
+    expect(TABLE_NAME.test('prices"; DROP')).toBe(false);
+    expect(TABLE_NAME.test("1prices")).toBe(false);
+    expect(FORMAT_LABELS.duckdb).toBe("DuckDB");
   });
 });

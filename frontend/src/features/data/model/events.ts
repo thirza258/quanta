@@ -6,6 +6,7 @@ import type {
   ActionFactor,
   CorporateAction,
   DatasetDetail,
+  FileFormat,
   IngestKind,
   SectorClass,
   StoreSource,
@@ -202,3 +203,28 @@ export function storeRunRequest(
     },
   };
 }
+
+/** Display names of the upload formats and the REST source. */
+export const FORMAT_LABELS: Record<FileFormat | "rest", string> = {
+  csv: "CSV",
+  parquet: "Parquet",
+  sqlite: "SQLite",
+  duckdb: "DuckDB",
+  rest: "REST",
+};
+
+/** The upload format a file name implies; anything unknown is read as CSV. */
+export function formatOf(filename: string): FileFormat {
+  if (/\.parquet$/i.test(filename)) return "parquet";
+  if (/\.duckdb$/i.test(filename)) return "duckdb";
+  if (/\.(sqlite3?|db)$/i.test(filename)) return "sqlite";
+  return "csv";
+}
+
+/** Whether a format is a database file, read from one named table. */
+export function isDatabase(format: FileFormat): boolean {
+  return format === "sqlite" || format === "duckdb";
+}
+
+/** A table name the server accepts: an identifier of at most 64 characters. */
+export const TABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;

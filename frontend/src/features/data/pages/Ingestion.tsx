@@ -12,7 +12,14 @@ import {
   jobTone,
   shortHash,
 } from "@/features/data/model/labels";
-import { INGEST_KINDS, needsDataset } from "@/features/data/model/events";
+import {
+  FORMAT_LABELS,
+  INGEST_KINDS,
+  TABLE_NAME,
+  formatOf,
+  isDatabase,
+  needsDataset,
+} from "@/features/data/model/events";
 import type {
   DeadLetter,
   IngestionJob,
@@ -24,7 +31,8 @@ import { RotateCcw, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-/** Upload a CSV or Parquet file through the adapter; jobs, resumes and dead letters. */
+/** Upload a CSV, Parquet, SQLite or DuckDB file through the adapter; jobs, resumes and
+ * dead letters. */
 export default function Ingestion() {
   const { catalog, reloadCatalog } = useDataLab();
   const file = useRef<HTMLInputElement>(null);
@@ -34,6 +42,7 @@ export default function Ingestion() {
   const [symbol, setSymbol] = useState("");
   const [timezone, setTimezone] = useState("");
   const [delimiter, setDelimiter] = useState(",");
+  const [table, setTable] = useState("");
   const [columns, setColumns] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState<LabJob | null>(null);
@@ -71,7 +80,7 @@ export default function Ingestion() {
     event.preventDefault();
     const chosen = file.current?.files?.[0];
     if (!chosen) {
-      setError("Choose a CSV or Parquet file first.");
+      setError("Choose a CSV, Parquet, SQLite or DuckDB file first.");
       return;
     }
     if (!into) {
@@ -80,7 +89,13 @@ export default function Ingestion() {
       );
       return;
     }
-    const format = /\.parquet$/i.test(chosen.name) ? "parquet" : "csv";
+    const format = formatOf(chosen.name);
+    if (isDatabase(format) && !TABLE_NAME.test(table.trim())) {
+      setError(
+        `A ${FORMAT_LABELS[format]} file is read from one table: give its name (letters, digits and _).`,
+      );
+      return;
+    }
     const fields = INGEST_KINDS[kind].fields;
     const mapped = Object.fromEntries(
       Object.entries(columns).filter(
@@ -97,6 +112,7 @@ export default function Ingestion() {
       symbol: symbol.trim() || undefined,
       timezone: timezone.trim() || undefined,
       delimiter: format === "csv" && delimiter !== "," ? delimiter : undefined,
+      table: isDatabase(format) ? table.trim() : undefined,
       columns: mapped,
     };
     void act(() => dataApi.upload(chosen, options, undefined, setQueued));
@@ -135,7 +151,7 @@ export default function Ingestion() {
       header: "Format",
       value: (j) => j.format,
       cell: (j) =>
-        `${j.format.toUpperCase()}${j.kind && j.kind !== "bars" ? ` · ${j.kind}` : ""}`,
+        `${FORMAT_LABELS[j.format] ?? j.format}${j.kind && j.kind !== "bars" ? ` · ${j.kind}` : ""}`,
     },
     {
       key: "accepted",
@@ -203,12 +219,21 @@ export default function Ingestion() {
               </select>
             </label>
             <label className="dl-wide">
-              File (CSV or Parquet)
+              File (CSV, Parquet, SQLite or DuckDB)
               <input
                 ref={file}
                 type="file"
-                accept=".csv,.txt,.parquet,text/csv"
+                accept=".csv,.txt,.parquet,.sqlite,.sqlite3,.db,.duckdb,text/csv"
                 required
+              />
+            </label>
+            <label>
+              Table (SQLite or DuckDB files)
+              <input
+                value={table}
+                maxLength={64}
+                placeholder="prices"
+                onChange={(e) => setTable(e.target.value)}
               />
             </label>
             <label>
@@ -325,7 +350,7 @@ export default function Ingestion() {
           rows={list}
           rowKey={(j) => j.id}
           emptyTitle="No ingestion yet"
-          emptyBody="Upload a CSV or Parquet file above. Each run is kept with its statistics and dead letters."
+          emptyBody="Upload a CSV, Parquet, SQLite or DuckDB file above. Each run is kept with its statistics and dead letters."
         />
       ) : (
         <Loading label="Loading jobs…" />

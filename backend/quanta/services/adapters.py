@@ -1,4 +1,5 @@
-"""Ingestion adapters: local CSV, Parquet and a REST interface (PRD §8.2 D).
+"""Ingestion adapters: local CSV, Parquet, SQLite and DuckDB files, and a REST interface
+(PRD §8.2 D).
 
 Each adapter is a `MarketDataProvider` (`market_data.py`) that can also be read page by
 page, which is what makes an ingestion resumable: a page is fetched from a cursor, and
@@ -6,6 +7,12 @@ the cursor of the next page is checkpointed once the page is staged.
 
 - `CsvAdapter` reads a user-supplied CSV upload (UTF-8, a header row).
 - `ParquetAdapter` reads a user-supplied Parquet upload with DuckDB.
+- `SqliteAdapter` and `DuckdbAdapter` read one base table (`table`) of an uploaded
+  database file. The file is untrusted: SQLite opens it read-only and immutable with
+  `trusted_schema` off and defensive mode on; DuckDB opens it read-only with external
+  access, extension loading and configuration changes off, so nothing in the file can
+  read another file or the network. Only a base table is read, never a view, and no
+  SQL is taken from the request: the table name is an identifier, quoted.
 - `RestAdapter` reads JSON pages from an HTTP endpoint through httpx. A page is
   `{"data": [records], "next": cursor}` (keys configurable); the next request sends
   the cursor as a query parameter (`page` by default), and a null cursor ends it.
@@ -22,6 +29,7 @@ import csv
 import hashlib
 import io
 import shutil
+import sqlite3
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -42,7 +50,15 @@ TRANSPORT: httpx.BaseTransport | None = None
 SLEEP: Callable[[float], None] = time.sleep
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PAGE_RECORDS = 50_000
-MEDIA = {"csv": "text/csv", "parquet": "application/vnd.apache.parquet", "rest": "application/json"}
+MEDIA = {
+    "csv": "text/csv",
+    "parquet": "application/vnd.apache.parquet",
+    "sqlite": "application/vnd.sqlite3",
+    "duckdb": "application/vnd.duckdb",
+    "rest": "application/json",
+}
+DATABASE_FORMATS = ("sqlite", "duckdb")
+TABLE = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 
 
 class IngestSettings(BaseModel):
@@ -52,7 +68,9 @@ class IngestSettings(BaseModel):
 
     name: str | None = Field(None, min_length=1, max_length=120)
     dataset_id: str | None = Field(None, min_length=1, max_length=80)
-    format: Literal["csv", "parquet", "rest"] = "csv"
+    format: Literal["csv", "parquet", "sqlite", "duckdb", "rest"] = "csv"
+    # The base table a SQLite or DuckDB file is read from; required for those, unused else.
+    table: str | None = Field(None, pattern=TABLE)
     # What the records are: bars (the M5 default), corporate actions or financial
     # statements (domain/data/ingest_reference.py). Actions and statements go into an
     # existing ingested store, as a new version.
@@ -97,6 +115,10 @@ class IngestSettings(BaseModel):
             )
         if not self.name and not self.dataset_id:
             raise ValueError("Give a name for a new dataset, or dataset_id for a new version.")
+        if self.format in DATABASE_FORMATS and not self.table:
+            raise ValueError(f"A {self.format} file is read from one table: give its name.")
+        if self.format not in DATABASE_FORMATS and self.table:
+            raise ValueError("table names the table of a SQLite or DuckDB file only.")
         return self
 
     def rules(self) -> ingest.Rules:
@@ -106,6 +128,8 @@ class IngestSettings(BaseModel):
         """The settings a version's lineage records: what shaped its rows. `kind` is left
         out for bars, so a bars version records what it always did."""
         exclude = {"name", "dataset_id"} | ({"kind"} if self.kind == "bars" else set())
+        if self.table is None:  # files and REST sources record what they always did
+            exclude.add("table")
         return self.model_dump(mode="json", exclude=exclude)
 
 
@@ -373,6 +397,150 @@ class ParquetAdapter(_FileAdapter):
             self._folder = None
 
 
+class _DatabaseFileAdapter(_FileAdapter):
+    """One base table of an uploaded database file, read page by page in row order."""
+
+    suffix = ""
+
+    def __init__(self, data: bytes, settings: IngestSettings, filename: str = ""):
+        super().__init__(data, settings, filename or f"upload.{self.suffix}")
+        self._folder: str | None = None
+        self._names: list[str] | None = None
+        self._total = 0
+
+    def _path(self) -> Path:
+        if self._folder is None:
+            self._folder = tempfile.mkdtemp(prefix="quanta-ingest-")
+            (Path(self._folder) / f"source.{self.suffix}").write_bytes(self._data)
+        return Path(self._folder) / f"source.{self.suffix}"
+
+    def _quoted(self) -> str:
+        return '"' + str(self.settings.table).replace('"', '""') + '"'
+
+    def columns(self) -> list[str]:
+        if self._names is None:
+            self._names, self._total = self._describe()
+        return list(self._names)
+
+    def page(self, cursor: Any, first_row: int) -> Page:
+        names = self.columns()
+        start = int(cursor or 0)
+        rows = self._rows(names, start, self.settings.page_rows)
+        records = [(start + i + 1, dict(zip(names, row))) for i, row in enumerate(rows)]
+        end = start + len(records)
+        return Page(records=records, next=end if end < self._total else None)
+
+    def _missing(self) -> ingest.SchemaError:
+        return ingest.SchemaError(
+            f"The file has no table {self.settings.table!r}. Only a base table is read, not a view."
+        )
+
+    def close(self) -> None:
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+
+
+class SqliteAdapter(_DatabaseFileAdapter):
+    format = "sqlite"
+    suffix = "sqlite"
+
+    def _connect(self) -> sqlite3.Connection:
+        uri = f"{self._path().as_uri()}?mode=ro&immutable=1"
+        try:
+            db = sqlite3.connect(uri, uri=True)
+            if hasattr(db, "setconfig"):
+                db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+            db.execute("PRAGMA trusted_schema = OFF")
+            db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        except sqlite3.DatabaseError:
+            raise ingest.SchemaError("The file is not a readable SQLite database.") from None
+        return db
+
+    def _describe(self) -> tuple[list[str], int]:
+        db = self._connect()
+        try:
+            found = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                [self.settings.table],
+            ).fetchone()
+            if not found:
+                raise self._missing()
+            names = [row[1] for row in db.execute(f"PRAGMA table_info({self._quoted()})")]
+            total = db.execute(f"SELECT count(*) FROM {self._quoted()}").fetchone()[0]
+        except sqlite3.DatabaseError as error:
+            raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
+        finally:
+            db.close()
+        return names, total
+
+    def _rows(self, names: list[str], start: int, limit: int) -> list[tuple]:
+        db = self._connect()
+        selected = ", ".join('"' + n.replace('"', '""') + '"' for n in names)
+        try:
+            try:  # rowid order; a WITHOUT ROWID table is in primary-key order already
+                query = f"SELECT {selected} FROM {self._quoted()} ORDER BY rowid LIMIT ? OFFSET ?"
+                return db.execute(query, [limit, start]).fetchall()
+            except sqlite3.OperationalError:
+                query = f"SELECT {selected} FROM {self._quoted()} LIMIT ? OFFSET ?"
+                return db.execute(query, [limit, start]).fetchall()
+        except sqlite3.DatabaseError as error:
+            raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
+        finally:
+            db.close()
+
+
+class DuckdbAdapter(_DatabaseFileAdapter):
+    format = "duckdb"
+    suffix = "duckdb"
+    LOCKED = {
+        "enable_external_access": False,
+        "autoload_known_extensions": False,
+        "autoinstall_known_extensions": False,
+        "lock_configuration": True,
+    }
+
+    def _connect(self):
+        try:
+            return duckdb.connect(str(self._path()), read_only=True, config=dict(self.LOCKED))
+        except duckdb.Error:
+            raise ingest.SchemaError("The file is not a readable DuckDB database.") from None
+
+    def _describe(self) -> tuple[list[str], int]:
+        with self._connect() as db:
+            try:
+                found = db.execute(
+                    "SELECT 1 FROM information_schema.tables "
+                    "WHERE table_name = ? AND table_type = 'BASE TABLE'",
+                    [self.settings.table],
+                ).fetchone()
+                if not found:
+                    raise self._missing()
+                described = db.execute(f"DESCRIBE {self._quoted()}").fetchall()
+                total = db.execute(f"SELECT count(*) FROM {self._quoted()}").fetchone()[0]
+            except duckdb.Error as error:
+                raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
+        self._kinds = {row[0]: str(row[1]) for row in described}
+        return [row[0] for row in described], total
+
+    def _rows(self, names: list[str], start: int, limit: int) -> list[tuple]:
+        selected = ", ".join(
+            # A zoned timestamp is read as epoch milliseconds, as for Parquet.
+            f'epoch_ms("{q}") AS "{q}"'
+            if self._kinds.get(name, "").startswith("TIMESTAMP WITH TIME ZONE")
+            else f'"{q}"'
+            for name, q in ((n, n.replace('"', '""')) for n in names)
+        )
+        with self._connect() as db:
+            try:
+                return db.execute(
+                    f"SELECT {selected} FROM {self._quoted()} ORDER BY rowid LIMIT ? OFFSET ?",
+                    [limit, start],
+                ).fetchall()
+            except duckdb.Error as error:
+                raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
+
+
 class RestAdapter(SourceAdapter):
     format = "rest"
 
@@ -454,7 +622,12 @@ def build(settings: IngestSettings, data: bytes | None, url: str | None, filenam
         return RestAdapter(url or "", settings)
     if data is None:
         raise ValueError("A file adapter needs its bytes.")
-    adapter = CsvAdapter if settings.format == "csv" else ParquetAdapter
+    adapter = {
+        "csv": CsvAdapter,
+        "parquet": ParquetAdapter,
+        "sqlite": SqliteAdapter,
+        "duckdb": DuckdbAdapter,
+    }[settings.format]
     return adapter(data, settings, filename)
 
 

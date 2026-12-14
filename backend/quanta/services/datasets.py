@@ -1376,6 +1376,8 @@ def describe_snapshot(version: DatasetVersion, pin: dict) -> dict:
 ADAPTER_VERSION = 1
 SOURCES = {
     "csv": "a CSV upload",
+    "sqlite": "a table of a SQLite file upload",
+    "duckdb": "a table of a DuckDB file upload",
     "parquet": "a Parquet upload",
     "rest": "a REST source",
     "stream": "a stream pipeline",

@@ -46,14 +46,14 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
 | §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
-| §8 Data Engineering | 103 | 6 | 7 | 0 | 116 |
+| §8 Data Engineering | 103 | 7 | 6 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
 | §12 Security, reliability, integrity | 23 | 3 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **491** | **26** | **7** | **12** | **536** |
+| **Total** | **491** | **27** | **6** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -590,7 +590,7 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Local CSV | Done | `adapters.py:254`; `test_data_ingestion.py:278` | |
 | Parquet | Done | `adapters.py:302`; `test_data_ingestion.py:379` | |
 | REST APIs | Done | `adapters.py:363`; `test_data_ingestion.py:191` | API only, off unless `QUANTA_INGEST_REST_HOSTS` is set. No UI form. |
-| Database connections | Missing | `adapters.py:55` | A network database needs stored credentials, which wait on the pending credentials and data-source decision. A local DuckDB or SQLite file adapter needs no decision (build-queue item 15). |
+| Database connections | Partial | `adapters.py` `SqliteAdapter`, `DuckdbAdapter`; `test_database_file_ingestion.py` | One base table of an uploaded SQLite or DuckDB file is ingested, with the file locked down as untrusted input. A network database needs stored credentials, which wait on the pending credentials and data-source decision. |
 | Streaming interfaces | Partial | `services/streams.py`; `streaming/sources.py`; `test_streams_api.py` | Stream pipelines read simulated, replayed and hand-written events and can write a dataset version ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). No adapter for an external live stream: PRD §4.2 puts unverified real-time data out of scope, and §8.2E lets the first version stop at simulated streams and replay. |
 | User-defined providers | Partial | `adapters.py:150` (`SourceAdapter`); `market_data.py:38` | Extensible in code. Users cannot register a provider. |
 | No single hard-coded provider | Done | `market_data.py:122`; `adapters.py:438` | |

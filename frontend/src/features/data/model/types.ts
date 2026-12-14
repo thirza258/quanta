@@ -430,7 +430,7 @@ export type IngestionJob = Labelled & {
   id: string;
   state: JobState;
   resumable: boolean;
-  format: "csv" | "parquet" | "rest";
+  format: FileFormat | "rest";
   kind?: IngestKind;
   source: {
     name: string;
@@ -503,9 +503,14 @@ export type Usage = {
 /** What an uploaded file holds. */
 export type IngestKind = "bars" | "actions" | "statements";
 
+/** How an uploaded file is read (backend adapters.py). */
+export type FileFormat = "csv" | "parquet" | "sqlite" | "duckdb";
+
 /** Upload settings sent as query parameters (backend adapters.IngestSettings). */
 export type IngestOptions = {
-  format: "csv" | "parquet";
+  format: FileFormat;
+  /** The base table of a SQLite or DuckDB file; required for those, unused else. */
+  table?: string;
   /** Bars by default; actions and statements need `dataset_id`. */
   kind?: IngestKind;
   name?: string;
