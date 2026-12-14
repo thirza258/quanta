@@ -196,6 +196,10 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `6d668a2` | 2026-12-11 | Item 14, 17 | DCC-GARCH stochastic correlation; scenario drives the Monte Carlo and counterparty sections; liquidation commission; industry concentration; declared feature columns; halving and cost multiplier in the study form | |
 | `9c6db65` | 2026-12-14 | Item 14     | Self-trade prevention in the C++ book (cancel newest, oldest or both; engine ABI 4) and in call phases; four illustrative exchange profiles | |
 | `6e1ce7f` | 2026-12-14 | Item 17     | Backup tool (`python -m quanta.ops.backup` create, verify, restore) with a restore test; `scripts/build-images.sh` records the commit and tags the image | |
+| `94499e3` | 2026-12-14 | Security    | Backup restore confined to its target folder: normal-form member names only, no symlinks, files opened with `O_NOFOLLOW` | |
+| `348a184` | 2026-12-14 | Item 15     | One table of an uploaded SQLite file ingested through the file adapters | |
+| `279ed9f` | 2026-12-14 | Security    | Native DuckDB files refused; SQLite reads checked against the `main` schema's own tables | |
+| `ade0ffb` | 2026-12-14 | Item 15     | Trades, quotes, book snapshots, economic indicators and interest rates as store layers, read by events or as of an instant; layer files kept, counted and backed up like bars | |
 
 ## Verification
 
