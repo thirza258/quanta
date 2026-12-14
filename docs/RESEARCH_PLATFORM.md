@@ -743,7 +743,7 @@ These keys are recorded but never compared:
 - A rerun still reads the current file. Reproducing a run from its retained bytes is a separate action since M2 (`POST /runs/{run_id}/reproduce`).
 - Bytes are kept only for imports that a run reads after M1. A version whose file changed before that run cannot be backfilled.
 - Retained bytes are never deleted. They are shared across experiments, as dataset versions are global.
-- Compose bakes `QUANTA_IMAGE` (default `quanta-backend:local`) and `QUANTA_GIT_COMMIT` into the image as build arguments. The commit is empty unless it is set when building. The lockfile digest has not been tested inside the API image.
+- Compose bakes `QUANTA_IMAGE` (default `quanta-backend:local`) and `QUANTA_GIT_COMMIT` into the image as build arguments. `scripts/build-images.sh` sets both from the checkout ([LABS_OPERATIONS.md](LABS_OPERATIONS.md#image-and-commit)); a plain `docker compose build` leaves the commit empty. The lockfile digest has not been tested inside the API image.
 
 **Point in time.** `quanta.domain.data.pit.as_of(records, key, at)` returns the latest revision of a fact that was knowable at instant `at`, or null.
 

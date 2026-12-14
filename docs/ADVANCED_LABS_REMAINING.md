@@ -2,9 +2,9 @@
 
 This lists every requirement of the Advanced Practical Laboratories PRD ([ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md)) that is not fully implemented, taken from the audited status table in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). That file holds the evidence (file and test references) for every row, done ones included; this one only collects the gaps so they can be planned.
 
-Status of the 536 requirements: 487 done, 29 partly done, 8 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
+Status of the 536 requirements: 491 done, 26 partly done, 7 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
 
-## Missing (8)
+## Missing (7)
 
 Nothing of these exists yet.
 
@@ -14,12 +14,11 @@ Nothing of these exists yet.
 | §8.2D Ingestion | Trades | Not ingested: the ingestion schema is daily OHLCV only. |
 | §8.2D Ingestion | Quotes | Not ingested: the ingestion schema is daily OHLCV only. |
 | §8.2D Ingestion | Order-book snapshots | Not ingested from outside; the simulator records its own L2 snapshots, which the risk lab can read. |
-| §8.2D Ingestion | Financial statements | Ingestion writes no observations. |
 | §8.2D Ingestion | Economic indicators | Not ingested: no schema for indicator series. |
 | §8.2D Ingestion | Interest-rate data | Not ingested: no schema for rates or curves. |
 | §8.2D Ingestion | Database connections | A network database needs stored credentials, which wait on the pending credentials and data-source decision. A local DuckDB or SQLite file adapter needs no decision (build-queue item 15). |
 
-## Partly done (29)
+## Partly done (26)
 
 Some of the requirement works; the note says what does not.
 
@@ -32,9 +31,7 @@ Some of the requirement works; the note says what does not.
 | §5.2E Auctions and circuit breakers | Compare continuous vs auction price discovery | One run shows both venues. No side-by-side view of two simulations. |
 | §5.3 Panels | Price chart | Mid line with trades, and OHLC candles with volume from the tape. No indicator overlays. |
 | §6.2E Model registry | Staging | A label. No simulator loads a staging model. |
-| §6.2F Reproducible environments | Container image | The image sets `QUANTA_IMAGE` and takes `QUANTA_GIT_COMMIT` at build time; the commit is empty unless the build passes it. |
 | §6.2F Reproducible environments | Recreate without latest dependencies | Reproduce pins the data only and reports environment drift. |
-| §6.5 Acceptance | Complete lineage metadata | Artifact references are served; runs carry stable configuration (features included) and environment IDs. The commit is empty unless the image build passes `QUANTA_GIT_COMMIT`. |
 | §6.5 Acceptance | Environments reconstructed | Recorded, not rebuildable. Rebuilding needs a container runtime: a user decision is pending. |
 | §8.2A Point-in-time data | Ingestion time | Optional per observation, action and membership row. Bars have no per-row ingestion time; only the version's `created_at`. |
 | §8.2D Ingestion | FX data | Daily OHLCV with a free-text asset class. No FX schema. |
@@ -47,7 +44,6 @@ Some of the requirement works; the note says what does not.
 | §12.1 Security | Isolated computation workers | With `QUANTA_WORKER=external`, research runs and lab jobs (simulations, risk reports, ingestion) run in the worker process, not the API. Research code runs in a sandboxed subprocess with CPU, memory and file limits and the network flag. Lab jobs run configuration, not user code, in worker threads. Container isolation waits on the pending container-runtime decision. |
 | §12.1 Security | Secure credential storage | No store for data-source credentials. The REST adapter takes a URL only (`services/adapters.py:99-101`). |
 | §12.1 Security | Audit logs | Model stage changes, experiment edits after the first result and dataset restores. No general audit log of lab writes or reads. |
-| §12.2 Reliability | Backup and recovery procedures | A manual procedure. No script and no restore test. |
 | §16 Educational integration | Practical modules attachable to courses | Exercises name prerequisite lessons and related courses. No course or lesson page links to them. |
 | §16 Educational integration | Market Simulator ↔ trading, microstructure, execution courses | Metadata only. |
 | §16 Educational integration | Research Workbench ↔ QIA, financial ML, econometrics | Metadata only. |

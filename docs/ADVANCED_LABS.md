@@ -194,6 +194,8 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `41c7765` | 2026-12-11 | Item 13     | Finished runs refuse changes; audited experiment edits after the first result; hardware and installed packages in run provenance and the Reproducibility Report | `0012` |
 | `86dc42a` | 2026-12-11 | Item 13     | `GET /environment` owner-scoped; packages by count and digest, differences computed per owned run | |
 | `6d668a2` | 2026-12-11 | Item 14, 17 | DCC-GARCH stochastic correlation; scenario drives the Monte Carlo and counterparty sections; liquidation commission; industry concentration; declared feature columns; halving and cost multiplier in the study form | |
+| `9c6db65` | 2026-12-14 | Item 14     | Self-trade prevention in the C++ book (cancel newest, oldest or both; engine ABI 4) and in call phases; four illustrative exchange profiles | |
+| (this commit) | 2026-12-14 | Item 17     | Backup tool (`python -m quanta.ops.backup` create, verify, restore) with a restore test; `scripts/build-images.sh` records the commit and tags the image | |
 
 ## Verification
 
@@ -215,7 +217,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 
 ## Requirement status
 
-[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 487 done, 29 partial, 8 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
+[ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md) rates every PRD requirement with code or test evidence. The re-audit of 2026-12-11 against `1572103` counts 536 requirements: 491 done, 26 partial, 7 missing and 12 deferred by a decision. The nine missing are stochastic correlation in the Monte Carlo engine, ingestion of data other than daily bars and corporate actions (ticks, trades, quotes, order-book snapshots, financial statements, economic indicators, interest rates), and database-connection adapters.
 
 ## Known limitations
 

@@ -39,7 +39,7 @@ COPY --chown=quanta:quanta content/projects/web3/README.md content/projects/web3
 COPY --chown=quanta:quanta backend/scripts/import_data.py ./backend/scripts/import_data.py
 # Recorded in every run's provenance (docs/LABS_OPERATIONS.md). Declared last, so a new
 # commit rebuilds only this layer. The build context has no .git, so the commit comes
-# from the build: QUANTA_GIT_COMMIT=$(git rev-parse HEAD) docker compose build.
+# from the build: scripts/build-images.sh passes it.
 ARG QUANTA_IMAGE=quanta-backend:local
 ARG QUANTA_GIT_COMMIT=
 ENV QUANTA_IMAGE=${QUANTA_IMAGE} QUANTA_GIT_COMMIT=${QUANTA_GIT_COMMIT}

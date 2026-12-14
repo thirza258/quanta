@@ -44,16 +44,16 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
 | §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
-| §6 Research Workbench | 113 | 5 | 0 | 0 | 118 |
+| §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
-| §8 Data Engineering | 102 | 6 | 8 | 0 | 116 |
+| §8 Data Engineering | 103 | 6 | 7 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
-| §12 Security, reliability, integrity | 22 | 4 | 0 | 2 | 28 |
+| §12 Security, reliability, integrity | 23 | 3 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **487** | **29** | **8** | **12** | **536** |
+| **Total** | **491** | **26** | **7** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -326,7 +326,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Python version | Done | `provenance.py:68` | |
 | Dependency lockfile | Done | `backend/requirements.lock`; `provenance.py:148`; `test_lineage.py:261` | Digest only. Not shown in the UI. |
-| Container image | Partial | `backend/Dockerfile:42-45`; `test_the_environment_reads_the_image_and_commit_variables` | The image sets `QUANTA_IMAGE` and takes `QUANTA_GIT_COMMIT` at build time; the commit is empty unless the build passes it. |
+| Container image | Done | `backend/Dockerfile:42-45`; `scripts/build-images.sh`; `tests/test_build_images.py`; `test_the_environment_reads_the_image_and_commit_variables` | The image records `QUANTA_IMAGE` and `QUANTA_GIT_COMMIT`. The build script passes the checkout's commit and tags the image with it, refuses uncommitted changes, and marks an allowed dirty build `-dirty`. A plain `docker compose build` still records no commit. |
 | Native engine version | Done | `provenance.py:120-133`, `:149-150` | ABI and library SHA. |
 | Hardware metadata | Done | `provenance.py:217` (`hardware`); `test_a_run_records_hardware_and_packages_beside_the_environment`; `test_the_current_environment_reports_hardware_and_packages`; `reproducibility.test.ts` | OS, architecture, logical CPUs, CPU model, physical memory and a container memory limit, recorded beside the environment snapshot and compared on the Reproducibility Report. |
 | Random seeds | Done | `experiments.py:1502` | |
@@ -355,7 +355,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | --- | --- | --- | --- |
 | Multiple optimization algorithms | Done | `study.py:85` | Seven, GP included (labs M15A). |
 | Nested WFV without leakage | Done | `test_nested_validation.py:333`, `:375`; `test_optimization.py:604` | |
-| Complete lineage metadata | Partial | §6.2D; `test_the_run_detail_returns_its_output_artifact_references`; `contracts/ids.py` | Artifact references are served; runs carry stable configuration (features included) and environment IDs. The commit is empty unless the image build passes `QUANTA_GIT_COMMIT`. |
+| Complete lineage metadata | Done | §6.2D; `test_the_run_detail_returns_its_output_artifact_references`; `contracts/ids.py`; `scripts/build-images.sh` | Artifact references are served; runs carry stable configuration (features included) and environment IDs. Images built with the build script record their commit; a checkout records `git rev-parse HEAD`. |
 | Compare across versions | Done | `comparison.py:207`; `test_runs_offered_for_comparison_can_be_compared_across_experiments`; `/workbench/comparisons`; `ModelCompare.tsx` | Runs of any experiment or strategy version, and model versions side by side. |
 | Models registered and versioned | Done | `model_registry.py:805`, `:841`; `test_model_registry.py:139` | |
 | Environments reconstructed | Partial | `provenance.py:137` | Recorded, not rebuildable. Rebuilding needs a container runtime: a user decision is pending. |
@@ -582,7 +582,7 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Quotes | Missing | `ingest.py:39` | Not ingested: the ingestion schema is daily OHLCV only. |
 | Order-book snapshots | Missing | `ingest.py:39` | Not ingested from outside; the simulator records its own L2 snapshots, which the risk lab can read. |
 | Corporate actions | Done | `test_corporate_action_files_are_ingested_point_in_time` | Corporate-action files ingest point in time. |
-| Financial statements | Missing | `datasets.py:1047` | Ingestion writes no observations. |
+| Financial statements | Done | `ingest_reference.py:1-40`; `test_statement_files_are_point_in_time_with_revisions`; `test_a_statement_parquet_file_is_ingested_too` | Statement files (CSV or Parquet) ingest as point-in-time observations with revisions; each record is stamped `ingested_at`. |
 | Economic indicators | Missing | `ingest.py:39` | Not ingested: no schema for indicator series. |
 | Interest-rate data | Missing | `ingest.py:39` | Not ingested: no schema for rates or curves. |
 | FX data | Partial | `adapters.py:61` | Daily OHLCV with a free-text asset class. No FX schema. |
@@ -785,7 +785,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Database transaction integrity | Done | `backend/quanta/db/migrations/versions/`; `test_two_workers_never_claim_the_same_job` | Postgres migration tests skip without `QUANTA_TEST_POSTGRES_URL` (`backend/tests/test_migrations.py:58`). |
 | Artifact consistency checks | Done | `services/blob_store.py:91`; `services/market_sim.py:8-13` (SHA-256 checked on read) | |
 | Persistent experiment metadata | Done | `models.py:69-128`; `models.py:215` (`ImmutableRow`) | |
-| Backup and recovery procedures | Partial | `docs/LABS_OPERATIONS.md` §Backup only | A manual procedure. No script and no restore test. |
+| Backup and recovery procedures | Done | `quanta/ops/backup.py`; `tests/test_backup.py`; `docs/LABS_OPERATIONS.md` §Backup | `python -m quanta.ops.backup create`, `verify` and `restore` for SQLite and the storage volume, with a manifest of digests and a check that every file a row names is in the archive; a restore test compares every byte and row. Postgres uses `pg_dump` plus `create --storage-only`. |
 
 ### §12.3 Research integrity
 
@@ -876,10 +876,10 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come from the rows still open then that need no user decision, ranked by the rule above.
 
 13. **P0: research integrity and lineage** (§14, §6.2F, §6.2D, §8.2A). Done (`41c7765`): the finished-run guard, audited experiment edits (revision 0012), and hardware and packages in provenance. Left: per-row bar ingestion time. Completed runs refuse changes with a row guard like the registry's, and notebook edits after completion are kept as audited annotations. The environment record gains the CPU model, memory and the installed package list, stored beside the hashed snapshot so `environment_id` and old runs' drift checks do not change. Bars get an optional per-row ingestion time (migration 0012, nullable, no backfill: null means the version's time).
-14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
-15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates; financial-statement observations through the CSV and Parquet adapters; an FX and commodity schema; a local DuckDB or SQLite file adapter. Uploaded data stays labelled unverified and fixtures synthetic.
+14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Left: call-auction uncross in C++. A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
+15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates; financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema; a local DuckDB or SQLite file adapter. Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
-17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays; the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking.
+17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays; the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (this item's backup commit): the backup tool and restore test, and the image build script.
 
 ## Needs a user decision
 

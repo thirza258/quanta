@@ -49,12 +49,14 @@ The worker and the API must agree on `DATABASE_URL`, `QUANTA_STORAGE`, `QUANTA_D
 
 ### Image and commit
 
-`backend/Dockerfile` declares two build arguments and copies them into the image's environment: `QUANTA_IMAGE` (default `quanta-backend:local`) and `QUANTA_GIT_COMMIT` (default empty). Compose passes both from the shell or `.env` that runs it (`build.args` in `compose.yaml`). The build context excludes `.git`, so the commit must be given when building:
+`backend/Dockerfile` declares two build arguments and copies them into the image's environment: `QUANTA_IMAGE` (default `quanta-backend:local`) and `QUANTA_GIT_COMMIT` (default empty). Compose passes both from the shell or `.env` that runs it (`build.args` in `compose.yaml`), and tags the api and worker image with `QUANTA_IMAGE` (`image:`), so the recorded name is the image that runs. The build context excludes `.git`, so the commit must be given when building. `scripts/build-images.sh` does that: it passes the checkout's `git rev-parse HEAD`, tags the backend image `quanta-backend:<short commit>` unless `QUANTA_IMAGE` is set, and hands its arguments to `docker compose build`:
 
 ```bash
-QUANTA_GIT_COMMIT=$(git rev-parse HEAD) QUANTA_IMAGE=quanta-backend:$(git rev-parse --short HEAD) docker compose build
+scripts/build-images.sh
 docker compose up -d
 ```
+
+It refuses a checkout with uncommitted changes to tracked files, since the image would not be the commit it records; `QUANTA_ALLOW_DIRTY=1` builds it anyway and records `<commit>-dirty`. A plain `docker compose build` still works but records no commit. `backend/tests/test_build_images.py` runs the script against a stub `docker`.
 
 They are build-time values: changing them needs a rebuild, not only a restart. A runtime `environment:` entry would override the baked value, so Compose sets none. An empty commit is recorded as "not recorded" (`code_revision_source` `unknown`). The Reproducibility Report (`/research/runs/:runId/report`) shows both, and compares them with `GET /api/v1/research/environment`, which reports the API process's own values.
 
@@ -149,6 +151,24 @@ docker compose start api worker
 ```
 
 Without Compose, stop the API and any worker, then copy `QUANTA_STORAGE` as a whole (it holds the SQLite file too). To restore, stop the API and worker, restore both copies, and start them: start-up applies any newer migrations. A restored database must not record a revision newer than the code ([DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md#downgrades)).
+
+### The backup tool
+
+`python -m quanta.ops.backup` (in `backend/`, with the API's environment) does the SQLite case in one archive and checks it:
+
+```bash
+python -m quanta.ops.backup create quanta-$(date +%F).tar.gz     # database + storage volume
+python -m quanta.ops.backup verify quanta-2026-12-14.tar.gz
+python -m quanta.ops.backup restore quanta-2026-12-14.tar.gz --storage /srv/quanta/storage
+```
+
+- **create** takes an online SQLite backup (consistent on its own, even while the API writes) and every file of `QUANTA_STORAGE` except the live database, and writes `manifest.json` with each file's size and SHA-256, the migration revision and the row count of every table. The archive is written with mode 0600: it holds `jwt-secret` when the server generated one, so keep it as private as that key.
+- **verify** checks every file against the manifest, and that every stored file a row of the archived database names is in the archive: a dataset version's blob, a simulation's or a stream's result. A copy taken while the API was writing can miss a file collected between the database snapshot and the storage copy; verify reports it by path. So stop the API and workers for a backup you will rely on, as above.
+- **restore** verifies first and writes nothing if verification fails. It refuses a non-empty `--storage` unless `--force`, and an archive whose database is at a migration revision this code does not know (restore it with the release that wrote it). The database goes to `--database` (a SQLite URL), or to `quanta.db` in the storage folder.
+- **Postgres.** `create` refuses a non-SQLite `DATABASE_URL`: back the database up with `pg_dump` as above and archive the volume with `create --storage-only`.
+- Exit codes: 0 done, 1 verification found problems (each printed), 2 refused.
+
+`backend/tests/test_backup.py` is the restore test: it builds a migrated database and a storage folder, backs them up, restores them elsewhere, and compares every byte and row; it also checks a missing blob, changed bytes, a non-empty target, an unknown revision and the Postgres refusal.
 
 ## Caps and quotas
 

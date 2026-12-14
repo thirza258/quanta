@@ -29,11 +29,13 @@ services:
     mem_limit: 128m
     networks: [frontend]
   api:
+    # The name the image is tagged with, and the name every run's provenance records.
+    image: ${QUANTA_IMAGE:-quanta-backend:local}
     build: &backend-build
       context: .
       dockerfile: backend/Dockerfile
-      # Recorded in every run's provenance. The build context has no .git, so set the
-      # commit when building: QUANTA_GIT_COMMIT=$(git rev-parse HEAD) docker compose build
+      # Recorded in every run's provenance. The build context has no .git, so build with
+      # scripts/build-images.sh, which passes the checkout's commit and tags the image.
       args:
         QUANTA_IMAGE: ${QUANTA_IMAGE:-quanta-backend:local}
         QUANTA_GIT_COMMIT: ${QUANTA_GIT_COMMIT:-}
@@ -73,6 +75,7 @@ services:
   # Claims queued research jobs from the database and runs them (docs/RESEARCH_PLATFORM.md,
   # "M3 jobs and workers"). Same image and limits as the API; no ports, no frontend network.
   worker:
+    image: ${QUANTA_IMAGE:-quanta-backend:local}
     build: *backend-build
     working_dir: /app/backend
     command: [python, -m, quanta.execution.worker]
