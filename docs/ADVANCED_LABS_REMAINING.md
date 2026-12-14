@@ -35,7 +35,7 @@ Some of the requirement works; the note says what does not.
 | §8.2A Point-in-time data | Ingestion time | Optional per observation, action and membership row. Bars have no per-row ingestion time; only the version's `created_at`. |
 | §8.2D Ingestion | FX data | Daily OHLCV with a free-text asset class. No FX schema. |
 | §8.2D Ingestion | Commodity data | Same as FX. |
-| §8.2D Ingestion | Database connections | One base table of an uploaded SQLite or DuckDB file is ingested, with the file locked down as untrusted input. A network database needs stored credentials, which wait on the pending credentials and data-source decision. |
+| §8.2D Ingestion | Database connections | One base table of an uploaded SQLite file is ingested, with the file opened as untrusted input. Native DuckDB files are refused (not hardened against crafted files; Parquet instead). A network database needs stored credentials, which wait on the pending credentials and data-source decision. |
 | §8.2D Ingestion | Streaming interfaces | Stream pipelines read simulated, replayed and hand-written events and can write a dataset version ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). No adapter for an external live stream: PRD §4.2 puts unverified real-time data out of scope, and §8.2E lets the first version stop at simulated streams and replay. |
 | §8.2D Ingestion | User-defined providers | Extensible in code. Users cannot register a provider. |
 | §8.2F Data quality | Cross-source reconciliation | Manual diff. No tolerance, rule or stored result. |

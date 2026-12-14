@@ -356,9 +356,9 @@ def _settings(model, **fields):
 async def ingest(
     request: Request,
     response: Response,
-    format: Literal["csv", "parquet", "sqlite", "duckdb"] = "csv",
+    format: Literal["csv", "parquet", "sqlite"] = "csv",
     kind: Literal["bars", "actions", "statements"] = "bars",
-    table: str | None = Query(None, max_length=64, description="SQLite or DuckDB table."),
+    table: str | None = Query(None, max_length=64, description="The SQLite file's table."),
     name: str | None = Query(None, max_length=120),
     dataset_id: str | None = Query(None, max_length=80),
     filename: str | None = Query(None, max_length=120),
@@ -376,8 +376,8 @@ async def ingest(
     db: Session = Depends(get_session),
     idempotency_key: str | None = IdempotencyKey,
 ):
-    """Ingest the request body, a CSV, Parquet, SQLite or DuckDB file (one base `table` of a
-    database file), as a new dataset (`name`) or a new
+    """Ingest the request body, a CSV, Parquet or SQLite file (one base `table` of the
+    SQLite file), as a new dataset (`name`) or a new
     version of one (`dataset_id`). Runs as a queued job under the owner's caps; returns
     the record once the job ends within `wait` seconds: `completed`, `paused` (resume
     it) or `failed` (see `error`); otherwise 202 with the lab job.

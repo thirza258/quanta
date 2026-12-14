@@ -1,5 +1,4 @@
-"""Ingestion adapters: local CSV, Parquet, SQLite and DuckDB files, and a REST interface
-(PRD §8.2 D).
+"""Ingestion adapters: local CSV, Parquet and SQLite files, and a REST interface (PRD §8.2 D).
 
 Each adapter is a `MarketDataProvider` (`market_data.py`) that can also be read page by
 page, which is what makes an ingestion resumable: a page is fetched from a cursor, and
@@ -7,12 +6,13 @@ the cursor of the next page is checkpointed once the page is staged.
 
 - `CsvAdapter` reads a user-supplied CSV upload (UTF-8, a header row).
 - `ParquetAdapter` reads a user-supplied Parquet upload with DuckDB.
-- `SqliteAdapter` and `DuckdbAdapter` read one base table (`table`) of an uploaded
-  database file. The file is untrusted: SQLite opens it read-only and immutable with
-  `trusted_schema` off and defensive mode on; DuckDB opens it read-only with external
-  access, extension loading and configuration changes off, so nothing in the file can
-  read another file or the network. Only a base table is read, never a view, and no
-  SQL is taken from the request: the table name is an identifier, quoted.
+- `SqliteAdapter` reads one base table (`table`) of the `main` schema of an uploaded
+  SQLite file. The file is untrusted: it is opened read-only and immutable with
+  `trusted_schema` off and defensive mode on, the check and every read name the same
+  `"main"."<table>"`, only a base table is read, never a view, and no SQL is taken from
+  the request: the table name is an identifier, quoted. Native DuckDB database files
+  are not accepted: DuckDB's storage format is not hardened against crafted files, so
+  a DuckDB table is uploaded as Parquet (`COPY t TO 'f.parquet'`).
 - `RestAdapter` reads JSON pages from an HTTP endpoint through httpx. A page is
   `{"data": [records], "next": cursor}` (keys configurable); the next request sends
   the cursor as a query parameter (`page` by default), and a null cursor ends it.
@@ -54,10 +54,9 @@ MEDIA = {
     "csv": "text/csv",
     "parquet": "application/vnd.apache.parquet",
     "sqlite": "application/vnd.sqlite3",
-    "duckdb": "application/vnd.duckdb",
     "rest": "application/json",
 }
-DATABASE_FORMATS = ("sqlite", "duckdb")
+DATABASE_FORMATS = ("sqlite",)
 TABLE = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 
 
@@ -68,8 +67,8 @@ class IngestSettings(BaseModel):
 
     name: str | None = Field(None, min_length=1, max_length=120)
     dataset_id: str | None = Field(None, min_length=1, max_length=80)
-    format: Literal["csv", "parquet", "sqlite", "duckdb", "rest"] = "csv"
-    # The base table a SQLite or DuckDB file is read from; required for those, unused else.
+    format: Literal["csv", "parquet", "sqlite", "rest"] = "csv"
+    # The base table a SQLite file is read from; required for it, unused else.
     table: str | None = Field(None, pattern=TABLE)
     # What the records are: bars (the M5 default), corporate actions or financial
     # statements (domain/data/ingest_reference.py). Actions and statements go into an
@@ -118,7 +117,7 @@ class IngestSettings(BaseModel):
         if self.format in DATABASE_FORMATS and not self.table:
             raise ValueError(f"A {self.format} file is read from one table: give its name.")
         if self.format not in DATABASE_FORMATS and self.table:
-            raise ValueError("table names the table of a SQLite or DuckDB file only.")
+            raise ValueError("table names the table of a SQLite file only.")
         return self
 
     def rules(self) -> ingest.Rules:
@@ -415,7 +414,8 @@ class _DatabaseFileAdapter(_FileAdapter):
         return Path(self._folder) / f"source.{self.suffix}"
 
     def _quoted(self) -> str:
-        return '"' + str(self.settings.table).replace('"', '""') + '"'
+        # Qualified, so the table checked is the table read.
+        return '"main"."' + str(self.settings.table).replace('"', '""') + '"'
 
     def columns(self) -> list[str]:
         if self._names is None:
@@ -461,12 +461,13 @@ class SqliteAdapter(_DatabaseFileAdapter):
         db = self._connect()
         try:
             found = db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = ?",
                 [self.settings.table],
             ).fetchone()
             if not found:
                 raise self._missing()
-            names = [row[1] for row in db.execute(f"PRAGMA table_info({self._quoted()})")]
+            quoted = str(self.settings.table).replace('"', '""')
+            names = [row[1] for row in db.execute(f'PRAGMA main.table_info("{quoted}")')]
             total = db.execute(f"SELECT count(*) FROM {self._quoted()}").fetchone()[0]
         except sqlite3.DatabaseError as error:
             raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
@@ -488,57 +489,6 @@ class SqliteAdapter(_DatabaseFileAdapter):
             raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
         finally:
             db.close()
-
-
-class DuckdbAdapter(_DatabaseFileAdapter):
-    format = "duckdb"
-    suffix = "duckdb"
-    LOCKED = {
-        "enable_external_access": False,
-        "autoload_known_extensions": False,
-        "autoinstall_known_extensions": False,
-        "lock_configuration": True,
-    }
-
-    def _connect(self):
-        try:
-            return duckdb.connect(str(self._path()), read_only=True, config=dict(self.LOCKED))
-        except duckdb.Error:
-            raise ingest.SchemaError("The file is not a readable DuckDB database.") from None
-
-    def _describe(self) -> tuple[list[str], int]:
-        with self._connect() as db:
-            try:
-                found = db.execute(
-                    "SELECT 1 FROM information_schema.tables "
-                    "WHERE table_name = ? AND table_type = 'BASE TABLE'",
-                    [self.settings.table],
-                ).fetchone()
-                if not found:
-                    raise self._missing()
-                described = db.execute(f"DESCRIBE {self._quoted()}").fetchall()
-                total = db.execute(f"SELECT count(*) FROM {self._quoted()}").fetchone()[0]
-            except duckdb.Error as error:
-                raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
-        self._kinds = {row[0]: str(row[1]) for row in described}
-        return [row[0] for row in described], total
-
-    def _rows(self, names: list[str], start: int, limit: int) -> list[tuple]:
-        selected = ", ".join(
-            # A zoned timestamp is read as epoch milliseconds, as for Parquet.
-            f'epoch_ms("{q}") AS "{q}"'
-            if self._kinds.get(name, "").startswith("TIMESTAMP WITH TIME ZONE")
-            else f'"{q}"'
-            for name, q in ((n, n.replace('"', '""')) for n in names)
-        )
-        with self._connect() as db:
-            try:
-                return db.execute(
-                    f"SELECT {selected} FROM {self._quoted()} ORDER BY rowid LIMIT ? OFFSET ?",
-                    [limit, start],
-                ).fetchall()
-            except duckdb.Error as error:
-                raise ingest.SchemaError(f"The table cannot be read: {error}.") from None
 
 
 class RestAdapter(SourceAdapter):
@@ -626,7 +576,6 @@ def build(settings: IngestSettings, data: bytes | None, url: str | None, filenam
         "csv": CsvAdapter,
         "parquet": ParquetAdapter,
         "sqlite": SqliteAdapter,
-        "duckdb": DuckdbAdapter,
     }[settings.format]
     return adapter(data, settings, filename)
 

@@ -19,7 +19,7 @@ Milestone M5 (gap analysis §8 M5, PRD §8.2 D, E basics and H, §8.3) adds inge
 | `backend/quanta/db/migrations/versions/0004_add_data_lab_tables.py` | The eight new tables |
 | `backend/tests/test_data_lab.py` | The M4 tests |
 | `backend/quanta/domain/data/ingest.py` | M5. Pure ingestion rules: columns, numbers, timestamps to UTC, dead-letter reasons, dedup and ordering |
-| `backend/quanta/services/adapters.py` | M5. The adapter interface (a `MarketDataProvider`), CSV, Parquet, SQLite, DuckDB and REST adapters, retry with backoff |
+| `backend/quanta/services/adapters.py` | M5. The adapter interface (a `MarketDataProvider`), CSV, Parquet, SQLite and REST adapters, retry with backoff |
 | `backend/quanta/services/ingestion.py` | M5. Ingestion jobs: caps, pages, checkpoints, resume, dead letters, usage |
 | `backend/quanta/services/dataset_diff.py` | M5. The diff of two dataset versions |
 | `backend/quanta/services/blob_store.py` | M5. The storage interface: content-addressed blobs and the ingestion scratch area |
@@ -417,7 +417,7 @@ All paths start with `/api/v1/data`. Ownership is the research registry's: the s
 | DELETE | `/datasets/{id}/versions/{number}` | 204 | M5. Delete one unused version; 409 when it is the only one (delete the dataset) or in use |
 | POST | `/datasets/{id}/versions/{number}/restore` | 201 | Item 4. Optional body `{reason}` (up to 500 characters). Registers version `number`'s content as a new version with an audit record ([Restore](#restore-item-4)). 409 for the latest version, for content the latest already holds, for a version later actions or statements were added to, for a snapshot, and for bytes that are gone or no longer verify; 404 for another owner's dataset or a missing version |
 | GET | `/usage` | 200 | M5. Retained and staged bytes against the cap, counts against limits, the ingestion caps |
-| POST | `/ingest?format=&name=` or `&dataset_id=` | 201 | M5. The request body is the file (`format` `csv`, `parquet`, `sqlite` or `duckdb`; a database file needs `table`). Settings in the query: `kind` (`bars` by default, `actions` or `statements`, which need `dataset_id`), `table`, `filename`, `symbol`, `timezone`, `currency`, `asset_class`, `delimiter`, `synthetic`, `page_rows`, `columns` (JSON). Returns the job. 413 over the upload cap, 409 over the quota, for a taken name or for actions into a fixture |
+| POST | `/ingest?format=&name=` or `&dataset_id=` | 201 | M5. The request body is the file (`format` `csv`, `parquet` or `sqlite`; a SQLite file needs `table`). Settings in the query: `kind` (`bars` by default, `actions` or `statements`, which need `dataset_id`), `table`, `filename`, `symbol`, `timezone`, `currency`, `asset_class`, `delimiter`, `synthetic`, `page_rows`, `columns` (JSON). Returns the job. 413 over the upload cap, 409 over the quota, for a taken name or for actions into a fixture |
 | POST | `/ingest/rest` | 201 | M5. JSON body: the same settings and `url`, plus `records_key`, `next_key`, `page_param`. Signed-in owners and allowlisted https hosts only |
 | GET | `/jobs` | 200 | M5. The owner's ingestion jobs, newest first |
 | GET | `/jobs/{job_id}` | 200 | M5. One job: state, statistics, checkpoint, result |
@@ -494,11 +494,10 @@ A late-published reclassification is therefore invisible until its publication. 
 | --- | --- | --- |
 | `CsvAdapter` | A UTF-8 file (BOM allowed), any one-character delimiter, header row required. Rows are numbered by their line in the file | Row offset |
 | `ParquetAdapter` | A Parquet file through DuckDB (no new dependency). Zoned timestamps are read as epoch milliseconds, so the zone is kept | Row offset, in file order |
-| `SqliteAdapter` | One base table (`table`) of an uploaded SQLite file, opened read-only and immutable, with `trusted_schema` off and defensive mode on | Row offset, in rowid order |
-| `DuckdbAdapter` | One base table (`table`) of an uploaded DuckDB file, opened read-only with external access, extension loading and configuration changes off. Zoned timestamps as for Parquet | Row offset, in rowid order |
+| `SqliteAdapter` | One base table (`table`) of the `main` schema of an uploaded SQLite file, opened read-only and immutable, with `trusted_schema` off and defensive mode on | Row offset, in rowid order |
 | `RestAdapter` | JSON pages from an https endpoint: records under `records_key` (`data`), the next cursor under `next_key` (`next`), sent back as `page_param` (`page`) | The server's cursor |
 
-**Database files are untrusted input.** The SQLite and DuckDB adapters read one base table, never a view, and take no SQL from the request: `table` must be an identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`) and is quoted. A view is refused because it can name other files; with external access off, DuckDB also refuses `read_csv`, `ATTACH`, `INSTALL` and turning access back on, so nothing inside the file reaches another file or the network (`test_a_duckdb_file_cannot_reach_other_files_or_the_network`). The same rows give the same bars, byte for byte, whether they arrive as CSV, SQLite or DuckDB. A network database is not read: it needs stored credentials, which wait on the data-source decision.
+**Database files are untrusted input.** The SQLite adapter reads one base table of the `main` schema, never a view, and takes no SQL from the request: `table` must be an identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`), and the check and every read name the same `"main"."<table>"`. The file is opened read-only and immutable, with `trusted_schema` off and defensive mode on. The same rows give the same bars, byte for byte, whether they arrive as CSV or SQLite. **Native DuckDB database files are refused:** DuckDB's storage format is not hardened against crafted files, so opening one in the worker would trust it. Export a DuckDB table to Parquet (`COPY prices TO 'prices.parquet'`) and upload that. A network database is not read: it needs stored credentials, which wait on the data-source decision.
 
 The REST adapter uses `httpx` with a 10 s timeout, no redirects, a 16 MiB response cap and at most 50,000 records a page. Transport errors, 429 and 5xx answers are transient and retried; other answers fail the page. Tests inject an `httpx.MockTransport` (`adapters.TRANSPORT`); no test makes a network call, and Quanta ships no real data.
 

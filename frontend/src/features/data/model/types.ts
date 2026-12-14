@@ -504,12 +504,12 @@ export type Usage = {
 export type IngestKind = "bars" | "actions" | "statements";
 
 /** How an uploaded file is read (backend adapters.py). */
-export type FileFormat = "csv" | "parquet" | "sqlite" | "duckdb";
+export type FileFormat = "csv" | "parquet" | "sqlite";
 
 /** Upload settings sent as query parameters (backend adapters.IngestSettings). */
 export type IngestOptions = {
   format: FileFormat;
-  /** The base table of a SQLite or DuckDB file; required for those, unused else. */
+  /** The base table of a SQLite file; required for it, unused else. */
   table?: string;
   /** Bars by default; actions and statements need `dataset_id`. */
   kind?: IngestKind;

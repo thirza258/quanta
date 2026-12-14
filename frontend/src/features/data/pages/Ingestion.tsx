@@ -19,6 +19,7 @@ import {
   formatOf,
   isDatabase,
   needsDataset,
+  refusedFile,
 } from "@/features/data/model/events";
 import type {
   DeadLetter,
@@ -31,8 +32,8 @@ import { RotateCcw, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-/** Upload a CSV, Parquet, SQLite or DuckDB file through the adapter; jobs, resumes and
- * dead letters. */
+/** Upload a CSV, Parquet or SQLite file through the adapter; jobs, resumes and dead
+ * letters. */
 export default function Ingestion() {
   const { catalog, reloadCatalog } = useDataLab();
   const file = useRef<HTMLInputElement>(null);
@@ -80,13 +81,18 @@ export default function Ingestion() {
     event.preventDefault();
     const chosen = file.current?.files?.[0];
     if (!chosen) {
-      setError("Choose a CSV, Parquet, SQLite or DuckDB file first.");
+      setError("Choose a CSV, Parquet or SQLite file first.");
       return;
     }
     if (!into) {
       setError(
         "Upload bars first: actions and statements go into an uploaded dataset.",
       );
+      return;
+    }
+    const refused = refusedFile(chosen.name);
+    if (refused) {
+      setError(refused);
       return;
     }
     const format = formatOf(chosen.name);
@@ -219,16 +225,16 @@ export default function Ingestion() {
               </select>
             </label>
             <label className="dl-wide">
-              File (CSV, Parquet, SQLite or DuckDB)
+              File (CSV, Parquet or SQLite)
               <input
                 ref={file}
                 type="file"
-                accept=".csv,.txt,.parquet,.sqlite,.sqlite3,.db,.duckdb,text/csv"
+                accept=".csv,.txt,.parquet,.sqlite,.sqlite3,.db,text/csv"
                 required
               />
             </label>
             <label>
-              Table (SQLite or DuckDB files)
+              Table (SQLite files)
               <input
                 value={table}
                 maxLength={64}
@@ -350,7 +356,7 @@ export default function Ingestion() {
           rows={list}
           rowKey={(j) => j.id}
           emptyTitle="No ingestion yet"
-          emptyBody="Upload a CSV, Parquet, SQLite or DuckDB file above. Each run is kept with its statistics and dead letters."
+          emptyBody="Upload a CSV, Parquet or SQLite file above. Each run is kept with its statistics and dead letters."
         />
       ) : (
         <Loading label="Loading jobs…" />

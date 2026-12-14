@@ -209,21 +209,26 @@ export const FORMAT_LABELS: Record<FileFormat | "rest", string> = {
   csv: "CSV",
   parquet: "Parquet",
   sqlite: "SQLite",
-  duckdb: "DuckDB",
   rest: "REST",
 };
 
 /** The upload format a file name implies; anything unknown is read as CSV. */
 export function formatOf(filename: string): FileFormat {
   if (/\.parquet$/i.test(filename)) return "parquet";
-  if (/\.duckdb$/i.test(filename)) return "duckdb";
   if (/\.(sqlite3?|db)$/i.test(filename)) return "sqlite";
   return "csv";
 }
 
+/** Why a file cannot be uploaded as it is, or null when it can. */
+export function refusedFile(filename: string): string | null {
+  return /\.duckdb$/i.test(filename)
+    ? "DuckDB database files are not accepted. Export the table to Parquet (COPY prices TO 'prices.parquet') and upload that."
+    : null;
+}
+
 /** Whether a format is a database file, read from one named table. */
 export function isDatabase(format: FileFormat): boolean {
-  return format === "sqlite" || format === "duckdb";
+  return format === "sqlite";
 }
 
 /** A table name the server accepts: an identifier of at most 64 characters. */

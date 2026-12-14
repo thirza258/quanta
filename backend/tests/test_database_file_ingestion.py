@@ -1,14 +1,14 @@
-"""Ingesting one table of an uploaded SQLite or DuckDB file (services/adapters.py).
+"""Ingesting one table of an uploaded SQLite file (services/adapters.py).
 
-The file is untrusted: only a base table is read, the table name is an identifier, and
-neither engine may reach another file or the network from inside it.
+The file is untrusted: only a base table of the main schema is read, the table name is
+an identifier, and the file is opened read-only with an untrusted schema. Native DuckDB
+database files are refused: their format is not hardened against crafted files.
 """
 
 import sqlite3
 import tempfile
 from pathlib import Path
 
-import duckdb
 import pytest
 from quanta.db.session import initialize
 from quanta.domain.data import ingest
@@ -36,24 +36,10 @@ def sqlite_file(rows=ROWS, table="prices", extra_sql=()) -> bytes:
         return path.read_bytes()
 
 
-def duckdb_file(rows=ROWS, table="prices", extra_sql=()) -> bytes:
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "f.duckdb"
-        with duckdb.connect(str(path)) as db:
-            db.execute(
-                f"CREATE TABLE {table} (date DATE, symbol VARCHAR, open DOUBLE, high DOUBLE, "
-                "low DOUBLE, close DOUBLE, volume BIGINT)"
-            )
-            db.executemany(f"INSERT INTO {table} VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
-            for statement in extra_sql:
-                db.execute(statement)
-        return path.read_bytes()
+MAKERS = {"sqlite": sqlite_file}
 
 
-MAKERS = {"sqlite": sqlite_file, "duckdb": duckdb_file}
-
-
-@pytest.mark.parametrize("fmt", ["sqlite", "duckdb"])
+@pytest.mark.parametrize("fmt", ["sqlite"])
 def test_a_table_of_a_database_file_is_ingested_page_by_page(client, fmt):
     data = MAKERS[fmt]()
     job = completed_job(client, data, format=fmt, table="prices", name=f"{fmt} file", page_rows=4)
@@ -69,7 +55,7 @@ def test_a_table_of_a_database_file_is_ingested_page_by_page(client, fmt):
     assert [b["time"] for b in bars] == [r[0] for r in ROWS]
 
 
-@pytest.mark.parametrize("fmt", ["sqlite", "duckdb"])
+@pytest.mark.parametrize("fmt", ["sqlite"])
 def test_the_same_rows_give_the_same_content_whatever_the_file_format(client, fmt):
     """A database file and a CSV of the same rows register the same bars."""
     job = completed_job(client, MAKERS[fmt](), format=fmt, table="prices", name=f"same {fmt}")
@@ -82,7 +68,7 @@ def test_the_same_rows_give_the_same_content_whatever_the_file_format(client, fm
     assert first == second
 
 
-@pytest.mark.parametrize("fmt", ["sqlite", "duckdb"])
+@pytest.mark.parametrize("fmt", ["sqlite"])
 def test_a_missing_table_a_view_and_a_non_database_are_refused(client, fmt):
     data = MAKERS[fmt](extra_sql=["CREATE VIEW recent AS SELECT * FROM prices"])
     for table in ("absent", "recent"):
@@ -104,13 +90,24 @@ def test_table_is_required_for_a_database_file_and_refused_otherwise(client):
         params={"format": "csv", "name": "x", "table": "prices"},
         content=b"date\n",
     )
-    assert response.status_code == 422 and "SQLite or DuckDB file only" in response.text
+    assert response.status_code == 422 and "SQLite file only" in response.text
     response = client.post(
         "/api/v1/data/ingest",
-        params={"format": "duckdb", "name": "x", "table": 'prices"; DROP TABLE x; --'},
-        content=duckdb_file(),
+        params={"format": "sqlite", "name": "x", "table": 'prices"; DROP TABLE x; --'},
+        content=sqlite_file(),
     )
     assert response.status_code == 422
+
+
+def test_native_duckdb_database_files_are_refused(client):
+    """DuckDB's storage format is not hardened against crafted files; use Parquet."""
+    response = client.post(
+        "/api/v1/data/ingest",
+        params={"format": "duckdb", "name": "x", "table": "prices"},
+        content=b"DUCK",
+    )
+    assert response.status_code == 422
+    assert not hasattr(adapters, "DuckdbAdapter")
 
 
 def test_csv_and_parquet_lineage_settings_are_unchanged():
@@ -118,31 +115,6 @@ def test_csv_and_parquet_lineage_settings_are_unchanged():
     settings = adapters.IngestSettings(name="x")
     assert "table" not in settings.recorded()
     assert adapters.IngestSettings(name="x", format="sqlite", table="t").recorded()["table"] == "t"
-
-
-def test_a_duckdb_file_cannot_reach_other_files_or_the_network(tmp_path):
-    secret = tmp_path / "secret.csv"
-    secret.write_text("a\n1\n")
-    path = tmp_path / "f.duckdb"
-    with duckdb.connect(str(path)) as db:
-        db.execute(f"CREATE TABLE prices ({COLUMNS.replace('TEXT', 'VARCHAR')})")
-        db.execute(f"CREATE VIEW leak AS SELECT * FROM read_csv('{secret}')")
-    settings = adapters.IngestSettings(name="x", format="duckdb", table="prices")
-    adapter = adapters.DuckdbAdapter(path.read_bytes(), settings)
-    try:
-        assert adapter.columns()[0] == "date"
-        with adapter._connect() as db:
-            for statement in (
-                f"SELECT * FROM read_csv('{secret}')",
-                "SELECT * FROM leak",
-                f"ATTACH '{tmp_path / 'other.duckdb'}'",
-                "SET enable_external_access = true",
-                "INSTALL httpfs",
-            ):
-                with pytest.raises(duckdb.Error):
-                    db.execute(statement).fetchall()
-    finally:
-        adapter.close()
 
 
 def test_a_sqlite_file_is_opened_read_only_with_an_untrusted_schema(tmp_path):
@@ -178,3 +150,21 @@ def test_schema_errors_name_the_engine():
     settings = adapters.IngestSettings(name="x", format="sqlite", table="prices")
     with pytest.raises(ingest.SchemaError, match="SQLite"):
         adapters.SqliteAdapter(b"junk", settings).columns()
+
+
+def test_the_table_checked_is_the_table_read(tmp_path):
+    """A view named like the table in main, and a base table of that name only in an
+    attached or temp schema, cannot pass the base-table check: both name main."""
+    path = tmp_path / "f.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute(f"CREATE TABLE real_prices ({COLUMNS})")
+        db.execute("CREATE VIEW prices AS SELECT * FROM real_prices")
+    db.close()
+    settings = adapters.IngestSettings(name="x", format="sqlite", table="prices")
+    adapter = adapters.SqliteAdapter(path.read_bytes(), settings)
+    try:
+        with pytest.raises(ingest.SchemaError, match="Only a base table is read"):
+            adapter.columns()
+        assert adapter._quoted() == '"main"."prices"'
+    finally:
+        adapter.close()

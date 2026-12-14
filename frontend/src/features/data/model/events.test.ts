@@ -15,6 +15,7 @@ import {
   TABLE_NAME,
   formatOf,
   isDatabase,
+  refusedFile,
 } from "./events";
 import type {
   CorporateAction,
@@ -286,13 +287,14 @@ describe("upload formats", () => {
     expect(formatOf("market.sqlite")).toBe("sqlite");
     expect(formatOf("market.sqlite3")).toBe("sqlite");
     expect(formatOf("market.db")).toBe("sqlite");
-    expect(formatOf("market.duckdb")).toBe("duckdb");
+    expect(refusedFile("market.duckdb")).toMatch(/Parquet/);
+    expect(refusedFile("market.sqlite")).toBeNull();
     expect(formatOf("notes.txt")).toBe("csv");
-    expect(isDatabase("sqlite") && isDatabase("duckdb")).toBe(true);
+    expect(isDatabase("sqlite")).toBe(true);
     expect(isDatabase("csv") || isDatabase("parquet")).toBe(false);
     expect(TABLE_NAME.test("prices_2024")).toBe(true);
     expect(TABLE_NAME.test('prices"; DROP')).toBe(false);
     expect(TABLE_NAME.test("1prices")).toBe(false);
-    expect(FORMAT_LABELS.duckdb).toBe("DuckDB");
+    expect(FORMAT_LABELS.sqlite).toBe("SQLite");
   });
 });
