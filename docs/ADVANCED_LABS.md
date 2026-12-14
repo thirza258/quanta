@@ -195,7 +195,7 @@ Labs commits on main from the PRD onward, oldest first. Milestones M1–M13 foll
 | `86dc42a` | 2026-12-11 | Item 13     | `GET /environment` owner-scoped; packages by count and digest, differences computed per owned run | |
 | `6d668a2` | 2026-12-11 | Item 14, 17 | DCC-GARCH stochastic correlation; scenario drives the Monte Carlo and counterparty sections; liquidation commission; industry concentration; declared feature columns; halving and cost multiplier in the study form | |
 | `9c6db65` | 2026-12-14 | Item 14     | Self-trade prevention in the C++ book (cancel newest, oldest or both; engine ABI 4) and in call phases; four illustrative exchange profiles | |
-| (this commit) | 2026-12-14 | Item 17     | Backup tool (`python -m quanta.ops.backup` create, verify, restore) with a restore test; `scripts/build-images.sh` records the commit and tags the image | |
+| `6e1ce7f` | 2026-12-14 | Item 17     | Backup tool (`python -m quanta.ops.backup` create, verify, restore) with a restore test; `scripts/build-images.sh` records the commit and tags the image | |
 
 ## Verification
 
