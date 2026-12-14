@@ -505,7 +505,8 @@ export type Usage = {
 export type IngestKind = "bars" | "actions" | "statements" | LayerKind;
 
 /** A layer of intraday events or macro series kept by a store version. */
-export type LayerKind = "trades" | "quotes" | "book" | "indicators" | "rates";
+export type LayerKind =
+  "trades" | "quotes" | "book" | "indicators" | "rates" | "fx" | "commodities";
 
 export type LayerInfo = {
   kind: LayerKind;

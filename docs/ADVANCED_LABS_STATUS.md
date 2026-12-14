@@ -46,14 +46,14 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 | §5 Market Simulator | 83 | 6 | 0 | 2 | 91 |
 | §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
-| §8 Data Engineering | 109 | 7 | 0 | 0 | 116 |
+| §8 Data Engineering | 111 | 5 | 0 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
 | §12 Security, reliability, integrity | 23 | 3 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
 | §16 Education | 3 | 6 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **497** | **27** | **0** | **12** | **536** |
+| **Total** | **499** | **25** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -585,8 +585,8 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | Financial statements | Done | `ingest_reference.py:1-40`; `test_statement_files_are_point_in_time_with_revisions`; `test_a_statement_parquet_file_is_ingested_too` | Statement files (CSV or Parquet) ingest as point-in-time observations with revisions; each record is stamped `ingested_at`. |
 | Economic indicators | Done | `ingest_events.py` (`_indicator`, `as_of`) | Series with revisions read point in time. Test: `test_indicator_revisions_are_point_in_time`. |
 | Interest-rate data | Done | `ingest_events.py` (`_rate`, `tenor_years`) | Curve points stored as decimals with tenors in years; corrections read point in time. Tests: `test_rates_are_stored_as_decimals_with_tenors_in_years`, `test_rates_in_basis_points`. |
-| FX data | Partial | `adapters.py:61` | Daily OHLCV with a free-text asset class. No FX schema. |
-| Commodity data | Partial | `adapters.py:61` | Same as FX. |
+| FX data | Done | `ingest_events.py` (`_fx`, `checks`), `GET /datasets/{id}/layers/fx` | Pairs of three-letter codes with optional bid, ask and fixing, read point in time; crossed, outside-spread and inverse pairs counted. Test: `test_fx_rates_are_pairs_with_fixings_read_point_in_time`. |
+| Commodity data | Done | `ingest_events.py` (`_commodity`, `delivery_month`) | Spot and futures prices by contract month; negative settlements kept and counted. Test: `test_commodity_prices_keep_negative_settlements_and_contract_months`. |
 | Local CSV | Done | `adapters.py:254`; `test_data_ingestion.py:278` | |
 | Parquet | Done | `adapters.py:302`; `test_data_ingestion.py:379` | |
 | REST APIs | Done | `adapters.py:363`; `test_data_ingestion.py:191` | API only, off unless `QUANTA_INGEST_REST_HOSTS` is set. No UI form. |
@@ -877,7 +877,7 @@ The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come fro
 
 13. **P0: research integrity and lineage** (§14, §6.2F, §6.2D, §8.2A). Done (`41c7765`): the finished-run guard, audited experiment edits (revision 0012), and hardware and packages in provenance. Left: per-row bar ingestion time. Completed runs refuse changes with a row guard like the registry's, and notebook edits after completion are kept as audited annotations. The environment record gains the CPU model, memory and the installed package list, stored beside the hashed snapshot so `environment_id` and old runs' drift checks do not change. Bars get an optional per-row ingestion time (migration 0012, nullable, no backfill: null means the version's time).
 14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Left: call-auction uncross in C++. A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
-15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates (done as store layers; see DATA_LAB.md); financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema; a local SQLite file adapter (done in `348a184`; native DuckDB files refused). Uploaded data stays labelled unverified and fixtures synthetic.
+15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates (done as store layers in `ade0ffb`; see DATA_LAB.md); financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema (done as store layers); a local SQLite file adapter (done in `348a184`; native DuckDB files refused). Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
 17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration; a commission input in liquidity-adjusted VaR; two simulations side by side; indicator overlays; the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script.
 

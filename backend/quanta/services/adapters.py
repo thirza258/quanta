@@ -75,7 +75,16 @@ class IngestSettings(BaseModel):
     # series (domain/data/ingest_events.py). Everything but bars goes into an existing
     # ingested store, as a new version.
     kind: Literal[
-        "bars", "actions", "statements", "trades", "quotes", "book", "indicators", "rates"
+        "bars",
+        "actions",
+        "statements",
+        "trades",
+        "quotes",
+        "book",
+        "indicators",
+        "rates",
+        "fx",
+        "commodities",
     ] = "bars"
     # What the values of a rates file are; stored as decimal fractions.
     rate_unit: Literal["percent", "decimal", "bps"] = "percent"

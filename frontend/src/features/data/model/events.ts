@@ -188,6 +188,40 @@ export const INGEST_KINDS: Record<
       "decimals; corrections are read point in time.",
     fields: ["curve_id", "tenor", "as_of", "value", "published_at"],
   },
+  fx: {
+    label: "FX rates",
+    help:
+      "One rate per row: time (the observation or fixing), rate (quote currency per one " +
+      "base unit) and pair (EUR/USD) or base and quote; optional bid, ask, fixing and " +
+      "published_at (else the time). Corrections are read point in time.",
+    fields: [
+      "pair",
+      "base",
+      "quote",
+      "time",
+      "rate",
+      "bid",
+      "ask",
+      "fixing",
+      "published_at",
+    ],
+  },
+  commodities: {
+    label: "Commodity prices",
+    help:
+      "One price per row: commodity (a root such as CL), as_of (the price's date) and " +
+      "price; optional delivery (contract month, YYYY-MM; none is spot), unit, venue and " +
+      "published_at (else the end of as_of). Negative prices are kept.",
+    fields: [
+      "commodity",
+      "delivery",
+      "as_of",
+      "price",
+      "unit",
+      "venue",
+      "published_at",
+    ],
+  },
   statements: {
     label: "Financial statements",
     help:
@@ -290,12 +324,22 @@ export const LAYER_KINDS: LayerKind[] = [
   "book",
   "indicators",
   "rates",
+  "fx",
+  "commodities",
 ];
 
-/** Whether a layer is read as of an instant (indicators, rates) or by time (events). */
+/** Whether a layer is read as of an instant (a series) or by time (events). */
 export function isSeriesLayer(kind: LayerKind): boolean {
-  return kind === "indicators" || kind === "rates";
+  return !["trades", "quotes", "book"].includes(kind);
 }
+
+/** What a series layer's `series` filter names. */
+export const SERIES_FILTER: Partial<Record<LayerKind, string>> = {
+  indicators: "Series",
+  rates: "Curve",
+  fx: "Pair",
+  commodities: "Commodity",
+};
 
 /** The columns a layer's table shows, in order. */
 export function layerColumns(kind: LayerKind): string[] {
@@ -328,6 +372,16 @@ export function layerColumns(kind: LayerKind): string[] {
       "unit",
     ],
     rates: ["curve_id", "tenor", "years", "as_of", "value", "published_at"],
+    fx: ["pair", "time", "rate", "bid", "ask", "fixing", "published_at"],
+    commodities: [
+      "commodity",
+      "delivery",
+      "as_of",
+      "price",
+      "unit",
+      "venue",
+      "published_at",
+    ],
   }[kind];
 }
 

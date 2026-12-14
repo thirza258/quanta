@@ -20,15 +20,25 @@ explicit `columns` mapping:
 - `rates`: interest-rate curve points: `curve_id`, `tenor` (`ON`, `TN`, `SN`, or a
   number of `D`, `W`, `M` or `Y`), `as_of` (the curve's date), `value`,
   `published_at`. `rate_unit` says what the values are (`percent`, the default,
-  `decimal` or `bps`); a rate is stored as a decimal fraction.
+  `decimal` or `bps`); a rate is stored as a decimal fraction;
+- `fx`: exchange rates: `time` (the observation or fixing), `rate` (quote-currency units
+  per one unit of the base), and `pair` (`EUR/USD`, `EURUSD`) or `base` and `quote`
+  (ISO 4217-style three-letter codes); optional `bid`, `ask`, `fixing` (the benchmark
+  or source name) and `published_at`;
+- `commodities`: spot or futures prices: `commodity` (a root such as `CL`), `as_of`
+  (the price's date), `price`; optional `delivery` (the contract month, `YYYY-MM`;
+  none is spot), `unit` (`USD/bbl`), `venue`, `published_at`. A price may be zero or
+  negative: futures have settled below zero (WTI, 20 April 2020).
 
 Trades, quotes and book rows are ticks: they need a time of day, so a bare date is a
 dead letter. Epoch numbers are read by magnitude: seconds, milliseconds, microseconds
 or nanoseconds; times keep microseconds (nanoseconds are truncated and counted).
 
-Indicators and rates are point in time, like statements: a bare `published_at` is the
-end of that day, a revision is another record with a later `published_at`, and a read
-as of an instant sees the latest revision published by then (`as_of`).
+Indicators, rates, FX and commodities are point in time, like statements: a bare
+`published_at` is the end of that day, a revision is another record with a later
+`published_at`, and a read as of an instant sees the latest revision published by then
+(`as_of`). An FX or commodity record without `published_at` counts as published at its
+observation (an FX time, or the end of a commodity price's date).
 
 **Ingestion time.** Every accepted record is stamped `ingested_at`, the instant its page
 was read.
@@ -45,7 +55,14 @@ from decimal import Decimal
 from quanta.domain.data import ingest, timeline
 
 EVENTS = ("trades", "quotes", "book")
-SERIES = ("indicators", "rates")
+SERIES = ("indicators", "rates", "fx", "commodities")
+# The column a series layer is filtered by (`series=` on a read).
+SERIES_FIELD = {
+    "indicators": "series_id",
+    "rates": "curve_id",
+    "fx": "pair",
+    "commodities": "commodity",
+}
 KINDS = (*EVENTS, *SERIES)
 IDENTITY = {"security_id": ("security_id",), "symbol": ("symbol", "ticker")}
 TIME = ("time", "timestamp", "datetime", "ts", "date")
@@ -92,6 +109,26 @@ ALIASES = {
         "value": ("value", "rate", "yield"),
         "published_at": ("published_at", "published", "release_date"),
     },
+    "fx": {
+        "pair": ("pair", "currency_pair", "ccy_pair", "symbol"),
+        "base": ("base", "base_currency", "from_currency"),
+        "quote": ("quote", "quote_currency", "to_currency", "counter_currency"),
+        "time": (*TIME, "fixing_time", "as_of"),
+        "rate": ("rate", "mid", "fx_rate", "price", "close"),
+        "bid": ("bid",),
+        "ask": ("ask", "offer"),
+        "fixing": ("fixing", "benchmark", "source"),
+        "published_at": ("published_at", "published"),
+    },
+    "commodities": {
+        "commodity": ("commodity", "root", "product", "symbol"),
+        "delivery": ("delivery", "contract_month", "delivery_month", "expiry"),
+        "as_of": ("as_of", "date", "trade_date", "settlement_date"),
+        "price": ("price", "settle", "settlement", "close", "value"),
+        "unit": ("unit", "units", "quote_unit"),
+        "venue": ("venue", "exchange", "mic"),
+        "published_at": ("published_at", "published"),
+    },
 }
 REQUIRED = {
     "trades": ("time", "price", "size"),
@@ -99,6 +136,8 @@ REQUIRED = {
     "book": ("time", "side", "level", "price", "size"),
     "indicators": ("series_id", "period", "value", "event_time", "published_at"),
     "rates": ("curve_id", "tenor", "as_of", "value", "published_at"),
+    "fx": ("time", "rate"),
+    "commodities": ("commodity", "as_of", "price"),
 }
 REASONS = {
     **ingest.REASONS,
@@ -111,9 +150,14 @@ REASONS = {
     "bad_name": "A series, curve, period, id or venue has characters other than letters, "
     "digits, '.', '-', '_' and ':', or more than 40.",
     "duplicate_conflict": "Another record has the same key with different values.",
+    "bad_currency": "A currency is not a three-letter code, or a pair's two are the same.",
+    "bad_delivery": "The delivery is not a contract month (YYYY-MM, YYYYMM or a date).",
 }
 RATE_UNITS = {"percent": 0.01, "decimal": 1.0, "bps": 0.0001}
 NAME = re.compile(r"[A-Za-z0-9_.:\-]{1,40}")
+UNIT = re.compile(r"[A-Za-z0-9_.:%/\- ]{1,20}")
+CURRENCY = re.compile(r"[A-Z]{3}")
+DELIVERY = re.compile(r"(\d{4})-?(\d{2})(?:-?\d{2})?")
 TENOR = re.compile(r"(?i)(ON|O/N|TN|SN|(\d{1,3})\s*([DWMY]))")
 FIXED_TENORS = {"ON": 1, "O/N": 1, "TN": 2, "SN": 3}
 TRADE_SIDES = {"buy": "buy", "b": "buy", "sell": "sell", "s": "sell"}
@@ -154,6 +198,8 @@ def resolve_columns(
     missing = [f for f in REQUIRED[kind] if f not in resolved]
     if kind in EVENTS and not any(f in resolved for f in ingest.IDENTITY) and not rules.symbol:
         missing.append("symbol (or set the symbol setting for a single-symbol file)")
+    if kind == "fx" and "pair" not in resolved and not {"base", "quote"} <= set(resolved):
+        missing.append("pair (or base and quote)")
     if missing:
         raise ingest.SchemaError(
             f"The {kind} file has no column for {', '.join(missing)}. "
@@ -395,12 +441,92 @@ def _rate(record, columns, rules) -> dict:
     }
 
 
+def _currency(value, field: str) -> str:
+    code = str(value).strip().upper()
+    if not CURRENCY.fullmatch(code):
+        raise ingest.Reject("bad_currency", f"{field} {code[:20]!r} is not a three-letter code.")
+    return code
+
+
+def _pair(record, columns) -> tuple[str, str]:
+    base, quote = _get(record, columns, "base"), _get(record, columns, "quote")
+    if base is not None and quote is not None:
+        found = _currency(base, "base"), _currency(quote, "quote")
+    else:
+        text = re.sub(r"[\s/_\-.]", "", str(_need(record, columns, "pair"))).upper()
+        if len(text) != 6:
+            raise ingest.Reject("bad_currency", f"pair {text[:20]!r} is not two currencies.")
+        found = _currency(text[:3], "base"), _currency(text[3:], "quote")
+    if found[0] == found[1]:
+        raise ingest.Reject("bad_currency", f"The pair's currencies are both {found[0]}.")
+    return found
+
+
+def _optional_price(record, columns, field: str) -> float | None:
+    value = _get(record, columns, field)
+    return None if value is None else _price(value, field)
+
+
+def _fx(record, columns, rules) -> dict:
+    base, quote = _pair(record, columns)
+    observed = _instant(_need(record, columns, "time"), rules, "time", "end")
+    published = _get(record, columns, "published_at")
+    fixing = _get(record, columns, "fixing")
+    return {
+        "pair": f"{base}/{quote}",
+        "base": base,
+        "quote": quote,
+        "time": observed,
+        "rate": _price(_need(record, columns, "rate"), "rate"),
+        "bid": _optional_price(record, columns, "bid"),
+        "ask": _optional_price(record, columns, "ask"),
+        "fixing": None if fixing is None else _name(fixing, "fixing"),
+        "published_at": observed
+        if published is None
+        else _instant(published, rules, "published_at", "end"),
+    }
+
+
+def delivery_month(value) -> str:
+    """A contract month as `YYYY-MM` from `YYYY-MM`, `YYYYMM` or a date."""
+    text = str(value).strip()
+    found = DELIVERY.fullmatch(text)
+    if not found or not 1 <= int(found.group(2)) <= 12:
+        raise ingest.Reject("bad_delivery", f"delivery {text[:20]!r} is not a contract month.")
+    return f"{found.group(1)}-{found.group(2)}"
+
+
+def _commodity(record, columns, rules) -> dict:
+    raw_day = _need(record, columns, "as_of")
+    day, _, _ = ingest.session(raw_day, rules)
+    delivery = _get(record, columns, "delivery")
+    unit = _get(record, columns, "unit")
+    if unit is not None and not UNIT.fullmatch(str(unit).strip()):
+        raise ingest.Reject("bad_name", f"unit {str(unit)[:30]!r} is not a usable unit.")
+    venue = _get(record, columns, "venue")
+    published = _get(record, columns, "published_at")
+    return {
+        "commodity": _name(_need(record, columns, "commodity"), "commodity").upper(),
+        "delivery": None if delivery is None else delivery_month(delivery),
+        "as_of": day,
+        # Zero and negative prices are kept: futures have settled below zero.
+        "price": ingest.number(_need(record, columns, "price"), "price"),
+        "unit": None if unit is None else str(unit).strip(),
+        "venue": None if venue is None else _name(venue, "venue"),
+        "published_at": _instant(
+            day if published is None else published, rules, "published_at", "end"
+        ),
+    }
+
+
 READERS = {
     "trades": _trade,
     "quotes": _quote,
     "book": _level,
     "indicators": _indicator,
     "rates": _rate,
+    "fx": _fx,
+    "commodities": _commodity,
 }
 
 
@@ -452,6 +578,8 @@ COLUMNS = {
         "unit",
     ),
     "rates": ("curve_id", "tenor", "years", "as_of", "value", "published_at"),
+    "fx": ("pair", "base", "quote", "time", "rate", "bid", "ask", "fixing", "published_at"),
+    "commodities": ("commodity", "delivery", "as_of", "price", "unit", "venue", "published_at"),
 }
 # What two records of one fact share. A trade without an id is keyed by all it says, so
 # only an exact repeat is a duplicate.
@@ -460,6 +588,8 @@ KEYS = {
     "book": ("security_id", "time", "side", "level"),
     "indicators": ("series_id", "period", "published_at"),
     "rates": ("curve_id", "tenor", "as_of", "published_at"),
+    "fx": ("pair", "time", "fixing", "published_at"),
+    "commodities": ("commodity", "delivery", "as_of", "venue", "published_at"),
 }
 ORDER = {
     "trades": ("security_id", "time", "row"),
@@ -467,6 +597,15 @@ ORDER = {
     "book": ("security_id", "time", "side", "level"),
     "indicators": ("series_id", "period", "published_at"),
     "rates": ("curve_id", "as_of", "years", "published_at"),
+    "fx": ("pair", "time", "fixing", "published_at"),
+    "commodities": ("commodity", "as_of", "delivery", "venue", "published_at"),
+}
+# What one fact of a series is; its revisions differ only in when they were published.
+FACT = {
+    "indicators": ("series_id", "period"),
+    "rates": ("curve_id", "tenor", "as_of"),
+    "fx": ("pair", "time", "fixing"),
+    "commodities": ("commodity", "delivery", "as_of", "venue"),
 }
 
 
@@ -529,7 +668,11 @@ def checks(kind: str, records: list[dict]) -> dict[str, int]:
     - book: snapshots whose levels are not 1..n per side (`level_gaps`), whose bids do
       not fall or asks do not rise with the level (`unordered_levels`), or whose best
       bid is not below the best ask (`crossed_snapshots`);
-    - trades: `zero_price` cannot happen (a dead letter), so no count."""
+    - trades: `zero_price` cannot happen (a dead letter), so no count;
+    - fx: `crossed` (bid above ask), `outside_spread` (a rate outside its own bid and
+      ask) and `inverse_pairs` (both EUR/USD and USD/EUR in one file);
+    - commodities: `negative_prices`, `zero_prices` and `after_delivery` (a price dated
+      after its contract month)."""
     found: dict[str, int] = {}
     if kind == "quotes":
         found["crossed"] = sum(1 for r in records if r["bid"] > r["ask"])
@@ -561,6 +704,22 @@ def checks(kind: str, records: list[dict]) -> dict[str, int]:
             {"snapshots": len(snapshots), "level_gaps": gaps, "unordered_levels": unordered,
              "crossed_snapshots": crossed}
         )  # fmt: skip
+    elif kind == "fx":
+        quoted = [r for r in records if r["bid"] is not None and r["ask"] is not None]
+        found["crossed"] = sum(1 for r in quoted if r["bid"] > r["ask"])
+        found["outside_spread"] = sum(
+            1 for r in quoted if r["bid"] <= r["ask"] and not r["bid"] <= r["rate"] <= r["ask"]
+        )
+        pairs = {r["pair"] for r in records}
+        found["inverse_pairs"] = (
+            sum(1 for p in pairs if p.split("/")[1] + "/" + p.split("/")[0] in pairs) // 2
+        )
+    elif kind == "commodities":
+        found["negative_prices"] = sum(1 for r in records if r["price"] < 0)
+        found["zero_prices"] = sum(1 for r in records if r["price"] == 0)
+        found["after_delivery"] = sum(
+            1 for r in records if r["delivery"] is not None and r["as_of"][:7] > r["delivery"]
+        )
     return found
 
 
@@ -568,12 +727,12 @@ def checks(kind: str, records: list[dict]) -> dict[str, int]:
 
 
 def as_of(kind: str, records: list[dict], at: str) -> list[dict]:
-    """The latest revision of each indicator period or curve point published by `at`."""
+    """The latest revision of each fact of a series (FACT) published by `at`."""
     if kind not in SERIES:
         raise ValueError(f"{kind} is not point in time.")
     cut = timeline.instant(at)
     latest: dict[tuple, tuple[datetime, dict]] = {}
-    fact = ("series_id", "period") if kind == "indicators" else ("curve_id", "tenor", "as_of")
+    fact = FACT[kind]
     for record in records:
         published = timeline.parse(record["published_at"]).astimezone(UTC)
         if published > cut:

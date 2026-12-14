@@ -122,6 +122,16 @@ SAMPLES = {
         "USD-OIS,O/N,2024-01-02,5.31,2024-01-02T22:00:00Z",
         "USD-OIS,18M,2024-01-02,4.75,2024-01-02",
     ),
+    "fx": text(
+        "pair,time,rate,bid,ask,fixing",
+        "EUR/USD,2024-01-02T16:00:00Z,1.0945,1.0944,1.0946,WMR16",
+        "usdjpy,2024-01-02,141.1,,,",
+    ),
+    "commodities": text(
+        "commodity,delivery,as_of,price,unit,venue",
+        "CL,2020-05,2020-04-20,-37.63,USD/bbl,NYMEX",
+        "GC,,2024-01-02,2063.7,USD/oz,",
+    ),
 }
 
 
@@ -229,6 +239,69 @@ def test_rates_in_basis_points(client, store):
     assert row["value"] == 0.035
 
 
+def test_fx_rates_are_pairs_with_fixings_read_point_in_time(client, store):
+    data = text(
+        "base,quote,time,rate,bid,ask,fixing,published_at",
+        "EUR,USD,2024-01-02T16:00:00Z,1.0945,1.0944,1.0946,WMR16,",
+        "EUR,USD,2024-01-02T16:00:00Z,1.0950,,,WMR16,2024-01-03T09:00:00Z",  # a correction
+        "USD,EUR,2024-01-02T16:00:00Z,0.9137,0.9138,0.9136,WMR16,",  # crossed
+        "GBP,USD,2024-01-02T16:00:00Z,1.30,1.2700,1.2702,,",  # outside its spread
+        "EUR,EUR,2024-01-02T16:00:00Z,1,,,,",  # one currency twice
+        "EU,USD,2024-01-02T16:00:00Z,1.1,,,,",  # not a code
+        "EUR,USD,2024-01-02,0,,,,",  # zero rate
+    )
+    job = completed_job(client, data, kind="fx", dataset_id=store["id"])
+    assert job["stats"]["accepted"] == 4
+    letters = client.get(f"{DATA}/jobs/{job['id']}/dead-letters").json()
+    assert letters["counts"] == {"bad_currency": 2, "bad_price": 1}
+    check = next(s for s in versions(client, store)[-1]["lineage"]["steps"] if s["step"] == "check")
+    assert check["counts"] == {"crossed": 1, "outside_spread": 1, "inverse_pairs": 1}
+
+    def eur(as_of):
+        rows = layer(client, store, "fx", series="EUR/USD", as_of=as_of)["rows"]
+        return [(r["rate"], r["bid"]) for r in rows]
+
+    assert eur("2024-01-02T15:59:59Z") == []
+    assert eur("2024-01-02T16:00:00Z") == [(1.0945, 1.0944)]
+    assert eur("2024-01-03T09:00:00Z") == [(1.095, None)]
+    (gbp,) = layer(client, store, "fx", series="GBP/USD", as_of="2024-01-03")["rows"]
+    assert gbp["base"] == "GBP" and gbp["quote"] == "USD" and gbp["fixing"] is None
+    assert gbp["time"] == gbp["published_at"] == "2024-01-02T16:00:00+00:00"
+
+
+def test_commodity_prices_keep_negative_settlements_and_contract_months(client, store):
+    data = text(
+        "commodity,delivery,as_of,price,unit,venue",
+        "cl,2020-05,2020-04-20,-37.63,USD/bbl,NYMEX",  # WTI's negative settlement
+        "CL,202006,2020-04-20,20.43,USD/bbl,NYMEX",
+        "CL,2020-04-15,2020-05-21,10.01,USD/bbl,NYMEX",  # dated after its month
+        "NG,2020-13,2020-04-20,1.9,USD/MMBtu,NYMEX",  # no month 13
+        "GC,,2020-04-20,1711.2,USD/oz,",  # spot
+        "HO,2020-05,2020-04-20,0,USD/gal,NYMEX",
+    )
+    job = completed_job(client, data, kind="commodities", dataset_id=store["id"])
+    assert job["stats"]["accepted"] == 5
+    letters = client.get(f"{DATA}/jobs/{job['id']}/dead-letters").json()
+    assert letters["counts"] == {"bad_delivery": 1}
+    check = next(s for s in versions(client, store)[-1]["lineage"]["steps"] if s["step"] == "check")
+    assert check["counts"] == {"negative_prices": 1, "zero_prices": 1, "after_delivery": 1}
+    rows = layer(client, store, "commodities", series="CL", as_of="2020-04-21")["rows"]
+    assert [(r["delivery"], r["price"]) for r in rows] == [("2020-05", -37.63), ("2020-06", 20.43)]
+    assert rows[0]["published_at"].startswith("2020-04-20T23:59:59.999999")
+    assert rows[0]["unit"] == "USD/bbl"
+    # A price is not known before the end of its date unless a publication time says so.
+    assert layer(client, store, "commodities", series="CL", as_of="2020-04-20T12:00Z")["rows"] == []
+    (spot,) = layer(client, store, "commodities", series="GC", as_of="2020-04-21")["rows"]
+    assert spot["delivery"] is None
+
+
+def test_an_fx_file_needs_a_pair_or_both_currencies(client, store):
+    data = text("base,time,rate", "EUR,2024-01-02T16:00:00Z,1.09")
+    job = upload(client, data, kind="fx", dataset_id=store["id"])
+    assert job["state"] == "failed"
+    assert "pair (or base and quote)" in job["error"]
+
+
 def test_layers_are_kept_by_later_versions_of_any_kind(client, store):
     completed_job(client, TRADES, kind="trades", dataset_id=store["id"])
     quotes = text("time,symbol,bid,ask,bid_size,ask_size", "2024-01-02T14:30:00Z,LAY.A,10,10.1,1,1")
@@ -333,6 +406,15 @@ def test_a_store_without_layers_keeps_its_digest_and_one_blob():
     }
     assert datasets._blobs_of(version) == [("b" * 64, 3), ("t" * 64, 5)]
     assert datasets._blob_of(version) == ("b" * 64, 3)
+
+
+def test_delivery_months():
+    assert ingest_events.delivery_month("2020-05") == "2020-05"
+    assert ingest_events.delivery_month("202005") == "2020-05"
+    assert ingest_events.delivery_month("2020-05-19") == "2020-05"
+    for bad in ("2020-00", "2020-5", "May 2020", "20205"):
+        with pytest.raises(ingest.Reject):
+            ingest_events.delivery_month(bad)
 
 
 @pytest.mark.parametrize(

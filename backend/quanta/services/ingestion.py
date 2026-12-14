@@ -795,8 +795,10 @@ def _finish_layer(
         "Tick times are instants normalised to UTC with microseconds; a bare date is a dead "
         "letter and longer fractions are cut (counted as converted)."
         if kind in ingest_events.EVENTS
-        else "Instants normalised to UTC. A bare publication or event date is the end of "
-        "that day (in the timezone setting, else UTC); a bare effective date its start."
+        else "Instants normalised to UTC. A bare publication, event or FX time is the end "
+        "of that day (in the timezone setting, else UTC); a bare effective date its start. "
+        "An FX or commodity record without a publication time counts as published at its "
+        "observation (the end of a commodity price's date)."
     )
     steps = [
         {

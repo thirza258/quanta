@@ -5,6 +5,7 @@ import {
   INGEST_KINDS,
   isSeriesLayer,
   layerColumns,
+  SERIES_FILTER,
   versionLayers,
 } from "@/features/data/model/events";
 import { asOfParam, formatBytes } from "@/features/data/model/labels";
@@ -118,11 +119,11 @@ export function LayersPanel({
           </select>
         </label>
         <label>
-          {series ? (kind === "rates" ? "Curve" : "Series") : "Security"}
+          {series ? SERIES_FILTER[kind] : "Security"}
           <input
             value={filter}
             maxLength={40}
-            placeholder="All"
+            placeholder={kind === "fx" ? "All, or EUR/USD" : "All"}
             onChange={(e) => {
               setFilter(e.target.value);
               setOffset(0);

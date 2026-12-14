@@ -147,20 +147,22 @@ def observations(
 @router.get("/datasets/{dataset_id}/layers/{kind}")
 def layer(
     dataset_id: str,
-    kind: Literal["trades", "quotes", "book", "indicators", "rates"],
+    kind: Literal["trades", "quotes", "book", "indicators", "rates", "fx", "commodities"],
     version: int | None = Query(None, ge=1),
     security_id: str | None = Query(None, max_length=80),
-    series: str | None = Query(None, max_length=40, description="Indicator or curve id."),
+    series: str | None = Query(
+        None, max_length=40, description="Indicator, curve, pair (EUR/USD) or commodity."
+    ),
     start: str | None = Query(None, max_length=40, description="Events from (inclusive)."),
     end: str | None = Query(None, max_length=40, description="Events until (exclusive)."),
-    as_of: str | None = Query(None, max_length=40, description="Indicators and rates."),
+    as_of: str | None = Query(None, max_length=40, description="Series layers."),
     limit: int = Query(500, ge=1, le=5000),
     offset: int = Query(0, ge=0),
     account: str = Depends(owner),
     db: Session = Depends(get_session),
 ):
-    """A store version's layer of trades, quotes, book levels, indicators or rates.
-    Events filter by security and time; indicators and rates by series, and `as_of`
+    """A store version's layer of trades, quotes, book levels, indicators, rates, FX or
+    commodities. Events filter by security and time; series by their id, and `as_of`
     gives the latest revision of each fact published by then."""
     return service.layer_view(
         db,
@@ -392,7 +394,16 @@ async def ingest(
     response: Response,
     format: Literal["csv", "parquet", "sqlite"] = "csv",
     kind: Literal[
-        "bars", "actions", "statements", "trades", "quotes", "book", "indicators", "rates"
+        "bars",
+        "actions",
+        "statements",
+        "trades",
+        "quotes",
+        "book",
+        "indicators",
+        "rates",
+        "fx",
+        "commodities",
     ] = "bars",
     rate_unit: Literal["percent", "decimal", "bps"] | None = None,
     table: str | None = Query(None, max_length=64, description="The SQLite file's table."),
@@ -420,9 +431,9 @@ async def ingest(
     it) or `failed` (see `error`); otherwise 202 with the lab job.
 
     `kind` says what the file holds: bars (the default), corporate actions, financial
-    statements, trades, quotes, order-book levels, economic indicators or interest
-    rates (`rate_unit` says what a rates file's values are). All but bars go into an
-    ingested dataset (`dataset_id`)."""
+    statements, trades, quotes, order-book levels, economic indicators, interest
+    rates (`rate_unit` says what a rates file's values are), FX rates or commodity
+    prices. All but bars go into an ingested dataset (`dataset_id`)."""
     _limit(request, user)
     caps = ingestion.limits(account)
     declared = request.headers.get("content-length")

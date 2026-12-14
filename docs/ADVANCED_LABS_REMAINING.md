@@ -2,7 +2,7 @@
 
 This lists every requirement of the Advanced Practical Laboratories PRD ([ADVANCED_LABS_PRD.md](ADVANCED_LABS_PRD.md)) that is not fully implemented, taken from the audited status table in [ADVANCED_LABS_STATUS.md](ADVANCED_LABS_STATUS.md). That file holds the evidence (file and test references) for every row, done ones included; this one only collects the gaps so they can be planned.
 
-Status of the 536 requirements: 497 done, 27 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
+Status of the 536 requirements: 499 done, 25 partly done, 0 missing and 12 deferred by a user decision. Regenerate this file whenever the status table changes.
 
 ## Missing (0)
 
@@ -11,7 +11,7 @@ Nothing of these exists yet.
 | PRD section | Requirement | What is missing |
 | --- | --- | --- |
 
-## Partly done (27)
+## Partly done (25)
 
 Some of the requirement works; the note says what does not.
 
@@ -27,8 +27,6 @@ Some of the requirement works; the note says what does not.
 | §6.2F Reproducible environments | Recreate without latest dependencies | Reproduce pins the data only and reports environment drift. |
 | §6.5 Acceptance | Environments reconstructed | Recorded, not rebuildable. Rebuilding needs a container runtime: a user decision is pending. |
 | §8.2A Point-in-time data | Ingestion time | Optional per observation, action and membership row. Bars have no per-row ingestion time; only the version's `created_at`. |
-| §8.2D Ingestion | FX data | Daily OHLCV with a free-text asset class. No FX schema. |
-| §8.2D Ingestion | Commodity data | Same as FX. |
 | §8.2D Ingestion | Database connections | One base table of an uploaded SQLite file is ingested, with the file opened as untrusted input. Native DuckDB files are refused (not hardened against crafted files; Parquet instead). A network database needs stored credentials, which wait on the pending credentials and data-source decision. |
 | §8.2D Ingestion | Streaming interfaces | Stream pipelines read simulated, replayed and hand-written events and can write a dataset version ([DATA_LAB.md](DATA_LAB.md#streaming-pipelines)). No adapter for an external live stream: PRD §4.2 puts unverified real-time data out of scope, and §8.2E lets the first version stop at simulated streams and replay. |
 | §8.2D Ingestion | User-defined providers | Extensible in code. Users cannot register a provider. |

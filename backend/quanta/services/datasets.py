@@ -1714,6 +1714,28 @@ LAYER_TYPES = {
         "published_at": "VARCHAR",
         "ingested_at": "VARCHAR",
     },
+    "fx": {
+        "pair": "VARCHAR",
+        "base": "VARCHAR",
+        "quote": "VARCHAR",
+        "time": "VARCHAR",
+        "rate": "DOUBLE",
+        "bid": "DOUBLE",
+        "ask": "DOUBLE",
+        "fixing": "VARCHAR",
+        "published_at": "VARCHAR",
+        "ingested_at": "VARCHAR",
+    },
+    "commodities": {
+        "commodity": "VARCHAR",
+        "delivery": "VARCHAR",
+        "as_of": "DATE",
+        "price": "DOUBLE",
+        "unit": "VARCHAR",
+        "venue": "VARCHAR",
+        "published_at": "VARCHAR",
+        "ingested_at": "VARCHAR",
+    },
 }
 
 
@@ -1967,7 +1989,7 @@ def register_reference(
 
 def _layer_cell(field: str, kind: str, value):
     """A record's value as written to its layer file."""
-    if field == "time" and isinstance(value, str):
+    if field == "time" and LAYER_TYPES[kind]["time"] == "TIMESTAMP" and isinstance(value, str):
         return value.removesuffix("+00:00")  # naive UTC, microseconds kept
     return value
 
@@ -1996,7 +2018,7 @@ def read_layer(
     """Rows of a layer file, verified first, in stored order: (rows, rows matched).
 
     Events filter by security and by time (`start` inclusive, `end` exclusive, ISO
-    instants); indicators by series and rates by curve (`series`)."""
+    instants); a series by its id (`series`: an indicator, curve, pair or commodity)."""
     artifacts.read_dataset(sha256)
     types = LAYER_TYPES[kind]
     names = list(types)
@@ -2005,10 +2027,10 @@ def read_layer(
         where.append("security_id = ?")
         params.append(security_id)
     if series is not None:
-        where.append(("series_id" if kind == "indicators" else "curve_id") + " = ?")
+        where.append(f"{ingest_events.SERIES_FIELD[kind]} = ?")
         params.append(series)
     for bound, operator in ((start, ">="), (end, "<")):
-        if bound is not None and "time" in types:
+        if bound is not None and types.get("time") == "TIMESTAMP":
             moment = timeline.instant(bound).astimezone(timezone.utc).replace(tzinfo=None)
             where.append(f"time {operator} ?")
             params.append(moment)
@@ -2202,8 +2224,8 @@ def layer_view(
     limit: int = 500,
     offset: int = 0,
 ) -> dict:
-    """A store version's layer rows, filtered; indicators and rates as of an instant
-    (the latest revision of each fact published by then)."""
+    """A store version's layer rows, filtered; a series layer as of an instant (the
+    latest revision of each fact published by then)."""
     dataset = _owned(db, owner, dataset_id, STORE)
     versions = _versions(db, dataset.id)
     if not versions:
@@ -2220,9 +2242,7 @@ def layer_view(
     if layer is None:
         raise HTTPException(404, f"Version {link.number} keeps no {kind}.")
     if (as_of is not None or series is not None) and kind not in ingest_events.SERIES:
-        raise HTTPException(
-            422, "as_of and series apply to indicators and rates; filter events by time."
-        )
+        raise HTTPException(422, "as_of and series apply to series layers; filter events by time.")
     if kind in ingest_events.SERIES and (security_id, start, end) != (None, None, None):
         raise HTTPException(
             422, "security_id, start and end apply to events; read a series with as_of."

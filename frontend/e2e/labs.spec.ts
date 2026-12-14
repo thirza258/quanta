@@ -452,7 +452,7 @@ test("an earlier dataset version is restored after an in-app confirmation", asyn
   expect(errors).toEqual([]);
 });
 
-test("uploaded trades and rates become layers the Explorer reads", async ({
+test("uploaded trades, rates and FX become layers the Explorer reads", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -491,24 +491,34 @@ test("uploaded trades and rates become layers the Explorer reads", async ({
     "curve_id,tenor,as_of,value,published_at\n" +
       "USD-OIS,3M,2024-01-02,525,2024-01-02T22:00:00Z\n",
   );
+  await post(
+    `kind=fx&dataset_id=${store.dataset_id}`,
+    "pair,time,rate,fixing\n" + "eurusd,2024-01-02T16:00:00Z,1.0945,WMR16\n",
+  );
 
   await page.goto(`/data-lab/explorer?dataset=${store.dataset_id}`);
   const panel = page.getByRole("region", { name: /Events and series/ });
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("Trades (ticks): 2 rows");
   const trades = panel.getByRole("table", {
-    name: /Trades \(ticks\) of version 3/,
+    name: /Trades \(ticks\) of version 4/,
   });
   await expect(trades).toContainText("2024-01-02T14:30:00.123456+00:00");
   await expect(trades).toContainText("t2");
 
   await panel.getByLabel("Layer").selectOption("rates");
   const rates = panel.getByRole("table", {
-    name: /Interest rates of version 3/,
+    name: /Interest rates of version 4/,
   });
   await expect(rates).toContainText("0.0525");
   await panel.getByLabel("As of").fill("2024-01-02T21:00Z");
   await expect(panel.getByText("No row matches")).toBeVisible();
+
+  await panel.getByLabel("Layer").selectOption("fx");
+  await panel.getByLabel("Pair").fill("EUR/USD");
+  const fx = panel.getByRole("table", { name: /FX rates of version 4/ });
+  await expect(fx).toContainText("WMR16");
+  await expect(fx).toContainText("1.0945");
 
   // The upload form offers the new kinds, and a rates file asks for its unit.
   await page.goto("/data-lab/ingestion");

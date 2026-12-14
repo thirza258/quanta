@@ -241,6 +241,8 @@ describe("sectors and uploads", () => {
       "book",
       "indicators",
       "rates",
+      "fx",
+      "commodities",
     ] as const) {
       expect(needsDataset(kind)).toBe(true);
       expect(INGEST_KINDS[kind].fields.length).toBeGreaterThan(3);
@@ -324,6 +326,10 @@ describe("layers", () => {
     expect(isSeriesLayer("rates")).toBe(true);
     expect(isSeriesLayer("indicators")).toBe(true);
     expect(isSeriesLayer("trades")).toBe(false);
+    expect(isSeriesLayer("fx")).toBe(true);
+    expect(isSeriesLayer("commodities")).toBe(true);
+    expect(layerColumns("fx")).toContain("fixing");
+    expect(layerColumns("commodities")).toContain("delivery");
     expect(layerColumns("book")).toEqual([
       "time",
       "security_id",
