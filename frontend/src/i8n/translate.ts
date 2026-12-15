@@ -28,3 +28,10 @@ export function createTranslator(messages: Messages): Translate {
       values,
     );
 }
+
+/** Localizes a catalog track badge such as "START HERE" or "TRACK 01". */
+export function formatTrackLabel(label: string, t: Translate): string {
+  if (label === "START HERE") return t("START HERE");
+  if (label.startsWith("TRACK ")) return t("TRACK {0}", label.slice(6));
+  return t(label);
+}

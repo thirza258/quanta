@@ -1,6 +1,7 @@
 import { simApi } from "@/features/simulator/api/client";
 import type { Bootstrap } from "@/features/simulator/model/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useI18n } from "@/i8n/I18nProvider";
 import { Metric, StatusBadge, format } from "@/design-system";
 import { ArrowRight, ChartNoAxesCombined, Microscope } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import { Link } from "react-router-dom";
  */
 export default function WorkspaceSummary() {
   const { state, online, saveStatus } = useWorkspace();
+  const { t } = useI18n();
   const [account, setAccount] = useState<Bootstrap["run"] | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">(
     "loading",
@@ -55,26 +57,28 @@ export default function WorkspaceSummary() {
         <div className="summary-head">
           <h2 id="summary-account">
             <ChartNoAxesCombined size={16} aria-hidden="true" />
-            Paper trading account
+            {t("Paper trading account")}
           </h2>
-          <StatusBadge tone="info">Simulated</StatusBadge>
+          <StatusBadge tone="info">{t("Simulated")}</StatusBadge>
         </div>
 
         {status === "loading" ? (
-          <p className="summary-note">Checking your paper account…</p>
+          <p className="summary-note">{t("Checking your paper account…")}</p>
         ) : status === "unavailable" ? (
           <p className="summary-note">
-            The simulator is unreachable from here. Your confirmed trades are
-            held on the server and will appear when it reconnects.
+            {t(
+              "The simulator is unreachable from here. Your confirmed trades are held on the server and will appear when it reconnects.",
+            )}
           </p>
         ) : !account ? (
           <>
             <p className="summary-note">
-              No paper account is open. Opening one creates a simulated
-              portfolio; no real money is involved at any point.
+              {t(
+                "No paper account is open. Opening one creates a simulated portfolio; no real money is involved at any point.",
+              )}
             </p>
             <Link to="/simulator" className="button secondary small">
-              Open the simulator
+              {t("Open the simulator")}
               <ArrowRight size={15} />
             </Link>
           </>
@@ -82,22 +86,26 @@ export default function WorkspaceSummary() {
           <>
             <div className="summary-metrics">
               <Metric
-                label="Account equity"
+                label={t("Account equity")}
                 value={format.currency(Number(account.equity))}
-                help="Cash plus the current value of everything the account holds."
+                help={t(
+                  "Cash plus the current value of everything the account holds.",
+                )}
               />
               <Metric
-                label="Available cash"
+                label={t("Available cash")}
                 value={format.currency(Number(account.cash))}
-                help="Money not already committed to a position or a working order."
+                help={t(
+                  "Money not already committed to a position or a working order.",
+                )}
               />
               <Metric
-                label="Open positions"
+                label={t("Open positions")}
                 value={format.shares(openPositions)}
-                hint={openPositions === 0 ? "Nothing held" : undefined}
+                hint={openPositions === 0 ? t("Nothing held") : undefined}
               />
               <Metric
-                label="Unrealised P&L"
+                label={t("Unrealised P&L")}
                 value={format.currency(unrealized)}
                 change={
                   unrealized === undefined
@@ -111,19 +119,19 @@ export default function WorkspaceSummary() {
                       ? "up"
                       : "down"
                 }
-                help="Profit or loss on positions you have not closed yet."
+                help={t("Profit or loss on positions you have not closed yet.")}
               />
             </div>
             {recent.length ? (
               <div className="summary-activity">
-                <h3>Recent activity</h3>
+                <h3>{t("Recent activity")}</h3>
                 <ul>
                   {recent.map((fill) => (
                     <li key={fill.id}>
                       <span
                         className={fill.side === "buy" ? "sim-up" : "sim-down"}
                       >
-                        {fill.side === "buy" ? "Bought" : "Sold"}
+                        {fill.side === "buy" ? t("Bought") : t("Sold")}
                       </span>
                       <strong>
                         {format.shares(fill.quantity)} {fill.symbol}
@@ -146,12 +154,13 @@ export default function WorkspaceSummary() {
               </div>
             ) : (
               <p className="summary-note">
-                No trades yet. The account is open and funded; nothing has been
-                bought or sold in it.
+                {t(
+                  "No trades yet. The account is open and funded; nothing has been bought or sold in it.",
+                )}
               </p>
             )}
             <Link to="/simulator" className="text-link">
-              Go to the terminal
+              {t("Go to the terminal")}
               <ArrowRight size={15} />
             </Link>
           </>
@@ -162,31 +171,33 @@ export default function WorkspaceSummary() {
         <div className="summary-head">
           <h2 id="summary-research">
             <Microscope size={16} aria-hidden="true" />
-            Research
+            {t("Research")}
           </h2>
           <StatusBadge tone={state.experiments.length ? "positive" : "neutral"}>
             {state.experiments.length
-              ? `${state.experiments.length} saved`
-              : "Nothing saved yet"}
+              ? t("{0} saved", state.experiments.length)
+              : t("Nothing saved yet")}
           </StatusBadge>
         </div>
         <div className="summary-metrics">
           <Metric
-            label="Experiments run"
+            label={t("Experiments run")}
             value={format.shares(state.runs)}
-            help="Backtests and simulations you have executed in this workspace."
+            help={t(
+              "Backtests and simulations you have executed in this workspace.",
+            )}
           />
           <Metric
-            label="Saved experiments"
+            label={t("Saved experiments")}
             value={format.shares(state.experiments.length)}
           />
           <Metric
-            label="Research notes"
+            label={t("Research notes")}
             value={format.shares(state.notes.length)}
           />
         </div>
         <Link to="/research" className="text-link">
-          Open the experiment registry
+          {t("Open the experiment registry")}
           <ArrowRight size={15} />
         </Link>
       </section>
@@ -196,18 +207,20 @@ export default function WorkspaceSummary() {
         aria-labelledby="summary-sync"
       >
         <div className="summary-head">
-          <h2 id="summary-sync">Workspace</h2>
+          <h2 id="summary-sync">{t("Workspace")}</h2>
           <StatusBadge
             tone={online ? "positive" : "warning"}
             symbol={online ? "●" : "○"}
           >
-            {online ? "Synchronised" : "Local only"}
+            {online ? t("Synchronised") : t("Local only")}
           </StatusBadge>
         </div>
         <p className="summary-note">
           {online
-            ? saveStatus
-            : "Your work is saved on this device and will sync when the connection returns."}
+            ? t(saveStatus)
+            : t(
+                "Your work is saved on this device and will sync when the connection returns.",
+              )}
         </p>
       </section>
     </div>

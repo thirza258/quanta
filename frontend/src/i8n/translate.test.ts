@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { localeCodes, localeConfig } from "./config";
-import { createTranslator, formatMessage } from "./translate";
+import { createTranslator, formatMessage, formatTrackLabel } from "./translate";
 
 describe("formatMessage", () => {
   it("fills placeholders in order and keeps unmatched ones", () => {
@@ -17,6 +17,17 @@ describe("createTranslator", () => {
     expect(t("{0}% complete", 75)).toBe("75% selesai");
     expect(t("New text")).toBe("New text");
     expect(t("constructor")).toBe("constructor");
+  });
+});
+
+describe("formatTrackLabel", () => {
+  it("translates START HERE and TRACK N badges", () => {
+    const t = createTranslator({
+      "START HERE": "MULAI DI SINI",
+      "TRACK {0}": "JALUR {0}",
+    });
+    expect(formatTrackLabel("START HERE", t)).toBe("MULAI DI SINI");
+    expect(formatTrackLabel("TRACK 05", t)).toBe("JALUR 05");
   });
 });
 

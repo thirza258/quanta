@@ -42,14 +42,14 @@ export default function Sidebar({
     <aside
       id="workspace-sidebar"
       className={`sidebar ${open ? "open" : ""} ${collapsed ? "collapsed" : ""}`}
-      aria-label="Workspace sidebar"
+      aria-label={t("Workspace sidebar")}
       inert={!open}
     >
       <div className="sidebar-header">
         <NavLink
           to="/"
           className="brand"
-          aria-label="Quanta home"
+          aria-label={t("Quanta home")}
           onClick={onClose}
         >
           <img src="/favicon.svg" alt="" />
@@ -59,7 +59,7 @@ export default function Sidebar({
         </NavLink>
         <button
           className="icon-button sidebar-close"
-          aria-label="Close navigation"
+          aria-label={t("Close navigation")}
           onClick={onClose}
         >
           <X size={18} />
@@ -69,10 +69,11 @@ export default function Sidebar({
         <div className="workspace-label">
           <span className="workspace-square">Q</span>
           <div>
-            Personal workspace<small>Investment research & learning</small>
+            {t("Personal workspace")}
+            <small>{t("Investment research & learning")}</small>
           </div>
         </div>
-        <nav aria-label="Main navigation">
+        <nav aria-label={t("Main navigation")}>
           {navGroups.map((group, index) => {
             const items = nav.filter((item) => item.group === group.id);
             if (items.length === 0) return null;
@@ -127,11 +128,11 @@ export default function Sidebar({
         <div className="learning-note">
           <div className="little-rule" />
           <p>
-            Understand the principle.
+            {t("Understand the principle.")}
             <br />
-            Test the assumption.
+            {t("Test the assumption.")}
           </p>
-          <span>THE QUANTA APPROACH</span>
+          <span>{t("THE QUANTA APPROACH")}</span>
         </div>
         {!collapsed && (
           <div className="sidebar-legal">
@@ -144,10 +145,12 @@ export default function Sidebar({
                 {t("Terms")}
               </NavLink>
               <span aria-hidden="true">•</span>
-              <span>Self-Hosted</span>
+              <span>{t("Self-Hosted")}</span>
             </div>
             <LanguageSwitcher />
-            <p>This project is under nevatal.id for educational purposes.</p>
+            <p>
+              {t("This project is under nevatal.id for educational purposes.")}
+            </p>
           </div>
         )}
       </div>
@@ -165,23 +168,25 @@ export default function Sidebar({
         <div className="profile-row">
           <button
             className="profile-button"
-            aria-label={collapsed ? "Open workspace account" : undefined}
-            title={collapsed ? user?.name || "Guest researcher" : undefined}
+            aria-label={collapsed ? t("Open workspace account") : undefined}
+            title={collapsed ? user?.name || t("Guest researcher") : undefined}
             onClick={onAccount}
           >
             <span className="avatar">
               {user ? user.name.slice(0, 2).toUpperCase() : "G"}
             </span>
             <span>
-              {user?.name || "Guest researcher"}
-              <small>{user ? "Personal account" : "Local workspace"}</small>
+              {user?.name || t("Guest researcher")}
+              <small>
+                {user ? t("Personal account") : t("Local workspace")}
+              </small>
             </span>
           </button>
           {user ? (
             <button
               className="icon-button"
-              aria-label="Sign out"
-              title={collapsed ? "Sign out" : undefined}
+              aria-label={t("Sign out")}
+              title={collapsed ? t("Sign out") : undefined}
               onClick={() => signOut().catch((e) => setError(e.message))}
             >
               <LogOut size={16} />
@@ -189,7 +194,7 @@ export default function Sidebar({
           ) : (
             <button
               className="profile-arrow icon-button"
-              aria-label="Create account"
+              aria-label={t("Create account")}
               onClick={onAccount}
             >
               <ChevronRight size={17} />

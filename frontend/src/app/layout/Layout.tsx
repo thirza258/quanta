@@ -7,6 +7,7 @@ import { breadcrumbsFor, pageTitleFor } from "./navigation";
 import Sidebar from "./Sidebar";
 import { LabSession } from "@/features/labs/session/LabSession";
 import { useI18n } from "@/i8n/I18nProvider";
+import LanguageSwitcher from "@/i8n/LanguageSwitcher";
 
 import {
   ChevronRight,
@@ -126,7 +127,7 @@ export default function Layout() {
   useEffect(() => {
     document.title = `${t(pageTitleFor(location.pathname))} · Quanta`;
   }, [location.pathname, t]);
-  if (!ready) return <Loading label="Opening your workspace…" />;
+  if (!ready) return <Loading label={t("Opening your workspace…")} />;
   return (
     <div
       className={`app-shell ${sidebarCompact ? "sidebar-collapsed" : ""} ${isSimulator ? "simulator-shell" : ""}`}
@@ -137,7 +138,7 @@ export default function Layout() {
       {mobileMenuOpen ? (
         <button
           className="sidebar-backdrop"
-          aria-label="Dismiss navigation"
+          aria-label={t("Dismiss navigation")}
           onClick={() => setMenuOpen(false)}
         />
       ) : null}
@@ -153,7 +154,7 @@ export default function Layout() {
           <button
             ref={menuButton}
             className="icon-button mobile-menu"
-            aria-label="Open navigation"
+            aria-label={t("Open navigation")}
             aria-controls="workspace-sidebar"
             aria-expanded={mobileMenuOpen}
             onClick={() => setMenuOpen((open) => !open)}
@@ -164,9 +165,11 @@ export default function Layout() {
             <button
               className="icon-button desktop-menu"
               aria-label={
-                sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+                sidebarCollapsed ? t("Expand sidebar") : t("Collapse sidebar")
               }
-              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={
+                sidebarCollapsed ? t("Expand sidebar") : t("Collapse sidebar")
+              }
               aria-controls="workspace-sidebar"
               aria-expanded={!sidebarCollapsed}
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -203,14 +206,15 @@ export default function Layout() {
           <div className="topbar-actions">
             <span
               className={`connection-status ${online ? "online" : ""}`}
-              title={saveStatus}
+              title={t(saveStatus)}
             >
               <span />
-              {online ? "Workspace ready" : "Local workspace"}
+              {online ? t("Workspace ready") : t("Local workspace")}
             </span>
+            <LanguageSwitcher variant="dropdown" />
             <button
               className="icon-button"
-              aria-label="Search lessons"
+              aria-label={t("Search lessons")}
               onClick={() => setSearchOpen(true)}
             >
               <Search size={18} />
@@ -219,8 +223,8 @@ export default function Layout() {
               className="icon-button"
               aria-label={
                 theme === "light"
-                  ? "Switch to dark theme"
-                  : "Switch to light theme"
+                  ? t("Switch to dark theme")
+                  : t("Switch to light theme")
               }
               onClick={() => setTheme(theme === "light" ? "dark" : "light")}
             >
@@ -229,7 +233,7 @@ export default function Layout() {
             <div className="topbar-divider" />
             <button
               className="top-avatar"
-              aria-label="Open account"
+              aria-label={t("Open account")}
               onClick={() => setAuthOpen(true)}
             >
               {user?.name[0]?.toUpperCase() || "G"}
@@ -242,7 +246,7 @@ export default function Layout() {
               <span>{error}</span>
               <button
                 className="icon-button"
-                aria-label="Dismiss notification"
+                aria-label={t("Dismiss notification")}
                 onClick={() => setError("")}
               >
                 <X size={16} />

@@ -4321,6 +4321,91 @@ summary {
   color: var(--text);
   font-weight: 600;
 }
+/* Compact language dropdown in the top navigation bar. */
+.language-dropdown {
+  position: relative;
+}
+.language-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 24px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  transition:
+    background var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+.language-dropdown-trigger:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.language-dropdown-code {
+  display: none;
+}
+.language-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 185px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.language-dropdown-menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 24px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  font-size: var(--text-xs);
+  color: var(--secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.language-dropdown-menu a:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.language-dropdown-menu a[aria-current="true"] {
+  background: var(--selected);
+  color: var(--primary);
+  font-weight: var(--weight-semibold);
+}
+@media (max-width: 520px) {
+  .language-dropdown-label {
+    display: none;
+  }
+  .language-dropdown-code {
+    display: inline;
+  }
+}
+@media (max-width: 760px) {
+  .language-dropdown-trigger {
+    height: 26px;
+    padding: 0 7px;
+  }
+}
 .sidebar-legal p {
   margin: 0;
   font-size: var(--text-xs);
