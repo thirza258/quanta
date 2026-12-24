@@ -656,7 +656,15 @@
       "evaluation_criteria": [
         {
           "id": "inventory-bound",
-          "text": "On every reported seed the inventory-aware maker's max_abs_inventory is at most 1,000."
+          "text": "On every reported seed the inventory-aware maker's max_abs_inventory is at most 1,000.",
+          "check": {
+            "source": "simulation",
+            "role": "reported",
+            "op": "le",
+            "path": "analytics.participants[kind=avellaneda_stoikov].max_abs_inventory",
+            "value": 1000,
+            "min_links": 5
+          }
         },
         {
           "id": "pnl-vs-baseline",
@@ -664,7 +672,14 @@
         },
         {
           "id": "fresh-seeds",
-          "text": "The reported seeds are disjoint from the tuning seeds."
+          "text": "The reported seeds are disjoint from the tuning seeds.",
+          "check": {
+            "source": "simulation",
+            "op": "disjoint",
+            "path": "seed",
+            "role": "reported",
+            "other_role": "tuning"
+          }
         }
       ],
       "failure_modes": [
@@ -679,6 +694,26 @@
         {
           "doc": "docs/MARKET_SIMULATOR.md",
           "cite": "Market makers"
+        }
+      ],
+      "submission": [
+        {
+          "source": "simulation",
+          "role": "tuning",
+          "text": "The runs you tuned gamma, k and size on.",
+          "min": 1
+        },
+        {
+          "source": "simulation",
+          "role": "baseline",
+          "text": "The symmetric-maker baseline runs.",
+          "min": 1
+        },
+        {
+          "source": "simulation",
+          "role": "reported",
+          "text": "The avellaneda_stoikov runs on fresh seeds you report.",
+          "min": 5
         }
       ]
     },
@@ -758,6 +793,10 @@
         {
           "text": "Compare the auction prints on the tape (venue opening, intraday or closing) with the continuous trades around them.",
           "endpoint": "GET /api/v1/simulator/markets/{simulation_id}/tape"
+        },
+        {
+          "text": "Run the same configuration again without the opening and closing calls (pre_open_s and closing_auction_s at 0), then open both runs side by side on the comparison page: venue volumes, VWAP, spreads and each call's price, volume and rule.",
+          "page": "/simulator/markets/compare"
         }
       ],
       "expected_outputs": [
@@ -846,7 +885,17 @@
       "evaluation_criteria": [
         {
           "id": "controlled",
-          "text": "The two configurations differ only in the stressing agent and the band setting."
+          "text": "The two configurations differ only in the stressing agent and the band setting.",
+          "check": {
+            "source": "simulation",
+            "op": "differ_only_in",
+            "path": "config",
+            "allowed": [
+              "agents[kind=pov]",
+              "market.volatility_band_bps"
+            ],
+            "min_links": 2
+          }
         },
         {
           "id": "interruptions",
@@ -854,7 +903,13 @@
         },
         {
           "id": "no-stop",
-          "text": "Neither run stopped at the event budget (stopped is null), or the stop is reported."
+          "text": "Neither run stopped at the event budget: stopped is null in both.",
+          "check": {
+            "source": "simulation",
+            "op": "is_null",
+            "path": "stopped",
+            "min_links": 2
+          }
         }
       ],
       "failure_modes": [
@@ -869,6 +924,13 @@
         {
           "doc": "docs/MARKET_SIMULATOR.md",
           "cite": "Limits"
+        }
+      ],
+      "submission": [
+        {
+          "source": "simulation",
+          "text": "The calm run and the stressed run.",
+          "min": 2
         }
       ]
     },
@@ -1254,6 +1316,26 @@
         {
           "id": "trial-count",
           "text": "The verdict names the number of trials the deflation counted."
+        },
+        {
+          "id": "grid-size",
+          "text": "The run tried at least 24 strategy configurations, all counted by the deflation.",
+          "check": {
+            "source": "run",
+            "op": "ge",
+            "path": "results.diagnostics.deflated_sharpe.trials",
+            "value": 24
+          }
+        },
+        {
+          "id": "zero-drift",
+          "text": "The synthetic data has zero drift: dataset.params.mu is 0.",
+          "check": {
+            "source": "run",
+            "op": "eq",
+            "path": "spec.experiment.dataset.params.mu",
+            "value": 0
+          }
         }
       ],
       "failure_modes": [
@@ -1268,6 +1350,13 @@
         {
           "doc": "docs/RESEARCH_PLATFORM.md",
           "cite": "Bailey, Borwein, López de Prado & Zhu (2017)"
+        }
+      ],
+      "submission": [
+        {
+          "source": "run",
+          "text": "The completed many-parameter run.",
+          "min": 1
         }
       ]
     },
@@ -1523,11 +1612,37 @@
       "evaluation_criteria": [
         {
           "id": "fixed-inputs",
-          "text": "Only the cost settings differ between the runs."
+          "text": "Only the cost settings differ between the runs.",
+          "check": {
+            "source": "run",
+            "op": "differ_only_in",
+            "path": "spec.experiment",
+            "allowed": [
+              "costs.commission_bps",
+              "costs.slippage_bps"
+            ],
+            "min_links": 3
+          }
         },
         {
           "id": "turnover",
-          "text": "Each level reports turnover next to the net result."
+          "text": "Each cost level is a completed run that records its turnover next to its net result.",
+          "check": {
+            "source": "run",
+            "op": "exists",
+            "path": "summary.metrics.turnover",
+            "min_links": 3
+          }
+        },
+        {
+          "id": "levels",
+          "text": "The runs cover at least three different cost levels.",
+          "check": {
+            "source": "run",
+            "op": "distinct",
+            "path": "spec.experiment.costs",
+            "min_links": 3
+          }
         }
       ],
       "failure_modes": [
@@ -1538,6 +1653,13 @@
         {
           "doc": "docs/RESEARCH_PLATFORM.md",
           "cite": "Transaction-cost stress"
+        }
+      ],
+      "submission": [
+        {
+          "source": "run",
+          "text": "One completed run per cost level, the default and each fork.",
+          "min": 3
         }
       ]
     },
@@ -2094,7 +2216,34 @@
         },
         {
           "id": "attribution",
-          "text": "The per-position P&L of the scenario sums to its total P&L."
+          "text": "The per-position P&L of the scenario sums to its total P&L.",
+          "check": {
+            "source": "risk_report",
+            "op": "sum_close",
+            "path": "results.scenario.positions[*].pnl",
+            "total": "results.scenario.pnl",
+            "tolerance": 1e-09
+          }
+        },
+        {
+          "id": "four-shocks",
+          "text": "The scenario applies at least four shock types.",
+          "check": {
+            "source": "risk_report",
+            "op": "count_ge",
+            "path": "results.scenario.shocks[*]",
+            "value": 4
+          }
+        },
+        {
+          "id": "beyond-var",
+          "text": "The scenario loss exceeds the report's 99% historical VaR, in currency.",
+          "check": {
+            "source": "risk_report",
+            "op": "gt_path",
+            "path": "results.scenario.loss",
+            "other": "results.var.methods.historical.risk[confidence=0.99].var_amount"
+          }
         }
       ],
       "failure_modes": [
@@ -2104,6 +2253,13 @@
         {
           "doc": "docs/RISK_LAB.md",
           "cite": "Shocks and units"
+        }
+      ],
+      "submission": [
+        {
+          "source": "risk_report",
+          "text": "The report computed with your scenario.",
+          "min": 1
         }
       ]
     },
@@ -2687,11 +2843,39 @@
       "evaluation_criteria": [
         {
           "id": "pinned",
-          "text": "The reproduction names the same snapshot version id and SHA-256."
+          "text": "The reproduction names the same snapshot version id and SHA-256.",
+          "check": {
+            "source": "run",
+            "op": "same",
+            "path": "provenance.dataset",
+            "fields": [
+              "version_id",
+              "version_sha256"
+            ],
+            "min_links": 2
+          }
         },
         {
           "id": "identical",
-          "text": "The verdict is identical."
+          "text": "The verdict is identical.",
+          "check": {
+            "source": "run",
+            "role": "reproduction",
+            "op": "eq",
+            "path": "reproduction.verdict",
+            "value": "identical"
+          }
+        },
+        {
+          "id": "snapshot",
+          "text": "The original run read an as-of universe snapshot.",
+          "check": {
+            "source": "run",
+            "role": "original",
+            "op": "eq",
+            "path": "provenance.dataset.kind",
+            "value": "universe_snapshot"
+          }
         }
       ],
       "failure_modes": [
@@ -2705,6 +2889,20 @@
         {
           "doc": "docs/DATA_LAB.md",
           "cite": "Version diff (M5)"
+        }
+      ],
+      "submission": [
+        {
+          "source": "run",
+          "role": "original",
+          "text": "The run on the as-of snapshot.",
+          "min": 1
+        },
+        {
+          "source": "run",
+          "role": "reproduction",
+          "text": "Its reproduction.",
+          "min": 1
         }
       ]
     },

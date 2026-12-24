@@ -1,5 +1,5 @@
 /**
- * The catalogue every page starts from: all 36 courses and all 543 lessons,
+ * The catalogue every page starts from: all 44 courses and all 615 lessons,
  * but only the fields a page needs before a learner opens one of them.
  *
  * The lesson texts, exam questions and case studies live in per-course chunks

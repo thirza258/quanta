@@ -206,8 +206,8 @@ def run(book, flow, count, each=None):
 
 
 def test_the_library_is_the_new_abi_and_records_match_the_c_layouts():
-    assert engine.ABI_VERSION == 4
-    assert engine.library().qs_abi_version() == 4
+    assert engine.ABI_VERSION == 5
+    assert engine.library().qs_abi_version() == 5
     # Every C field is int64: the struct sizes the engine static_asserts.
     sizes = {Event: 80, Report: 112, Top: 56, Level: 40, Order: 96, Account: 40, Stats: 64}
     for record, size in sizes.items():

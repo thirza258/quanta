@@ -90,6 +90,16 @@ export default function Explorer() {
       cell: (b) =>
         b.volume.toLocaleString("en-US", { maximumFractionDigits: 2 }),
     },
+    ...(s?.ingestion_time === "bar"
+      ? [
+          {
+            key: "ingested_at",
+            header: "Ingested",
+            value: (b: Bar) => b.ingested_at ?? "",
+            cell: (b: Bar) => b.ingested_at?.replace("+00:00", "Z") ?? "—",
+          },
+        ]
+      : []),
   ];
   return (
     <>
@@ -209,6 +219,18 @@ export default function Explorer() {
                   <section className="dl-panel">
                     <h2>Methodology</h2>
                     <p className="dl-muted">{s.methodology}</p>
+                    {s.ingestion_time === "version" && s.received_at ? (
+                      <p className="dl-muted">
+                        Ingestion time: these bars have no receipts, so each
+                        counts as received with its version at{" "}
+                        {s.received_at.replace("+00:00", "Z")}.
+                      </p>
+                    ) : s.ingestion_time === "bar" ? (
+                      <p className="dl-muted">
+                        Ingestion time: each bar keeps the time Quanta first
+                        received it (the Ingested column).
+                      </p>
+                    ) : null}
                   </section>
                   <section className="dl-panel">
                     <h2>Actions applied ({s.applied_actions.length})</h2>

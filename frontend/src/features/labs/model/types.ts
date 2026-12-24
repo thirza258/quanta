@@ -27,6 +27,8 @@ export type ExerciseSummary = {
   prerequisites: string[];
   /** A backend test runs the exercise end to end. */
   verified: boolean;
+  /** How many criteria a challenge grades against linked results. */
+  graded?: number;
 };
 
 export type ExerciseListing = {
@@ -60,7 +62,64 @@ export type ExerciseStep = {
   query?: JsonObject | null;
 };
 
-export type Criterion = { id: string; text: string };
+/** A criterion's automatic test against linked results (services/lab_grading.py). */
+export type Check = {
+  source: ResultSource;
+  op: string;
+  path: string;
+  role?: string | null;
+  value?: number | string | boolean | null;
+  total?: string | null;
+  other?: string | null;
+  allowed?: string[];
+  other_role?: string | null;
+  fields?: string[];
+  min_links?: number;
+  tolerance?: number;
+};
+
+export type Criterion = { id: string; text: string; check?: Check | null };
+
+/** The kinds of result a challenge can be graded against. */
+export type ResultSource = "simulation" | "run" | "risk_report";
+
+/** A result a challenge asks the learner to link, under a role. */
+export type SubmissionSlot = {
+  source: ResultSource;
+  role?: string | null;
+  text: string;
+  min: number;
+};
+
+export type EvaluationLink = {
+  source: ResultSource;
+  id: string;
+  role?: string | null;
+};
+
+export type CriterionStatus = "pass" | "fail" | "missing" | "self";
+
+export type EvaluationCriterion = {
+  id: string;
+  text: string;
+  status: CriterionStatus;
+  detail: string;
+  check?: Check;
+};
+
+export type Evaluation = {
+  id: string;
+  exercise_id: string;
+  lab: LabId;
+  catalogue_version: number;
+  status: "passed" | "failed" | "incomplete";
+  links: EvaluationLink[];
+  criteria: EvaluationCriterion[];
+  counts: Record<CriterionStatus, number>;
+  synthetic: true;
+  note: string;
+  created_at: string;
+};
 
 /** A section of the repository's docs: `cite` appears verbatim in `doc`. */
 export type Reference = { doc: string; cite: string; note?: string };
@@ -86,5 +145,7 @@ export type Exercise = {
   constraints?: string[];
   /** The backend test that runs this exercise, as `path::function`. */
   verified_by?: string | null;
+  /** Challenge mode: the results to link for automatic grading. */
+  submission?: SubmissionSlot[];
   synthetic?: true;
 };

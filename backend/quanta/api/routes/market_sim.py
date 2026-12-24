@@ -19,7 +19,7 @@ from quanta.core.limits import limiter
 from quanta.db.models import User
 from quanta.db.session import get_session
 from quanta.domain.marketsim.config import SimulationConfig
-from quanta.services import labjobs
+from quanta.services import labjobs, model_signals
 from quanta.services import market_sim as service
 
 router = APIRouter(prefix="/api/v1/simulator/markets", tags=["Market simulator"])
@@ -34,6 +34,24 @@ def _limit(request: Request, user: User | None):
 def defaults():
     """The default configuration, the agent kinds, the hard limits and the refusal codes."""
     return service.defaults()
+
+
+@router.post("/signal-agent")
+def signal_agent(
+    payload: model_signals.FromModel,
+    request: Request,
+    account: str = Depends(owner),
+    user: User | None = Depends(auth.optional_user),
+    db: Session = Depends(get_session),
+):
+    """A `signal` agent that replays a registered model version's positions.
+
+    The version must be the caller's and in Staging or Production-ready (PRD §6.2E:
+    staging is "available for controlled simulation"); otherwise 404 or 409. Its
+    strategy runs in the sandbox on the dataset version it was trained on, and the
+    answer is an agent configuration to add to a simulation: it stores no simulation."""
+    _limit(request, user)
+    return model_signals.signal_agent(db, account, payload)
 
 
 @router.post("", status_code=201)

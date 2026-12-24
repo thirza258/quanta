@@ -1,4 +1,4 @@
-# ruff: noqa: E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
+# ruff: noqa: E702, E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
 """Independent recomputation of the alt-data-nlp lessons (34.1-34.9).
 
 Each expected figure is computed from its definition with numpy or scipy, not copied from the
@@ -50,6 +50,13 @@ def _independent_34_1():
     out["Threshold -5% F1:"] = 2 * prec * rec / (prec + rec)
     out["Threshold -5% SE of precision:"] = np.sqrt(prec * (1 - prec) / (tp + fp))
     out["Flag-everything baseline F1:"] = 2 * 0.6 * 1.0 / 1.6
+    # Doc B with its two impairment hits removed (an accounting-policy sentence).
+    b_counts = docs["B"][0].copy()
+    b_counts[5] = 0.0
+    neg_weights = docs["B"][0] * idf * (sign < 0)
+    out["Impairment share of Doc B negative weight percent:"] = neg_weights[5] / neg_weights.sum() * 100
+    out["Boilerplate removed, Doc B tf-idf tone percent:"] = float((sign * idf) @ b_counts) / 400 * 100
+    out["Boilerplate removed, Doc B net tone percent:"] = float(sign @ b_counts) / 400 * 100
     return out
 
 
@@ -66,7 +73,19 @@ def _independent_34_2():
     rel = 1 / np.sqrt(2 * (len(peers) - 1))
     e1, e2 = 4 / 20, 9 / 18
     se = np.sqrt(e1 * (1 - e1) / 20 + e2 * (1 - e2) / 18)
+    # Q2 counts [positive, negative, words] by role, and the misattributed analyst chunk.
+    analysts, mgmt, chunk = np.array([8, 30, 1200.0]), np.array([24, 34, 2000.0]), np.array([1, 12, 300.0])
+    bad_m, bad_a = mgmt + chunk, analysts - chunk
+    t_bad_m = (bad_m[0] - bad_m[1]) / bad_m[2] * 100
+    t_bad_a = (bad_a[0] - bad_a[1]) / bad_a[2] * 100
+    mg1 = tone(33, 20, 1900)
     return {
+        "Diarisation error, Q2 management tone percent:": t_bad_m,
+        "Diarisation error, Q2 analyst tone percent:": t_bad_a,
+        "Diarisation error, Q2 tone gap, points:": t_bad_m - t_bad_a,
+        "Diarisation error, change in management tone, points:": t_bad_m - mg1,
+        "True change in management tone, points:": (mgmt[0] - mgmt[1]) / mgmt[2] * 100 - mg1,
+        "Diarisation error, misattributed Q&A words percent:": chunk[2] / (analysts[2] + mgmt[2]) * 100,
         "Q1 presentation tone percent:": tone(60, 24, 2400),
         "Q2 Q&A tone percent:": tone(32, 64, 3200),
         "Change in Q&A tone, points:": d_qa,
@@ -94,7 +113,20 @@ def _independent_34_3():
     cos = a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
     jac = np.sum((a > 0) & (b > 0)) / np.sum((a > 0) | (b > 0))
     s = 2 * 31 / (40 + 46)
+    from scipy.spatial import distance
+    terms = ["supply", "customer", "tariff", "litigation", "cyber", "liquidity", "competition", "regulation"]
+    # The lost paragraph: all 6 tariff hits, and the 3 cyber and 5 liquidity hits added this year.
+    b_tar = np.where(np.array(terms) == "tariff", 0.0, b)
+    b_cut = np.where(np.isin(terms, ["tariff", "cyber", "liquidity"]), a, b)
+    used_a = {t for t, x in zip(terms, a) if x > 0}
+    used_cut = {t for t, x in zip(terms, b_cut) if x > 0}
     return {
+        "Truncated, tariff terms lost, cosine:": 1 - distance.cosine(a, b_tar),
+        "Truncated, whole new paragraph lost, cosine:": 1 - distance.cosine(a, b_cut),
+        "Truncated, whole new paragraph lost, Jaccard:": len(used_a & used_cut) / len(used_a | used_cut),
+        "Term hits, last year:": float(a.sum()),
+        "Term hits, truncated this year:": float(b_cut.sum()),
+        "Term hits, full this year:": float(b.sum()),
         "Dot product:": float(a @ b),
         "Norm of last year:": np.linalg.norm(a),
         "Norm of this year:": np.linalg.norm(b),
@@ -122,7 +154,19 @@ def _independent_34_4():
     C = (E @ E.T) / np.outer(n, n)
     cq = E @ q / (n * np.linalg.norm(q))
     months = np.arange(2019 * 12 + 1, 2023 * 12 + 13)
+    theta = np.arctan2(0.6, 0.8)
+    R = np.array([[np.cos(theta), -np.sin(theta), 0.0], [np.sin(theta), np.cos(theta), 0.0], [0.0, 0.0, 1.0]])
+    q2 = R @ q
+    c2 = E @ q2 / (n * np.linalg.norm(q2))
+    both = (E @ R.T)[0] @ q2 / (n[0] * np.linalg.norm(q2))
     return {
+        "Drifted query, cosine to stored e1:": c2[0],
+        "Drifted query, cosine to stored e2:": c2[1],
+        "Drifted query, cosine to stored e3:": c2[2],
+        "Drifted query, cosine to stored e4:": c2[3],
+        "Drifted query, top match: e": float(np.argmax(c2) + 1),
+        "Both on the new revision, cosine to e1:": both,
+        "Same query text, cosine between revisions:": q @ q2 / (np.linalg.norm(q) * np.linalg.norm(q2)),
         "Cosine e1-e2:": C[0, 1],
         "Cosine e1-e3:": C[0, 2],
         "Cosine e1-e4:": C[0, 3],
@@ -158,7 +202,28 @@ def _independent_34_5():
     prec = tp / cm.sum(axis=0)
     rec = tp / cm.sum(axis=1)
     f1 = 2 * prec * rec / (prec + rec)
+    def with_copies(j):
+        # Score the test set with four extra copies of headline j, as a deduplication failure would.
+        Xd = np.vstack([X, np.repeat(X[j:j + 1], 4, axis=0)])
+        yd = np.concatenate([y, np.repeat(y[j], 4)])
+        Zd = Xd @ W.T + b
+        Pd = np.exp(Zd - Zd.max(axis=1, keepdims=True))
+        Pd /= Pd.sum(axis=1, keepdims=True)
+        pred_d = Pd.argmax(axis=1)
+        cmd = np.zeros((3, 3))
+        np.add.at(cmd, (yd, pred_d), 1)
+        macro = (2 * np.diag(cmd) / (cmd.sum(axis=0) + cmd.sum(axis=1))).mean()
+        return macro, np.trace(cmd) / len(yd), np.mean(Pd.max(axis=1) > 0.7) * 100
+
+    m1, a1, c1 = with_copies(0)
+    m4, a4, c4 = with_copies(3)
     return {
+        "Four copies of H1, test items:": 10.0,
+        "Four copies of H1, macro-F1:": m1,
+        "Four copies of H1, accuracy:": a1,
+        "Four copies of H1, coverage at 0.7 percent:": c1,
+        "Four copies of H4, macro-F1:": m4,
+        "Four copies of H4, accuracy:": a4,
         "H1 probabilities:": P[0, 2],
         "H4 probabilities:": P[3, 2],
         "H6 probabilities:": P[5, 2],
@@ -201,6 +266,25 @@ def _independent_34_6():
     out["S2 shock, full graph total C percent:"] = e2[4] * 100
     out["S2 shock, graph as of 2024 total D percent:"] = e3[3] * 100
     out["S2 shock, graph as of 2024 total C percent:"] = e3[4] * 100
+    # Joint law of (name, country, industry) agreement among non-matches: given a shared name,
+    # country agrees 0.9 and industry 0.8; given different names, rates chosen so the field
+    # marginals stay at u = (0.01, 0.20, 0.10).
+    joint = np.zeros((2, 2, 2))
+    c0, i0 = (0.20 - 0.01 * 0.9) / 0.99, (0.10 - 0.01 * 0.8) / 0.99
+    for nm, cn, ind in np.ndindex(2, 2, 2):
+        pc, pi = (0.9, 0.8) if nm else (c0, i0)
+        joint[nm, cn, ind] = (0.01 if nm else 0.99) * (pc if cn else 1 - pc) * (pi if ind else 1 - pi)
+    assert np.allclose([joint[1].sum(), joint[:, 1].sum(), joint[:, :, 1].sum()], [0.01, 0.20, 0.10])
+    lr = np.prod(m) / joint[1, 1, 1]
+    post = (0.02 / 0.98) * lr / (1 + (0.02 / 0.98) * lr)
+    out["Dependent fields, country rate if names differ percent:"] = c0 * 100
+    out["Dependent fields, industry rate if names differ percent:"] = i0 * 100
+    out["Full agreement among non-matches, independence percent:"] = np.prod(u) * 100
+    out["Full agreement among non-matches, dependent fields percent:"] = joint[1, 1, 1] * 100
+    out["Dependent fields, ratio of full-agreement rates:"] = joint[1, 1, 1] / np.prod(u)
+    out["Dependent fields, P1 weight:"] = np.log2(lr)
+    out["Dependent fields, P1 posterior match probability:"] = post
+    out["Dependent fields, P1 non-match share percent:"] = (1 - post) * 100
     return out
 
 
@@ -230,6 +314,27 @@ def _independent_34_7():
     out["Lead-lag correlation:"] = r
     out["Lead-lag SE:"] = se
     out["Lead-lag t:"] = r / se
+    # Error covariance of (official, lights) with SDs 1 and 3 and correlation 0.5.
+    from scipy import optimize
+
+    def cov_matrix(corr):
+        return np.array([[1.0, corr * 3.0], [corr * 3.0, 9.0]])
+
+    def best_weights(corr):
+        inv = np.linalg.inv(cov_matrix(corr))
+        return inv @ np.ones(2) / (np.ones(2) @ inv @ np.ones(2))
+
+    sig = cov_matrix(0.5)
+    w = np.array([0.9, 0.1])
+    wb = best_weights(0.5)
+    out["Composite error variance, uncorrelated assumption:"] = w @ cov_matrix(0.0) @ w
+    out["Correlated errors, true composite error variance:"] = w @ sig @ w
+    out["Correlated errors, true composite error SD:"] = np.sqrt(w @ sig @ w)
+    out["Correlated errors, best weight on lights:"] = wb[1]
+    out["Correlated errors, best composite error SD:"] = np.sqrt(wb @ sig @ wb)
+    out["Correlation above which any lights weight hurts:"] = optimize.brentq(lambda c: best_weights(c)[1], 0.0, 0.9)
+    out["Gap SD, uncorrelated errors:"] = np.sqrt(np.array([1, -1]) @ cov_matrix(0.0) @ np.array([1, -1]))
+    out["Gap SD, correlation 0.5:"] = np.sqrt(np.array([1, -1]) @ sig @ np.array([1, -1]))
     return out
 
 
@@ -241,7 +346,19 @@ def _independent_34_8():
     se = np.sqrt(pre.var(ddof=1) / 12 + post.var(ddof=1) / 12)
     lags = np.array([3, 4, 3, 5, 4, 12, 3, 4, 6, 4])
     scores = np.array([2, 2, 1, 2, 0, 1, 2, 1])
+    # With n exchangeable continuous lags, U = F(max of n) has density n u^(n-1) (Beta(n, 1)).
+    from scipy import integrate
+
+    n = len(lags)
+    p_next = integrate.quad(lambda x: (1 - x) * n * x ** (n - 1), 0, 1)[0]
+    p_none_52 = integrate.quad(lambda x: x ** 52 * n * x ** (n - 1), 0, 1)[0]
+    needed = next(k for k in range(1, 1000)
+                  if integrate.quad(lambda x: (1 - x) * k * x ** (k - 1), 0, 1)[0] <= 0.01 + 1e-9)
     return {
+        "Chance the next delivery exceeds every observed lag percent:": p_next * 100,
+        "Expected late deliveries in 52 weeks:": 52 * p_next,
+        "Chance of at least one late delivery in 52 weeks percent:": (1 - p_none_52) * 100,
+        "Observed lags needed for a 1% chance:": float(needed),
         "Backfilled share of first-year rows percent:": 30.0,
         "Sharpe ratio, as first seen:": 0.35,
         "Sharpe ratio, backfilled history:": 0.80,
@@ -278,7 +395,36 @@ def _independent_34_9():
     sig_n = sign * ab[idx, naive + 1]
     signed_n = sign * (ab[idx, naive] + ab[idx, naive + 1])
     se = signed.std(ddof=1) / 2
+    # Clock error: receipts shift 5 hours earlier; recompute availability with real timestamps.
+    import datetime as dt
+
+    base = dt.datetime(2030, 1, 1)                      # day k at base + k days (a winter week)
+    pub = [(2, 10, 15), (3, 17, 40), (5, 8, 5), (4, 14, 0)]
+    rec = [(2, 10, 18), (3, 17, 42), (5, 8, 7), (4, 16, 45)]
+
+    def stamp(t):
+        return base + dt.timedelta(days=t[0], hours=t[1], minutes=t[2])
+
+    def first_day(when):
+        cut = dt.timedelta(hours=15, minutes=45)
+        k = (when - base).days
+        return k if when - (base + dt.timedelta(days=k)) <= cut else k + 1
+
+    true_av = [max(stamp(p), stamp(r)) + dt.timedelta(minutes=5) for p, r in zip(pub, rec)]
+    bad_av = [max(stamp(p), stamp(r) - dt.timedelta(hours=5)) + dt.timedelta(minutes=5) for p, r in zip(pub, rec)]
+    d_bad = np.array([first_day(a) for a in bad_av])
+    decision = [base + dt.timedelta(days=int(k), hours=15, minutes=45) for k in d_bad]
+    gaps = [(stamp(p) - (stamp(r) - dt.timedelta(hours=5))).total_seconds() / 60 for p, r in zip(pub, rec)]
     return {
+        "Clock error, E4 trading day of day 0:": float(d_bad[3]),
+        "Clock error, E4 signal return percent:": sign[3] * ab[3, d_bad[3] + 1],
+        "Clock error, mean signal return percent:": np.mean(sign * ab[idx, d_bad + 1]),
+        "Clock error, mean signed CAR percent:": np.mean(sign * (ab[idx, d_bad] + ab[idx, d_bad + 1])),
+        "Clock error, violations the test reports:": float(sum(c < a for c, a in zip(decision, bad_av))),
+        "Clock error, violations against true times:": float(sum(c < a for c, a in zip(decision, true_av))),
+        "Clock error, receipts stamped before publication:": float(sum(g > 0 for g in gaps)),
+        "Clock error, shortest such gap, minutes:": min(gaps),
+        "Clock error, longest such gap, minutes:": max(gaps),
         "E1 two-day CAR percent:": car[0],
         "E2 two-day CAR percent:": car[1],
         "E3 two-day CAR percent:": car[2],

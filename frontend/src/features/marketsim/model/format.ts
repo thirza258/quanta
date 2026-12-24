@@ -73,5 +73,6 @@ export const KIND_LABELS: Record<string, string> = {
   momentum: "Momentum",
   mean_reversion: "Mean reversion",
   retail: "Retail flow",
+  signal: "Signal schedule (external or model)",
   user: "Your orders (scripted)",
 };

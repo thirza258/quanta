@@ -25,7 +25,7 @@ import numpy as np
 
 from quanta.domain.errors import DomainError
 
-ABI_VERSION = 4  # 4: qs_book_config gained self_trade
+ABI_VERSION = 5  # 4: qs_book_config gained self_trade; 5: qs_auction_uncross
 _NAME = "libquanta_sim.dylib" if sys.platform == "darwin" else "libquanta_sim.so"
 LIBRARY = Path(__file__).resolve().parents[2] / "engine" / "build" / _NAME
 EASTERN = ZoneInfo("America/New_York")
@@ -117,6 +117,7 @@ _SIGNATURES = {
     "qs_book_accounts": ([_P, _P, _I64, _P], ctypes.c_int),
     "qs_book_save": ([_P, _P, ctypes.c_size_t, _P], ctypes.c_int),
     "qs_book_load": ([_P, ctypes.c_size_t, _P], ctypes.c_int),
+    "qs_auction_uncross": ([_P, _I64, _I64, _I64, _P, _P, _P, _P, _P], ctypes.c_int),
 }
 
 

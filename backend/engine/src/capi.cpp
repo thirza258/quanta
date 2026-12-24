@@ -8,6 +8,7 @@
 
 #include "../include/quanta_sim.h"
 #include "analytics.hpp"
+#include "auction.hpp"
 #include "common.hpp"
 #include "decimal.hpp"
 #include "engine.hpp"
@@ -323,6 +324,54 @@ int qs_book_load(const uint8_t* log, size_t length, qs_book** book) {
     *book = nullptr;
     const std::string_view bytes(reinterpret_cast<const char*>(log), length);
     *book = new qs_book{quanta::orderbook::Book::load(bytes)};
+  });
+}
+
+int qs_auction_uncross(const int64_t* orders, int64_t count, int64_t tick, int64_t reference,
+                       int64_t* summary, int64_t* allocations, int64_t* pairs,
+                       int64_t* residual, int64_t* counts) {
+  return guarded([&] {
+    quanta::require(count >= 0 && count <= (int64_t{1} << 20),
+                    "a call book holds at most 1048576 orders");
+    quanta::require(count == 0 || orders != nullptr, "the orders buffer is missing");
+    quanta::require(summary != nullptr && counts != nullptr,
+                    "the summary or counts buffer is missing");
+    quanta::require(count == 0 || (allocations != nullptr && pairs != nullptr && residual != nullptr),
+                    "an output buffer is missing");
+    std::vector<quanta::auction::CallOrder> book(static_cast<std::size_t>(count));
+    for (int64_t i = 0; i < count; ++i) {
+      const int64_t* row = orders + 5 * i;
+      book[static_cast<std::size_t>(i)] = {row[0], row[1], row[2], row[3], row[4]};
+    }
+    const auto result = quanta::auction::uncross(book, tick, reference);
+    // Every row count is bounded by the order count: an order is allocated
+    // and left open at most once, and pairing two queues of a and b orders
+    // prints at most a + b - 1 times.
+    quanta::require(static_cast<int64_t>(result.allocations.size()) <= count &&
+                        static_cast<int64_t>(result.pairs.size()) <= count &&
+                        static_cast<int64_t>(result.residual.size()) <= count,
+                    "the uncross produced more rows than orders");
+    summary[0] = result.crossed ? 1 : 0;
+    summary[1] = result.price;
+    summary[2] = result.volume;
+    summary[3] = result.imbalance;
+    summary[4] = static_cast<int64_t>(result.rule);
+    for (std::size_t i = 0; i < result.allocations.size(); ++i) {
+      allocations[2 * i] = result.allocations[i].key;
+      allocations[2 * i + 1] = result.allocations[i].quantity;
+    }
+    for (std::size_t i = 0; i < result.pairs.size(); ++i) {
+      pairs[3 * i] = result.pairs[i].buy;
+      pairs[3 * i + 1] = result.pairs[i].sell;
+      pairs[3 * i + 2] = result.pairs[i].quantity;
+    }
+    for (std::size_t i = 0; i < result.residual.size(); ++i) {
+      residual[2 * i] = result.residual[i].key;
+      residual[2 * i + 1] = result.residual[i].quantity;
+    }
+    counts[0] = static_cast<int64_t>(result.allocations.size());
+    counts[1] = static_cast<int64_t>(result.pairs.size());
+    counts[2] = static_cast<int64_t>(result.residual.size());
   });
 }
 

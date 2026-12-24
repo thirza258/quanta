@@ -99,7 +99,7 @@ export const learningResources: LearningResource[] = [
       "A practical forecasting textbook covering time-series graphics, decomposition, exponential smoothing, ARIMA, regression and forecast evaluation, with exercises in every chapter.",
     access: "Free online textbook.",
     url: "https://otexts.com/fpp3/",
-    courses: ["econometrics", "statistical-foundations"],
+    courses: ["econometrics", "statistical-foundations", "advanced-time-series"],
   },
   {
     id: "isl",
@@ -220,7 +220,7 @@ export const learningResources: LearningResource[] = [
       "An accessible guide to research designs that separate cause from correlation: instrumental variables, difference-in-differences, regression discontinuity and more.",
     access: "Free online edition.",
     url: "https://mixtape.scunning.com/",
-    courses: ["econometrics"],
+    courses: ["econometrics", "causal-inference-finance"],
   },
   {
     id: "tidy-finance",
@@ -469,7 +469,7 @@ export const learningResources: LearningResource[] = [
       "Regression, robust covariance, time-series models and statistical tests in Python, with worked examples that match the econometrics lessons.",
     access: "Free documentation.",
     url: "https://www.statsmodels.org/stable/index.html",
-    courses: ["econometrics", "statistical-foundations"],
+    courses: ["econometrics", "statistical-foundations", "stat-arb-ii"],
   },
   {
     id: "quantlib",
@@ -483,7 +483,7 @@ export const learningResources: LearningResource[] = [
       "A free, open-source library for modelling, pricing and risk management of financial instruments, useful for going beyond the equities focus of Quanta.",
     access: "Free and open source.",
     url: "https://www.quantlib.org/",
-    courses: [],
+    courses: ["commodity-quant", "fx-international", "financial-risk-engineering"],
   },
   {
     id: "fred",
@@ -553,7 +553,7 @@ export const learningResources: LearningResource[] = [
       "Preprints across portfolio management, trading and microstructure, statistical finance and risk. Many research extensions in Quanta's lessons cite papers from here.",
     access: "Free preprints.",
     url: "https://arxiv.org/archive/q-fin",
-    courses: ["strategy-lab", "algorithm-evaluation"],
+    courses: ["strategy-lab", "algorithm-evaluation", "research-reproducibility", "bayesian-quant-finance"],
   },
   {
     id: "shiller-data",

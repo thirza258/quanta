@@ -10,6 +10,7 @@ import {
   userActionTemplate,
   userTemplate,
 } from "@/features/marketsim/model/config";
+import { FromModel } from "@/features/marketsim/components/FromModel";
 import { KIND_LABELS } from "@/features/marketsim/model/format";
 import { orderTypeLabel } from "@/features/marketsim/model/orders";
 import type {
@@ -20,6 +21,7 @@ import type {
   UserAction,
   UserConfig,
 } from "@/features/marketsim/model/types";
+import { useState, type ReactNode } from "react";
 
 const RESTING = [
   "limit",
@@ -59,6 +61,7 @@ const ORDER_TYPES = [
 ];
 const NULLABLE = new Set([
   "seed",
+  "max_loss",
   "static_band_bps",
   "volatility_band_bps",
   "circuit_breaker_bps",
@@ -66,6 +69,7 @@ const NULLABLE = new Set([
 ]);
 const UNITS: Record<string, string> = {
   capital: "currency",
+  max_loss: "fraction of capital",
   interval_ms: "ms",
   data_delay_ms: "ms",
   reaction_delay_ms: "ms",
@@ -146,6 +150,17 @@ function FieldInput({
       </label>
     );
   }
+  // A signal agent's target schedule: [{"at_ms": …, "target": …}, …] as JSON.
+  if (Array.isArray(value) && value.some((v) => typeof v === "object"))
+    return <JsonField label={label} value={value} onChange={onChange} />;
+  // Where a schedule came from (a registered model version): shown, not edited.
+  if (value !== null && typeof value === "object" && !Array.isArray(value))
+    return (
+      <div className="dl-wide">
+        {label}
+        <pre className="ms-source">{JSON.stringify(value, null, 2)}</pre>
+      </div>
+    );
   if (Array.isArray(value))
     return (
       <label className="dl-wide">
@@ -180,6 +195,37 @@ function FieldInput({
         placeholder={name === "seed" ? "derived from the run seed" : undefined}
         onChange={onChange}
       />
+    </label>
+  );
+}
+
+/** A JSON value edited as text; kept as typed until it parses. */
+function JsonField({
+  label,
+  value,
+  onChange,
+}: {
+  label: ReactNode;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <label className="dl-wide">
+      {label} <span className="rl-unit">(JSON)</span>
+      <textarea
+        rows={6}
+        defaultValue={JSON.stringify(value)}
+        onBlur={(e) => {
+          try {
+            onChange(JSON.parse(e.target.value));
+            setError(null);
+          } catch {
+            setError("Not valid JSON: the previous value is kept.");
+          }
+        }}
+      />
+      {error ? <span className="dl-error">{error}</span> : null}
     </label>
   );
 }
@@ -484,6 +530,12 @@ export function ConfigEditor({
               </select>
             </label>
           </div>
+          <FromModel
+            config={config}
+            onAdd={(agent) =>
+              onChange({ ...config, agents: [...config.agents, agent] })
+            }
+          />
           {config.agents.map((agent, index) => (
             <details key={index}>
               <summary>
@@ -506,7 +558,9 @@ export function ConfigEditor({
                 </button>
               </summary>
               <div className="dl-form" style={{ marginTop: "var(--space-2)" }}>
-                {Object.entries(agent)
+                {/* Every agent may carry a loss limit (risk tolerance); unset, it is
+                    left out of the stored configuration. */}
+                {Object.entries({ ...agent, max_loss: agent.max_loss ?? null })
                   .filter(([key]) => key !== "kind")
                   .map(([key, value]) => (
                     <FieldInput

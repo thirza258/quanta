@@ -92,8 +92,14 @@ Every observation distinguishes the four PRD §8.2 A times. They are ISO-8601 st
 | --- | --- | --- |
 | Event time | When the thing happened | `event_time` of an observation (the end of the quarter it describes); a bar's session date; an action's `ex_date` |
 | Publication time | When it became public | `published_at` of every action, observation, ticker interval and membership event; a bar's session close |
-| Ingestion time | When Quanta received it | `ingested_at` (optional). Breaks ties between revisions published at the same instant |
+| Ingestion time | When Quanta received it | `ingested_at` (optional). Breaks ties between revisions published at the same instant. Ingested bars keep theirs in the version's receipts file (below); a bar without one was received when its version was created |
 | Effective time | When it starts to apply | `effective_at` of observations (optional) and membership events; the start of an action's `ex_date` |
+
+**Bar receipts.** An ingested bar's ingestion time is kept in a receipts file beside the bars, not in the bars file: it describes when Quanta received the bar, not the market, so it stays out of the bars' SHA-256 and every version digest. The same rows ingested at two different times are therefore the same content, and a repeated file still registers nothing.
+- **Where.** `datasetversion.meta.bars.receipts` names the file (`sha256`, `rows`, `size`): one row per bar with `security_id`, `time` and `ingested_at`. Collection, quotas, restores and backups count it with the version's other files.
+- **First receipt.** A bar repeated unchanged from the latest version (same session and values) keeps the time it was first received. A revised or new bar is stamped with the time Quanta read its page.
+- **Without receipts.** Fixture stores, stream sinks and versions ingested before receipts have none. Their bars count as received at the version's creation time.
+- **Reading.** The series endpoint returns `ingestion_time` (`bar` or `version`) and `received_at` (the version's creation time). With `bar`, each bar carries its own `ingested_at`. The Data Lab explorer shows them in an Ingested column.
 
 **The visibility rule** is M1's `pit.visible`: a record is visible at instant `at` when `published_at <= at` and, if it has one, `effective_at <= at`. Among visible revisions of the same fact, `pit.as_of` returns the latest publication, with ties broken by ingestion time. A revision therefore supersedes the original only from its own publication, even though it describes the same earlier event.
 

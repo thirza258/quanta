@@ -132,6 +132,11 @@ BAR_TYPES = {
 SNAPSHOT_TYPES = {"security_id": "VARCHAR", "ticker": "VARCHAR", **BAR_TYPES, "volume": "DOUBLE"}
 # Uploaded volumes may be fractional (crypto, FX), and are kept as given.
 INGESTED_TYPES = {**BAR_TYPES, "volume": "DOUBLE"}
+# A bar's own ingestion time (PRD 8.2A) is kept beside the bars, in a receipts file of
+# its own: ingestion time describes when Quanta received a bar, not the market, so it
+# stays out of the bars file and of every content digest. A version without receipts (a
+# fixture, or one ingested before receipts) counts as received when it was created.
+RECEIPT_TYPES = {"security_id": "VARCHAR", "time": "DATE", "ingested_at": "VARCHAR"}
 TRADING = "trading_bars"
 USER_SUPPLIED = "user_supplied"
 # Retained dataset bytes per owner (M5). Read at call time, so a deployment can change
@@ -822,6 +827,7 @@ def series(
         adjusted = corporate_actions.adjust(bars, actions, view, at, related)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    received, source = bar_ingestion_times(version, security_id)
     history = _rows(db, SymbolHistory, dataset_id, security_id=security_id)
     return _labelled(
         dataset,
@@ -837,7 +843,15 @@ def series(
             "actions": corporate_actions.visible_actions(actions, at),
             "delisting": adjusted["delisting"],
             "factors": adjusted["factors"],
-            "bars": adjusted["bars"],
+            # PRD 8.2A: a version without receipts was received at its creation time.
+            "ingestion_time": source,
+            "received_at": version.created_at,
+            "bars": [
+                {**bar, "ingested_at": received.get(bar["time"], version.created_at)}
+                for bar in adjusted["bars"]
+            ]
+            if source == "bar"
+            else adjusted["bars"],
         },
     )
 
@@ -1550,6 +1564,46 @@ def _add_reference_rows(db: Session, dataset_id: str, reference: dict) -> None:
             db.add(SymbolHistory(dataset_id=dataset_id, **{**interval, "valid_to": start}))
 
 
+def _receipts(version: DatasetVersion) -> dict | None:
+    """A store version's receipts file (each bar's ingestion time), or None."""
+    bars = (version.meta or {}).get("bars")
+    found = bars.get("receipts") if isinstance(bars, dict) else None
+    return found if isinstance(found, dict) and found.get("sha256") else None
+
+
+def _bar_key(bar: dict) -> tuple:
+    """A bar's identity for its first receipt: the same values on the same session."""
+    return tuple(bar.get(field) for field in INGESTED_TYPES)
+
+
+def _bar_receipts(version: DatasetVersion) -> dict[tuple, str]:
+    """When each bar of `version` was first received: its receipt, or the version's time."""
+    try:
+        bars = _read(version.meta["bars"]["sha256"], INGESTED_TYPES)
+        kept = _receipts(version)
+        if kept is None:
+            return {_bar_key(b): version.created_at for b in bars}
+        times = {(r["security_id"], r["time"]): r["ingested_at"] for r in _read(
+            kept["sha256"], RECEIPT_TYPES
+        )}
+    except artifacts.ContentNotRetained, artifacts.ContentMismatch:
+        return {}
+    return {
+        _bar_key(b): times.get((b["security_id"], b["time"])) or version.created_at for b in bars
+    }
+
+
+def bar_ingestion_times(version: DatasetVersion, security_id: str) -> tuple[dict[str, str], str]:
+    """Each session's ingestion time for one security, and where it comes from: `bar`
+    (the version's receipts) or `version` (its creation time: every fixture, and bars
+    ingested before receipts were kept)."""
+    kept = _receipts(version)
+    if kept is None:
+        return {}, "version"
+    rows = _read(kept["sha256"], RECEIPT_TYPES, security_id)
+    return {r["time"]: r["ingested_at"] for r in rows if r["ingested_at"]}, "bar"
+
+
 def register_ingested(
     db: Session,
     owner: str,
@@ -1589,7 +1643,8 @@ def register_ingested(
     carried = _layers(existing[-1][1]) if existing else {}
     base_sha = _with_layers(raw_base, carried)
     version_sha = _version_digest(base_sha, added)
-    # The newest version holding this content: a restore, when one repeated it.
+    # The newest version holding this content: a restore, when one repeated it. Its
+    # receipts stand: a repeated file is not received again.
     for link, version in reversed(existing):
         if content_sha256(version) == version_sha:
             return {
@@ -1600,6 +1655,23 @@ def register_ingested(
                 "unchanged": True,
             }
     ensure_room(db, owner, len(bars_bytes), sha=bars_sha, exclude_job=job_id)
+    # Bars stamped with the time Quanta read them get receipts; a bar repeated unchanged
+    # from the latest version keeps the time it was first received.
+    receipts, receipts_bytes = None, b""
+    if any(bar.get("ingested_at") for bar in bars):
+        first = _bar_receipts(existing[-1][1]) if existing else {}
+        stamped = [
+            {
+                "security_id": bar["security_id"],
+                "time": bar["time"],
+                "ingested_at": first.get(_bar_key(bar), bar.get("ingested_at")),
+            }
+            for bar in bars
+        ]
+        receipts_bytes = _parquet(stamped, RECEIPT_TYPES)
+        receipts_sha = hashlib.sha256(receipts_bytes).hexdigest()
+        ensure_room(db, owner, len(bars_bytes) + len(receipts_bytes), sha=None, exclude_job=job_id)
+        receipts = {"sha256": receipts_sha, "rows": len(stamped), "size": len(receipts_bytes)}
     label = ingested_label(fmt, synthetic)
     if dataset is None:
         dataset = Dataset(
@@ -1631,7 +1703,12 @@ def register_ingested(
             "origin": USER_SUPPLIED,
             "schema_version": SCHEMA_VERSION,
             "settings": settings,
-            "bars": {"sha256": bars_sha, "rows": len(rows), "size": len(bars_bytes)},
+            "bars": {
+                "sha256": bars_sha,
+                "rows": len(rows),
+                "size": len(bars_bytes),
+                **({"receipts": receipts} if receipts else {}),
+            },
             "rows": counts,
             "start": sessions[0] if sessions else None,
             "end": sessions[-1] if sessions else None,
@@ -1702,12 +1779,15 @@ def register_ingested(
     }
     with blob_store.BLOBS.guard():
         blob_store.BLOBS.put(bars_bytes)
+        if receipts:
+            blob_store.BLOBS.put(receipts_bytes)
         if before_commit is not None:
             try:
                 before_commit(result)
             except BaseException:
                 db.rollback()
-                collect(db, {bars_sha})  # unless a committed version shares it
+                # unless a committed version shares them
+                collect(db, {bars_sha, *([receipts["sha256"]] if receipts else [])})
                 raise
         try:
             db.commit()
@@ -2390,11 +2470,13 @@ def quota(owner: str) -> int:
 
 def _blobs_of(version: DatasetVersion) -> list[tuple[str, int]]:
     """Every content-addressed file a version keeps, with its size: the bars or snapshot
-    file and each layer's file. Collection, quotas, restores and backups use this;
+    file, each layer's file and the bars' receipts. Collection, quotas, restores and backups use this;
     the bars diff uses `_blob_of`."""
+    kept = _receipts(version) if version.kind == STORE else None
     found = [
         _blob_of(version),
         *((layer["sha256"], int(layer.get("size") or 0)) for layer in _layers(version).values()),
+        *([(kept["sha256"], int(kept.get("size") or 0))] if kept else []),
     ]
     return [(sha, size) for sha, size in found if sha]
 

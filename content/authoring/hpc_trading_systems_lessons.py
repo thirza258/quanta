@@ -27,7 +27,9 @@ which for three stages at 0.5% each is 1.49%, more than the 1% a p99 may exclude
 
 **Off the hot path.** Some operations have no useful worst case. The C standard says nothing about how long `malloc` takes, and an allocator may take a lock or ask the kernel for pages. A system call enters the kernel, which may run another thread before it returns. A low-latency core therefore allocates its buffers at start-up, as the Disruptor pre-allocates every ring-buffer entry, and hands logging and disk writes to another thread through a pre-allocated queue (Lesson 35.3).
 
-**Risk is a stage, not an option.** Pre-trade risk checks sit between the strategy and the send. Lesson 9.21 validated a whole proposed fill before committing it; in a live core that check is a stage with its own percentile budget. It is not something to move out of the path to save time. In its market-access-rule order against Knight Capital, the SEC found that Knight did not have adequate controls at a point immediately prior to its submission of orders to the market.""",
+**Risk is a stage, not an option.** Pre-trade risk checks sit between the strategy and the send. Lesson 9.21 validated a whole proposed fill before committing it; in a live core that check is a stage with its own percentile budget. It is not something to move out of the path to save time. In its market-access-rule order against Knight Capital, the SEC found that Knight did not have adequate controls at a point immediately prior to its submission of orders to the market.
+
+**Evidence.** Synthetic experiment: every latency in the worked example comes from a seeded generator with illustrative parameters, and the stall-share formula and the Lindley recursion are theoretical models applied to those draws. The cache access times, the counter benchmark and LMAX's throughput quoted above are figures reported by Drepper (quoting Intel), the Disruptor authors and Fowler for the systems they describe, historical observations not re-measured here; the clock-resolution and NumPy results in the workflow come from one test machine.""",
         "case": r"""The fictional Cedar Capital trading core processes 1,000 simulated messages through seven stages: rx (receive), parse, book, strategy, risk, encode and tx (send). Each stage takes a base time plus uniform jitter. With probability 1% to 4%, depending on the stage, it adds a short tail of 100 to 399 ns, standing in for a cache miss. In rx, strategy and tx it also stalls with probability 0.5%, adding 20,000 to 79,999 ns, standing in for an interrupt, a page fault or a preemption. Every number is an illustrative assumption drawn from a seeded 64-bit linear congruential generator, so the worksheet prints the same figures on every compiler.
 
 **Step 1: the distribution.** The mean tick-to-trade latency is 2,373.1 ns, but the median (p50) is 1,595 ns. The stalls pull the mean 778 ns above the median. The p99 is 43,565 ns, the p99.9 is 75,715 ns and the maximum is 79,721 ns.
@@ -110,6 +112,8 @@ print("max", int(lat[-1]), "ns; over 10,000 ns:", int((lat > 10_000).sum()), "of
 - Two threads writing adjacent fields of one structure.
 - Moving the risk stage off the path to meet a budget.
 
+**When the model fails.** The open-loop schedule above ran at a load of 47.5%. Suppose the desk instead sizes the feed rate from the median: at 1,595 ns per message, one message every 2,000 ns, or 500,000 per second, looks comfortable. Load is the mean service time over the gap, however, and the stalls that the median ignores lift the mean to 2,373.1 ns, so the load is 118.7%. The worksheet replays the same 1,000 messages at that rate. After message 253, the first with a stall, no message finds the core idle: 756 messages queue, 748 responses exceed 10,000 ns, the p99 is 552,347 ns, and the last message's response is 475,213 ns. The rule of thumb that a stall delays about $D/(g-\bar S)$ messages assumes that each backlog drains before the next stall. Here messages without a stall take 1,616.4 ns on average, so a 50,000 ns stall needs about 130 messages to drain, while stalls arrive every 76.9 messages on average, and the backlogs pile up. The check that would have caught this is already in the worksheet: compute the load from the mean, stalls included, and confirm the target rate with an open-loop run before trusting any percentile.
+
 **What to report.** State the measured path, the clock and its resolution, the schedule and load, $n$, the percentiles with the nearest-rank rule, the repetitions with their spread, and the stall threshold you used.""",
         "formula": 'q_p=L_{(\\lceil p\\,n\\rceil)},\\qquad \\Pr[\\text{stall}]=1-\\prod_{j}(1-s_j),\\qquad W_i=\\max(0,\\;W_{i-1}+S_{i-1}-g),\\quad R_i=W_i+S_i',
         "language": 'c',
@@ -162,6 +166,11 @@ static uint32_t pct(uint32_t n, uint32_t q) {
     uint64_t rank = ((uint64_t)q * n + 9999u) / 10000u;
     if (rank < 1) rank = 1;
     return sorted[rank - 1];
+}
+
+static int cmp_u32(const void *a, const void *b) {   /* for qsort, ascending */
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
 }
 
 int main(void) {
@@ -240,6 +249,41 @@ int main(void) {
     printf("Closed-loop samples kept: %" PRIu32 "\n", kept);
     printf("Closed-loop p99 ns: %" PRIu32 "\n", pct(kept, 9900));
     printf("Closed-loop samples over 10000 ns: %" PRIu32 "\n", slow_closed);
+
+    /* When the model fails: the feed rate is sized from the median. A message every 2,000 ns
+       looks safe against a p50 of 1,595 ns, but the load is set by the mean, stalls included.
+       Responses can exceed HMAX here, so this part sorts with qsort, not counting_sort. */
+    const uint32_t burst_gap = 2000u;
+    static uint32_t burst_ns[N];
+    uint64_t b_free = 0, plain_sum = 0;
+    uint32_t b_queued = 0, b_slow = 0, b_last_idle = 0, n_plain = 0;
+    for (uint32_t i = 0; i < N; i++) {
+        uint64_t due = (uint64_t)i * burst_gap;
+        uint64_t start = due > b_free ? due : b_free;
+        b_free = start + total_ns[i];
+        burst_ns[i] = (uint32_t)(b_free - due);
+        if (start == due) b_last_idle = i + 1;          /* messages numbered from 1 */
+        else b_queued++;
+        b_slow += burst_ns[i] > SLOW;
+        uint32_t any = 0;
+        for (uint32_t s = 0; s < STAGES; s++) any |= stage_ns[s][i] >= 20000u;
+        if (!any) { plain_sum += total_ns[i]; n_plain++; }
+    }
+    uint32_t b_last = burst_ns[N - 1];
+    qsort(burst_ns, N, sizeof burst_ns[0], cmp_u32);
+    double plain_mean = (double)plain_sum / (double)n_plain;
+    printf("\nBurst feed, one message every %" PRIu32 " ns:\n", burst_gap);
+    printf("Burst: load percent: %.1f\n", 100.0 * (double)total_sum / ((double)N * burst_gap));
+    printf("Burst: messages that queued: %" PRIu32 "\n", b_queued);
+    printf("Burst: responses over 10000 ns: %" PRIu32 "\n", b_slow);
+    printf("Burst: p99 ns: %" PRIu32 "\n", burst_ns[((uint64_t)9900u * N + 9999u) / 10000u - 1]);
+    printf("Burst: response of the last message ns: %" PRIu32 "\n", b_last);
+    printf("Burst: last message that found the core idle: %" PRIu32 "\n", b_last_idle);
+    printf("Burst: mean service without a stall ns: %.1f\n", plain_mean);
+    if (plain_mean < burst_gap)
+        printf("Burst: messages to drain one 50000 ns stall: %.0f\n", 50000.0 / (burst_gap - plain_mean));
+    if (stalled > 0)
+        printf("Burst: messages between stalls on average: %.1f\n", (double)N / stalled);
     return 0;
 }""",
         "expected": r"""Messages: 1000
@@ -270,11 +314,22 @@ Open-loop p99.9 ns: 105258
 Open-loop responses over 10000 ns: 206
 Closed-loop samples kept: 781
 Closed-loop p99 ns: 54646
-Closed-loop samples over 10000 ns: 10""",
+Closed-loop samples over 10000 ns: 10
+
+Burst feed, one message every 2000 ns:
+Burst: load percent: 118.7
+Burst: messages that queued: 756
+Burst: responses over 10000 ns: 748
+Burst: p99 ns: 552347
+Burst: response of the last message ns: 475213
+Burst: last message that found the core idle: 253
+Burst: mean service without a stall ns: 1616.4
+Burst: messages to drain one 50000 ns stall: 130
+Burst: messages between stalls on average: 76.9""",
         "task": "Change the worksheet's schedule gap GAP to 8000 ns and the stall probability of the rx and tx stages from 50 to 25 parts per 10,000; strategy keeps 50. Before you run it, predict which printed figures change and in which direction. Then report the end-to-end p99, the number of stalled messages, the load, the open-loop p99 and the closed-loop p99. Explain why a 5,000 ns p99 budget checked on the closed-loop record now passes while the open-loop record fails it.",
         "solution": 'The expected stall share falls to 1 − 0.9975² × 0.995 = 0.997%, and the sample now has 6 stalled messages, fewer than the 10 a p99 over 1,000 messages may exclude. The end-to-end p99 therefore drops to 2,219 ns, within the 5,000 ns budget. The mean falls to 1,994.0 ns, while the p50 (1,594 ns) barely moves, and the p99.9 is still a stall at 75,715 ns. The stage p99s stay inside their budgets: rx 772 ns and tx 723 ns, with the other five unchanged. With one message every 8,000 ns the load is 24.9%. Still, 56 messages queue, 55 open-loop responses exceed 10,000 ns, and the open-loop p99 is 63,273 ns (p99.9 77,376 ns). The closed-loop recorder keeps 944 samples, sees 5 over 10,000 ns and reports a p99 of 2,219 ns. It passes because the 5 stalls it kept are 0.53% of its samples, while the roughly 50 messages that queued behind those stalls are exactly the samples it never sent. On a real feed those messages exist, so 5.5% of responses exceed 10,000 ns, and the core fails its p99 promise by a factor of about 13.',
         "questions": [
-            ('Three independent stages of a trading core each stall on 0.4% of messages and otherwise stay inside their own p99 budgets. With nearest-rank percentiles over many messages, what share of messages meets at least one stall, and where does the end-to-end p99 fall?', '1.20%, so the end-to-end p99 lands on a stalled message', '0.40%, so the end-to-end p99 stays inside the summed budgets', '1.20%, but the end-to-end p99 stays inside the summed budgets', "The share is 1 − (1 − 0.004)³ = 1 − 0.988048 = 1.1952%, about 1.20%. That exceeds the 1% a p99 may exclude, so the 99th-percentile message carries a stall even though no stage's p99 does. The 0.40% option treats the three stages' stalls as if they always struck the same messages. The third option gets the share right but forgets that a p99 can exclude only 1% of messages."),
+            ('Three independent stages of a trading core each stall on 0.4% of messages and otherwise stay inside their own p99 budgets. With nearest-rank percentiles over many messages, what share of messages meets at least one stall, and where does the end-to-end p99 fall?', '1.20%, so the end-to-end p99 lands on a stalled message', '0.40%, so the end-to-end p99 stays inside the summed budgets', '1.20%, but the end-to-end p99 stays inside the summed budgets', "The share is 1 − (1 − 0.004)³ = 1 − 0.988048 = 1.1952%, about 1.20%. That exceeds the 1% a p99 may exclude, so the 99th-percentile message carries a stall even though no stage's p99 does. The 0.40% option treats the three stages' stalls as if they always struck the same messages. The answer of 1.20% with the p99 inside the summed budgets gets the share right but forgets that a p99 can exclude only 1% of messages."),
             ('In the LMAX architecture as Fowler describes it, the business logic needs a credit check from an external service before it accepts an order. How is that interaction organised?', 'It emits an output event, and the reply comes back later as an input event', 'It calls the service directly, since the input disruptor journals the call', 'It calls the service from a second business-logic thread that shares the book', 'Fowler explains that an external call is slow and, on a single thread, would halt all order processing, so the interaction ends with an output event and resumes when another input event arrives. Journalling the input does not make a blocking call any faster. A second thread writing the same book would break the single-writer design that the Disruptor paper motivates.'),
             ("Messages fall due every 10 µs on an open-loop schedule, and one core serves them in order. Message 0 takes 35 µs and every later message takes 2 µs. Measured from each message's due time, how many of messages 0 to 9 take longer than 10 µs?", '4', '1', '3', 'Message 0 takes 35 µs. Message 1 is due at 10 µs, starts at 35 and finishes at 37, so it takes 27 µs. Message 2 is due at 20 and finishes at 39 (19 µs), message 3 is due at 30 and finishes at 41 (11 µs), and message 4 is due at 40 and finishes at 43 (3 µs). From message 5 on, each takes 2 µs. That makes 4 responses above 10 µs. A closed-loop recorder sees only 1, the stall itself, because messages 1 to 4 fell due while the core was busy. The answer 3 counts the queue but forgets the stalled message.'),
             ('Two threads on different cores each increment their own 64-bit counter. The counters are adjacent fields of one 64-byte-aligned structure. What do the Disruptor paper and Drepper predict?', 'The line moves between the cores on writes, as if both were one variable', 'No contention: each thread writes a different address and takes no lock', 'No contention: aligned 64-bit stores are atomic on the cores that run them', "Caches keep memory coherent in whole lines, and both counters sit in one 64-byte line. Every write by one core must take the line from the other core's cache, the write contention of a single shared variable; both sources call this false sharing. Different addresses do not help when they share a line, and the atomicity of a store says nothing about which cache owns the line. Placing each counter on its own line removes the effect."),
@@ -319,10 +374,12 @@ A gap is never skipped. In a market-by-order feed, a lost delete leaves a phanto
 
 **I/O apart from logic, and back-pressure.** Receiving packets, framing and journalling belong to I/O threads; one logic thread folds the events. A bounded queue joins them (Lesson 35.3 builds it), and Lessons 5.25 and 9.20 set its overload policy. The logic thread never blocks on I/O. When the queue fills, dropping messages is not an option for this feed, because of the phantom-order problem above. The I/O side must either stall the producer or stop trading the instrument and recover its book.
 
-**State hashes.** To compare two folds, hash the state, not the memory. Visit the live orders in a canonical order (ascending reference number) and feed each integer field to FNV-1a, a simple 64-bit hash: start from 14695981039346656037, and for each byte $b$ set $h\leftarrow(h\oplus b)\times1099511628211 \bmod 2^{64}$. Never hash a struct's raw bytes, whose padding is unspecified. FNV-1a detects accidental differences, but it is not a cryptographic hash and does not detect tampering.""",
+**State hashes.** To compare two folds, hash the state, not the memory. Visit the live orders in a canonical order (ascending reference number) and feed each integer field to FNV-1a, a simple 64-bit hash: start from 14695981039346656037, and for each byte $b$ set $h\leftarrow(h\oplus b)\times1099511628211 \bmod 2^{64}$. Never hash a struct's raw bytes, whose padding is unspecified. FNV-1a detects accidental differences, but it is not a cryptographic hash and does not detect tampering.
+
+**Evidence.** Synthetic: the nine frames are fictional messages hand-built to the ITCH 5.0 layouts, and every figure is computed exactly from them by the sequencing rule and the fold, which are design rules rather than estimates. The message formats come from Nasdaq's specification; no market data or timing measurement is involved.""",
         "case": r"""The Cedar Capital core receives nine frames for one fictional Nasdaq-style stock, "CDRN", with stock locate 7. Each frame has an 8-byte sequence number and a 2-byte length, a header that stands in for the sequencing layer, followed by an ITCH 5.0 message. All prices are Price(4) integers: 1,012,500 means 101.2500.
 
-**Step 1: the wire.** Frames 1 to 4 add four orders: buy 1001 for 300 at 101.2500, buy 1002 for 200 at 101.2400, sell 1003 for 400 at 101.2700 and sell 1004 for 100 at 101.2600. Frame 5 executes all 100 shares of 1004, frame 6 cancels 150 shares of 1003, frame 7 executes 120 shares of 1001 and frame 8 deletes 1002. The feed then delivers frame 7 a second time. The nine frames occupy 369 bytes: four adds of 10 + 36 bytes, three executions of 10 + 31, a cancel of 10 + 23 and a delete of 10 + 19. Order reference 1001 sits at message offset 11 as `00 00 00 00 00 00 03 e9`, because 1001 is 0x3E9. The FNV-1a hash of the wire is 13667316807381077723.
+**Step 1: the wire.** Frames 1 to 4 add four orders: buy 1001 for 300 at 101.2500, buy 1002 for 200 at 101.2400, sell 1003 for 400 at 101.2700 and sell 1004 for 100 at 101.2600. Frame 5 executes all 100 shares of 1004, frame 6 cancels 150 shares of 1003, frame 7 executes 120 shares of 1001 and frame 8 deletes 1002. The feed then delivers frame 7 a second time. The nine frames occupy 369 bytes: four adds of 10 + 36 bytes, three executions of 10 + 31, a cancel of 10 + 23 and a delete of 10 + 19. Order reference 1001 sits at message offset 11 as `00 00 00 00 00 00 03 e9`, because 1001 is 0x3E9. The FNV-1a hash of the wire is 9746762965791181075.
 
 **Step 2: the fold with the sequencer.** Eight frames are applied and the repeated frame 7 is dropped as a duplicate. There are no gaps and the handlers reject nothing. Frame 5 takes 1004 to zero shares, which kills it, as the specification requires when an order's display shares reach zero. Frame 6 leaves 1003 with 250, frame 7 leaves 1001 with 180, and frame 8 removes 1002. Two orders remain live: the best bid is 101.2500 for 180 shares and the best ask is 101.2700 for 250. Executed shares total 100 + 120 = 220. The state hash is 15967767736553715064, and folding the same bytes a second time gives the same hash, which is the event-sourcing property in its smallest form.
 
@@ -374,6 +431,8 @@ The 6-byte timestamp comes back as bytes; convert it with `int.from_bytes(ts, "b
 - Treating a gap as a duplicate, or skipping it to keep the book live.
 - Handlers that read the wall clock, a random number or a global outside the book, so that replays diverge.
 - Hashing raw struct bytes, padding included.
+
+**When the model fails.** The sequencer finds a gap only when a later frame arrives. Suppose the wire ends just before frame 8, so the delete of order 1002 and the repeated frame 7 never arrive, and the stock then goes quiet. The worksheet folds the 7 frames that did arrive: all 7 are applied, with 0 duplicates and 0 gaps, and the best bid and ask are 101.2500 for 180 shares and 101.2700 for 250, exactly as in Step 2. Yet 3 orders are live instead of 2. Order 1002 still shows 200 shares at 101.2400, just below the best bid, and the state hash differs from the correct fold's. Every invariant in the diagnostics holds and every frame's outcome is "applied", so nothing alarms, and the phantom stays in the book until a later frame reveals the gap. A periodic heartbeat from the sequencing layer, carrying the next sequence number it will send, would have caught it: the core expects 8, so a heartbeat announcing 9 exposes the missing frame within one heartbeat interval, whether or not the stock trades.
 
 **What to report.** Give the specification version and message types handled, the framing and sequencing rule, the counts by outcome, the state hash with its field order, and the result of the differential test.""",
         "formula": 's_n=f(s_{n-1},e_n),\\quad s_0=\\varnothing;\\qquad \\text{apply } e \\iff \\mathrm{seq}(e)=\\text{expected};\\qquad h_k=\\big(h_{k-1}\\oplus b_k\\big)\\times p \\bmod 2^{64}',
@@ -570,6 +629,40 @@ int main(void) {
     printf("Naive frames applied: %" PRIu32 "\n", st2.applied);
     printf("Naive executed shares: %" PRIu64 "\n", b2.executed_shares);
     printf("Naive state hash: %" PRIu64 "\n", h_naive);
+
+    /* When the model fails: the wire ends just before frame 8, so the delete of 1002 and the
+       repeated frame 7 never arrive, and no later frame shows the sequencer a gap. */
+    size_t full_len = wire_len, cut = 0;
+    uint32_t on_wire = 0;
+    uint64_t next_expected = 1;
+    while (cut + 10 <= full_len && be(wire + cut, 8) != 8) {
+        if (be(wire + cut, 8) == next_expected) next_expected++;   /* the sequencer's counter */
+        cut += 10u + (size_t)be(wire + cut + 8, 2);
+        on_wire++;
+    }
+    wire_len = cut;
+    struct book b3;
+    struct stats st3;
+    uint64_t h_tail = fold(1, &b3, &st3);
+    wire_len = full_len;
+    uint32_t live3 = 0;
+    for (int i = 0; i < MAXORD; i++) live3 += b3.o[i].live;
+    best(&b3, 'B', &bid_px, &bid_sh);
+    best(&b3, 'S', &ask_px, &ask_sh);
+    const struct order *ghost = find(&b3, 1002);
+    printf("\nWire cut just before frame 8:\n");
+    printf("Tail loss: frames on the wire: %" PRIu32 "\n", on_wire);
+    printf("Tail loss: frames applied: %" PRIu32 "\n", st3.applied);
+    printf("Tail loss: duplicates dropped: %" PRIu32 "\n", st3.duplicates);
+    printf("Tail loss: gaps: %" PRIu32 "\n", st3.gaps);
+    printf("Tail loss: live orders: %" PRIu32 "\n", live3);
+    printf("Tail loss: best bid: %" PRIu32 ".%04" PRIu32 " x %" PRIu32 " shares\n", bid_px / 10000, bid_px % 10000, bid_sh);
+    printf("Tail loss: best ask: %" PRIu32 ".%04" PRIu32 " x %" PRIu32 " shares\n", ask_px / 10000, ask_px % 10000, ask_sh);
+    if (ghost)
+        printf("Tail loss: order 1002 still live at %" PRIu32 ".%04" PRIu32 ", shares: %" PRIu32 "\n",
+               ghost->price / 10000, ghost->price % 10000, ghost->shares);
+    printf("Tail loss: state hash equals the correct fold: %d\n", h_tail == h);
+    printf("Tail loss: next sequence number expected: %" PRIu64 "\n", next_expected);
     return 0;
 }""",
         "expected": r"""Bytes on the wire: 369
@@ -591,7 +684,19 @@ Replay gives the same hash: 1
 Without the sequencer:
 Naive frames applied: 9
 Naive executed shares: 340
-Naive state hash: 2699931393152583923""",
+Naive state hash: 2699931393152583923
+
+Wire cut just before frame 8:
+Tail loss: frames on the wire: 7
+Tail loss: frames applied: 7
+Tail loss: duplicates dropped: 0
+Tail loss: gaps: 0
+Tail loss: live orders: 3
+Tail loss: best bid: 101.2500 x 180 shares
+Tail loss: best ask: 101.2700 x 250 shares
+Tail loss: order 1002 still live at 101.2400, shares: 200
+Tail loss: state hash equals the correct fold: 0
+Tail loss: next sequence number expected: 8""",
         "task": 'Edit the worksheet so that frame 6 (the cancel) is sent before frame 5 (the execution), and delete the line that sends frame 7 a second time. Predict, then run and report, for both folds: frames applied, gaps, live orders, the best bid and ask, executed shares and the state hash. Explain why the fold without the sequencer reaches the same state as the worked example here, and why that is not a reason to drop the gap rule.',
         "solution": "With the sequencer, frames 1 to 4 are applied. Frame 6 then arrives while the core expects 5, so the core records 1 gap and stops. It shows 4 live orders, a best bid of 101.2500 for 300 shares and a best ask of 101.2600 for 100 shares, 0 executed shares, and state hash 9471611829684305950. The wire is now 328 bytes. Without the sequencer, all 8 frames are applied, executed shares are 220 and the state hash is 15967767736553715064, the same as the worked example's correct fold. It agrees only because the two swapped frames touch different orders, 1003 and 1004, and so commute. Had they touched the same order, for example an execution of 100 shares of 1003 followed by a delete of its remaining 300, the swap would apply the delete first. The execution would then name an order that no longer exists and be rejected, and the 100 executed shares would be lost. A sequencer cannot know which frames commute without understanding each one, so it keeps the simple rule: hold at the gap, recover the missing frame by retransmission or snapshot, and only then continue. A production handler may buffer a few later frames while it waits, but it never applies them out of order.",
         "questions": [
@@ -642,7 +747,9 @@ cppreference also explains the hardware cost of release–acquire. On strongly o
 - the producer writes the slot and then stores `tail` with release, and the consumer loads `tail` with acquire before reading the slot;
 - the consumer reads the slot and then stores `head` with release, and the producer loads `head` with acquire before it overwrites that slot.
 
-Without the second pair, the producer may overwrite a slot that the consumer is still reading. Finally, `head` and `tail` are written by different threads, so each gets its own cache line to avoid the false sharing of Lesson 35.1.""",
+Without the second pair, the producer may overwrite a slot that the consumer is still reading. Finally, `head` and `tail` are written by different threads, so each gets its own cache line to avoid the false sharing of Lesson 35.1.
+
+**Evidence.** Synthetic: the queue and free-list scenarios are constructed interleavings, computed exactly. The progress guarantees and memory orders are definitions from the cited papers and documentation; the recipe's sums, race reports and compiler output come from one test machine.""",
         "case": r"""The Cedar Capital core runs two producer threads, A and B (two feed handlers), and one consumer C (the business logic), over a 4-slot queue of the bounded design above. A enqueues 11, 12 and 13 and B enqueues 21, 22 and 23. The worksheet replaces real threads with a 41-step schedule: each letter lets one thread perform one atomic step (read the position and slot, attempt the CAS, or finish), so every run is the same interleaving.
 
 **Step 1: a lost race.** A and B claim positions 0 and 1 and publish them. Both then read position 2; A's CAS moves the enqueue position to 3 first, so B's CAS finds 3 where it expected 2 and fails. B rereads and claims position 3. Over the whole schedule there are 12 successful CAS operations, 6 claims by producers and 6 by the consumer, and 1 failed CAS that was retried.
@@ -727,6 +834,8 @@ Then change both release stores to `memory_order_relaxed`. On the test machine (
 - Calling a design lock-free when a producer that pauses between claiming and publishing blocks the consumer.
 - `head` and `tail` on one cache line.
 - `volatile` used for synchronization. It provides neither atomicity nor ordering between threads (Lesson 9.14).
+
+**When the model fails.** The tag stops protecting once other threads make $N=2^w$ changes during one pause, $w$ being its width in bits, because the tag is then back at its old value. Suppose the head word leaves only 16 bits for the tag. T1 reads (tag 0, index 3) and pauses. T2 pops 3, 5 and 7, pushes 3, then pops and pushes slot 3 another 32,766 times: 65,536 changes. The 16-bit tag is back at 0, so T1's CAS succeeds and points the head at slot 5, which T2 still holds; the free list now offers 2 slots in use. A 32-bit tag ends at 65,536, and its CAS fails. At an assumed 10 million changes per second, a pause of 6.5536 ms wraps the 16-bit tag and one of 429.5 s the 32-bit tag. The diagnostic is that division: compare $N$ over the peak change rate with the longest pause measured for any thread, and test a schedule that holds one thread paused across a full wrap.
 
 **What to report.** State the progress guarantee and the reason for it, the memory order of each atomic operation, the compiler and processor tested, the ThreadSanitizer result, and the interleavings explored.""",
         "formula": '\\mathrm{CAS}(x,e,d):\\ x=e\\Rightarrow x\\leftarrow d;\\ \\ x\\ne e\\Rightarrow e\\leftarrow x;\\qquad \\text{slot at position }p:\\ \\ \\mathrm{seq}=p\\ (\\text{free}),\\ \\ \\mathrm{seq}=p+1\\ (\\text{ready}),\\ \\ \\mathrm{seq}\\leftarrow p+C\\ (\\text{freed})',
@@ -882,6 +991,49 @@ int main(void) {
     printf("Tagged head now points at slot: %" PRIu32 "\n", (uint32_t)h);
     printf("Tag after the retry: %" PRIu32 "\n", (uint32_t)(h >> 32));
     printf("Lock-free 64-bit atomics on this target: %d\n", ATOMIC_LLONG_LOCK_FREE == 2);
+
+    /* When the model fails: a tag too narrow for the pause. The same free list, with a 16-bit
+       and a 32-bit tag side by side. T1 reads (tag 0, index 3) and pauses. T2 pops 3, 5 and 7,
+       pushes 3, then pops and pushes slot 3 another 32,766 times: 65,536 changes in all. */
+    next_free[3] = 5; next_free[5] = 7; next_free[7] = NIL;
+    uint8_t in_use[8] = {0};
+    _Atomic uint64_t head16 = word(0, 3), head32 = word(0, 3);
+    uint64_t t1_16 = atomic_load_explicit(&head16, memory_order_acquire);
+    uint64_t t1_32 = atomic_load_explicit(&head32, memory_order_acquire);
+    uint32_t t1n = next_free[3];
+    uint32_t t2_tag = 0;
+    uint32_t t2_head[4] = {5, 7, NIL, 3};               /* pop 3, pop 5, pop 7, push 3 */
+    in_use[3] = 1; in_use[5] = 1; in_use[7] = 1;
+    for (int k = 0; k < 4; k++) {
+        if (k == 3) { next_free[3] = NIL; in_use[3] = 0; }
+        t2_tag++;
+        atomic_store_explicit(&head16, word(t2_tag & 0xffffu, t2_head[k]), memory_order_release);
+        atomic_store_explicit(&head32, word(t2_tag, t2_head[k]), memory_order_release);
+    }
+    for (uint32_t k = 0; k < 2u * 32766u; k++) {         /* pop 3, push 3, ... */
+        uint32_t idx = k % 2u == 0 ? NIL : 3u;
+        t2_tag++;
+        atomic_store_explicit(&head16, word(t2_tag & 0xffffu, idx), memory_order_release);
+        atomic_store_explicit(&head32, word(t2_tag, idx), memory_order_release);
+    }
+    /* T1 resumes and tries both CASes. */
+    int ok16 = atomic_compare_exchange_strong_explicit(&head16, &t1_16, word(1u, t1n),
+                                                       memory_order_acq_rel, memory_order_acquire);
+    int ok32 = atomic_compare_exchange_strong_explicit(&head32, &t1_32, word(1u, t1n),
+                                                       memory_order_acq_rel, memory_order_acquire);
+    uint32_t offered = 0;
+    for (uint32_t s = (uint32_t)atomic_load(&head16); s != NIL; s = next_free[s]) offered += in_use[s];
+    printf("\nA 16-bit tag after a long pause:\n");
+    printf("Changes made by T2 during the pause: %" PRIu32 "\n", t2_tag);
+    printf("16-bit tag after those changes: %" PRIu32 "\n", t2_tag & 0xffffu);
+    printf("16-bit tag CAS succeeded: %d\n", ok16);
+    printf("16-bit head now points at slot: %" PRIu32 "\n", (uint32_t)atomic_load(&head16));
+    printf("Slots in use that the free list now offers: %" PRIu32 "\n", offered);
+    printf("32-bit tag after those changes: %" PRIu32 "\n", (uint32_t)(atomic_load(&head32) >> 32));
+    printf("32-bit tag CAS succeeded: %d\n", ok32);
+    /* Wrap times at an assumed 10 million successful changes per second. */
+    printf("Pause that wraps a 16-bit tag at 10 million changes/s (ms): %.4f\n", 65536.0 / 10000.0);
+    printf("Pause that wraps a 32-bit tag at 10 million changes/s (s): %.1f\n", 4294967296.0 / 10000000.0);
     return 0;
 }""",
         "expected": r"""Schedule steps: 41
@@ -903,7 +1055,18 @@ Tag returned by the failed CAS: 3
 Tagged retry succeeded: 1
 Tagged head now points at slot: 7
 Tag after the retry: 4
-Lock-free 64-bit atomics on this target: 1""",
+Lock-free 64-bit atomics on this target: 1
+
+A 16-bit tag after a long pause:
+Changes made by T2 during the pause: 65536
+16-bit tag after those changes: 0
+16-bit tag CAS succeeded: 1
+16-bit head now points at slot: 5
+Slots in use that the free list now offers: 2
+32-bit tag after those changes: 65536
+32-bit tag CAS succeeded: 0
+Pause that wraps a 16-bit tag at 10 million changes/s (ms): 6.5536
+Pause that wraps a 32-bit tag at 10 million changes/s (s): 429.5""",
         "task": 'Change CAP to 8. In the schedule, replace the segment "C" "C" (C waits at position 3) with "B" "C", and replace the next segment "B" "CCC" "CCC" with "C" "CCC" "CCC", so that B publishes 22 before C reaches position 3. Predict, then report: the consumed order, the checksum, successful and failed CAS, full and empty observations, empty observations with a later slot ready, and idle steps. Explain why the consumer still sees empty twice, and why these two observations are harmless while the two in the worked example were not.',
         "solution": "The schedule still has 41 steps and all 6 items are consumed in the same order, 11, 21, 12, 22, 13, 23, so the checksum is still 380. There are still 12 successful CAS operations and 1 failed one, because A and B still race for position 2. The producer never sees full: with 8 slots, A's read of position 4 finds slot 4 free with sequence 4, so it moves straight to its claim. One step goes idle because A finishes its three items one step earlier. The consumer still sees empty 2 times, but the count of empty observations with a later slot ready is 0. After C takes 22 and 13, both the enqueue and the dequeue position are 5: no producer has claimed position 5 yet, so the queue really is empty, and waiting is the right answer. In the worked example, by contrast, position 3 was claimed but not published while position 4 already held 13. The consumer was held up by a paused producer, which is exactly the behaviour that keeps this design from being non-blocking.",
         "questions": [
@@ -956,7 +1119,9 @@ Its response time is exponentially distributed with rate $\mu-\lambda$, so the p
 
 **Deterministic testing.** A data race may fire once in a million runs, so running a test many times is weak evidence. Run explicit schedules instead, as Lesson 35.3's worksheet did, and enumerate them where the case is small enough. For $k$ threads of $m$ steps each, there are
 $$\frac{(km)!}{(m!)^k}$$
-interleavings: few enough to enumerate for tiny cases, far too many for real code. Larger programs need sampled or pruned schedules, and ThreadSanitizer, which detects races in the executions it observes.""",
+interleavings: few enough to enumerate for tiny cases, far too many for real code. Larger programs need sampled or pruned schedules, and ThreadSanitizer, which detects races in the executions it observes.
+
+**Evidence.** Theoretical models: Amdahl's law, the USL with an assumed coherency cost and the M/M/1 queue are evaluated at fictional inputs, and the interleaving counts are exact enumerations on an idealised machine. The recipe's counter values come from three runs on one test machine, a small synthetic experiment rather than a benchmark.""",
         "case": r"""Cedar Capital's risk team sizes the threads of its overnight scenario engine and its intraday order gateway. All machines and rates are fictional.
 
 **Step 1: Amdahl.** With $p=0.90$, the bound gives speedups of 1.818, 3.077, 4.706, 6.400, 7.805 and 8.767 on 2, 4, 8, 16, 32 and 64 cores, against a limit of 10.0. With $p=0.99$, the speedups are 1.980, 3.883, 7.477, 13.913, 24.427 and 39.264, against a limit of 100.0. At 64 cores the efficiency is only 39.264/64 = 0.613, and the last doubling from 32 to 64 cores adds 14.8. Cutting the serial fraction from 10% to 1% is worth more than any core count.
@@ -1027,6 +1192,8 @@ On the test machine (arm64), the first three counters reached 4,000,000 in every
 - Adding threads beyond $n^\ast$, or reporting Amdahl's bound as a prediction.
 - Sizing a thread for mean load, so that it runs near $\rho=1$ in bursts.
 - Testing concurrency by rerunning the same test until it passes.
+
+**When the model fails.** Amdahl's bound is only as good as the serial fraction fed into it. Suppose the team measured the serial part of its main job at 1%, $p=0.99$, but it really takes 3%, so $p=0.97$. On 8 cores the miss looks small: 6.612 against the planned 7.477. On 64 cores the job reaches 22.145, not 39.264, a shortfall of 43.6%, and matching the 24.427 that the plan promised on 32 cores takes 89 cores. The diagnostic is to invert Amdahl's law at each measured core count. The implied serial fraction $e(n)=(1/S-1/n)/(1-1/n)$ comes out at 0.0300 on both 8 and 32 cores, three times the assumed 0.01, so a cheap 8-core run would have exposed the error before any hardware was bought. The same inversion separates the two causes of poor scaling. Under the coherency model $S_c$, $e(n)$ equals $(1-p)+c\,n$, so the lesson's job with $c=0.0005$ gives 0.0140 on 8 cores and 0.0260 on 32. A flat $e(n)$ points to serial work, and a rising one to coherency costs.
 
 **What to report.** State each thread's role and owner, the synchronization of every shared variable, the measured speedup curve with its spread, the utilisation and response-time percentiles of each queue, and the schedules explored.""",
         "formula": 'S(n)=\\frac{1}{(1-p)+p/n},\\qquad S_c(n)=\\frac{1}{(1-p)+p/n+c\\,(n-1)},\\quad n^\\ast=\\sqrt{p/c},\\qquad W=\\frac{1}{\\mu-\\lambda},\\quad W_q=\\frac{\\rho}{\\mu-\\lambda}',
@@ -1147,7 +1314,29 @@ def choose(n, r):
 
 print("Schedules, 3 threads x 3 steps:", choose(9, 3) * choose(6, 3))
 print("Schedules, 4 threads x 3 steps:", choose(12, 3) * choose(9, 3) * choose(6, 3))
-print("Schedules, 2 threads x 30 steps:", choose(60, 30))""",
+print("Schedules, 2 threads x 30 steps:", choose(60, 30))
+
+# Part 4, when the model fails: the real serial fraction is 2 points larger than planned.
+p_true = p - 0.02
+print(f"True p={p_true:.2f}, n=8:", f"{amdahl(p_true, 8):.3f}")
+print(f"True p={p_true:.2f}, n=64:", f"{amdahl(p_true, 64):.3f}")
+print("Shortfall at 64 cores percent:", f"{(1 - amdahl(p_true, 64) / amdahl(p, 64)) * 100:.1f}")
+target = amdahl(p, 32)
+need = 0
+for n in range(1, 257):
+    if need == 0:
+        if amdahl(p_true, n) >= target:
+            need = n
+print("Cores the true job needs for the planned 32-core speedup:", need)
+
+# Invert Amdahl at a measured speedup s on n cores: the serial fraction it implies.
+def implied_serial(s, n):
+    return (1.0 / s - 1.0 / n) / (1.0 - 1.0 / n)
+
+for n in [8, 32]:
+    print(f"Implied serial fraction, true job, n={n}:", f"{implied_serial(amdahl(p_true, n), n):.4f}")
+for n in [8, 32]:
+    print(f"Implied serial fraction, USL job, n={n}:", f"{implied_serial(usl(p, n, c), n):.4f}")""",
         "expected": None,
         "task": 'Edit the inputs at the top of the worksheet to p = 0.98, c = 0.001 and mu = 2.0, and rerun it. Report the Amdahl speedup on 8 and 32 cores, the USL speedup on 32 cores, the optimum n* and the best whole core count. The new mu describes a gateway thread whose mean service time is 0.5 µs; at 1.8 million requests per second, give its utilisation, mean response and p99 under M/M/1. Finally, state how many interleavings three threads with one three-step increment each have, and how many of them end correctly.',
         "solution": "Amdahl: S(8) = 1/(0.02 + 0.98/8) = 7.018 and S(32) = 1/(0.02 + 0.030625) = 19.753, with a limit of 50. With c = 0.001, S_c(32) = 1/(0.02 + 0.030625 + 0.031) = 12.251. The optimum is n* = √(0.98/0.001) = 31.3, and the best whole core count is 31, giving 12.253, barely above the 12.251 of 32 cores, so there is no tie this time; the coherency term has taken away more than a third of the speedup. The gateway: μ = 2 per µs and λ = 1.8 per µs, so ρ = 0.90, and the worksheet's ρ = 0.90 lines apply. The mean response is 1/(2 − 1.8) = 5.00 µs, the mean wait is 0.9/0.2 = 4.50 µs and the p99 is ln 100/0.2 = 23.03 µs, 46 times the mean service time. Three threads of three steps have 9!/(3!)³ = 1,680 interleavings, the count the worksheet prints. Its run() simulates only two threads, so the number that end correctly is derived by hand: only the 3! = 6 that run the three critical sections one after another end at 3. The rest lose at least one update on the idealised machine. A real racy C program has no defined behaviour at all, which is why the fix is synchronization, not more testing.",
@@ -1192,7 +1381,9 @@ where $B$ is the peak memory bandwidth. The ridge point, where the two roofs mee
 
 **Batch size against latency.** Let an offload cost a fixed $F$ per batch (launch, synchronization, the transfer's set-up) plus $g$ of kernel time and $s/B_x$ of transfer per item, where $s$ is bytes per item and $B_x$ the link bandwidth. Against a CPU cost $c$ per item, the GPU wins for batches of at least
 $$b^\ast=\left\lceil\frac{F}{c-g-s/B_x}\right\rceil.$$
-A batch, however, must be filled. If items arrive every $\Delta$, the first item of a batch of $b$ waits $(b-1)\Delta$ before the kernel starts. That is why the model favours offloading throughput work, such as Monte Carlo pricing or risk over many scenarios, and keeps per-tick decisions on the CPU.""",
+A batch, however, must be filled. If items arrive every $\Delta$, the first item of a batch of $b$ waits $(b-1)\Delta$ before the kernel starts. That is why the model favours offloading throughput work, such as Monte Carlo pricing or risk over many scenarios, and keeps per-tick decisions on the CPU.
+
+**Evidence.** Theoretical models at assumed figures: the roofline bound, the coalescing rule, occupancy and the break-even formula are evaluated for a fictional machine, and the exposure book comes from a seeded generator, so its sums are synthetic. The device and link bandwidths are figures reported in NVIDIA's guide, and the reduction results in the workflow come from builds on one test machine.""",
         "case": r"""Cedar Capital's risk team holds 4,096 positions and models a fictional machine with a peak of 1,000 GFLOP/s and 100 GB/s of DRAM bandwidth. All times are in nanoseconds (ns), and every cost below except the PCIe rate is an illustrative assumption.
 
 **Step 1: layout.** The worksheet fills a 32-byte AoS record and an SoA pair of arrays from one LCG. Both give a net exposure of −2,994,942,878 lot-ticks, with the same checksum, 1453667710978288164. The AoS loop moves 32 bytes per position and the SoA loop 16.
@@ -1255,6 +1446,8 @@ With Apple clang 21 and GCC 16.2 on arm64, both strict builds printed −299494.
 - Turning on `-ffast-math` for a P&L or risk total and treating the changed bits as noise.
 - Copying AoS records to a GPU and losing three quarters of every transaction.
 - Batching per-tick decisions until the fill wait exceeds the latency budget of Lesson 35.1.
+
+**When the model fails.** The break-even batch is only as good as its CPU baseline, here one CPU core at 400 ns per scenario. Suppose the CPU code is spread over 16 cores with perfect scaling, an optimistic assumption, so that it costs 25 ns per scenario. Each item now saves only 25 − 10 − 6 = 9 ns on the GPU, and the break-even batch jumps from 53 to 2,223. A batch of 100, which the worked example ran 1.852 times faster on the GPU, now has a GPU speedup of 0.116: the offload takes more than eight times as long as the CPU. Even a batch of 10,000 gains only 1.389 instead of 22.222, and per-tick work batched to the new break-even would wait 4,444,000 ns for the batch to fill. From 25 cores on, the saving per item is zero or negative, and the GPU never breaks even. The formula was not wrong; its input was the wrong comparison. The diagnostic is to measure the best CPU implementation, vectorized and threaded, on the same workload before computing $b^\ast$, and to report every speedup against that baseline rather than against one core.
 
 **What to report.** State the layout, each kernel's DRAM intensity and its position against the ridge, the compiler and options used for every reduction, the batch size with its fill wait, and the measured end-to-end times with their spread.""",
         "formula": 'P_{\\text{att}}=\\min\\bigl(P_{\\text{peak}},\\,B\\cdot I\\bigr),\\quad I^\\ast=\\frac{P_{\\text{peak}}}{B},\\qquad b^\\ast=\\left\\lceil\\frac{F}{c-g-s/B_x}\\right\\rceil,\\qquad \\text{occupancy}=\\frac{\\text{active warps}}{\\text{maximum warps}}',
@@ -1384,6 +1577,26 @@ int main(void) {
     int active = resident_blocks * block_threads / 32;
     printf("\nActive warps: %d of %d\n", active, max_warps);
     printf("Occupancy percent: %.1f\n", 100.0 * active / max_warps);
+
+    /* When the model fails: the CPU baseline was one core. Spread over 16 cores with
+       perfect scaling (an optimistic assumption), the CPU costs cpu_item / 16 per item. */
+    const int64_t cpu_cores = 16;
+    const int64_t cpu_par = cpu_item / cpu_cores;
+    const int64_t save_par = cpu_par - gpu_item - xfer_item;
+    printf("\nCPU baseline on %" PRId64 " cores, ns per item: %" PRId64 "\n", cpu_cores, cpu_par);
+    printf("16-core baseline: saving per item ns: %" PRId64 "\n", save_par);
+    if (save_par > 0) {
+        int64_t be_par = (fixed + save_par - 1) / save_par;
+        printf("16-core baseline: break-even batch size: %" PRId64 "\n", be_par);
+        for (int i = 1; i < 3; i++) {
+            int64_t b = batches[i];
+            printf("16-core baseline: batch %" PRId64 " GPU speedup: %.3f\n", b,
+                   (double)(b * cpu_par) / (double)(fixed + b * (gpu_item + xfer_item)));
+        }
+        printf("16-core baseline: fill wait at break-even ns: %" PRId64 "\n", (be_par - 1) * tick_gap);
+    }
+    printf("Fewest CPU cores at which the GPU never breaks even: %" PRId64 "\n",
+           (cpu_item + gpu_item + xfer_item - 1) / (gpu_item + xfer_item));
     return 0;
 }""",
         "expected": r"""Positions: 4096
@@ -1426,7 +1639,15 @@ First-tick latency via GPU ns: 124848
 Per-tick latency on CPU ns: 400
 
 Active warps: 40 of 64
-Occupancy percent: 62.5""",
+Occupancy percent: 62.5
+
+CPU baseline on 16 cores, ns per item: 25
+16-core baseline: saving per item ns: 9
+16-core baseline: break-even batch size: 2223
+16-core baseline: batch 100 GPU speedup: 0.116
+16-core baseline: batch 10000 GPU speedup: 1.389
+16-core baseline: fill wait at break-even ns: 4444000
+Fewest CPU cores at which the GPU never breaks even: 25""",
         "task": 'Change the fictional machine to a peak of 1,500 GFLOP/s with 300 GB/s of DRAM bandwidth: set peak_i = 1500 and bw_i = 300; the ridge point and the smallest compute-bound size follow from them. Lower the fixed offload cost to fixed = 8000 ns. Rerun the worksheet and report the ridge point, the attainable rates of the dot product and of the 64 × 64 matrix product with and without reuse, the smallest compute-bound matrix size, the break-even batch, the GPU speedups for batches of 1, 100 and 10,000, and the first-tick latency at the break-even batch.',
         "solution": "The ridge point moves to 5.0 flop/byte. The dot product attains 37.50 GFLOP/s (300 × 0.125) and daxpy 25.00. The 64 × 64 matrix product with full reuse, I = 5.3333, now sits right of the ridge and reaches the 1,500 GFLOP/s roof, while with no reuse it attains only 37.21. The smallest compute-bound size is n = 60, since n/12 must reach 5. The offload break-even falls to ⌈8000/384⌉ = 21 items. The GPU speedups are 0.050 for one item (400 against 8,016 ns), 4.167 for 100 and 23.810 for 10,000. At the break-even batch the first tick waits 20 × 2,000 = 40,000 ns for the batch to fill, so its decision comes after 48,336 ns, still more than 100 times the CPU's 400 ns. The exposure, checksum, coalescing and occupancy lines are unchanged. A machine with more bandwidth per flop helps the memory-bound kernels most, and a cheaper launch helps batches, but neither makes per-tick offload competitive.",
         "questions": [
@@ -1467,7 +1688,9 @@ A gap that both lines lost needs recovery: a retransmission request for the miss
 $$a\to b\ \Longrightarrow\ C(a)<C(b),$$
 and Lamport notes that the converse cannot be expected, since concurrent events would then have to occur at the same time. Two implementation rules achieve it. IR1: each process increments its clock between successive events. IR2: a message carries its sending time $T_m$, and the receiver sets its clock to at least its present value and greater than $T_m$; the worksheet uses $C\leftarrow\max(C,T_m)+1$. Ordering events by $C$ and breaking ties by process number gives a total order consistent with $\to$. Lamport points out that this total order is not unique; only the partial order is determined by the events.
 
-**Physical clocks.** Lamport's paper also specializes the algorithm to physical clocks and derives a bound on how far out of synchrony they can become. Trading firms keep their clocks close to UTC with time-synchronization protocols such as NTP or the Precision Time Protocol (PTP), and in the EU, Commission Delegated Regulation (EU) 2017/574, known as RTS 25, sets requirements for the accuracy of business clocks. Its Annex, checked here in the as-adopted text that legislation.gov.uk publishes, sets a maximum divergence from UTC of 100 µs and a timestamp granularity of 1 µs or better in two cases: in Table 2, for members or participants of a trading venue using a high-frequency algorithmic trading technique, and in Table 1, for venue operators whose gateway-to-gateway latency is 1 millisecond or less. Other activity gets looser limits, as loose as 1 second for voice trading. The worksheet checks a high-frequency firm's clock log against that 100 µs limit.""",
+**Physical clocks.** Lamport's paper also specializes the algorithm to physical clocks and derives a bound on how far out of synchrony they can become. Trading firms keep their clocks close to UTC with time-synchronization protocols such as NTP or the Precision Time Protocol (PTP), and in the EU, Commission Delegated Regulation (EU) 2017/574, known as RTS 25, sets requirements for the accuracy of business clocks. Its Annex, checked here in the as-adopted text that legislation.gov.uk publishes, sets a maximum divergence from UTC of 100 µs and a timestamp granularity of 1 µs or better in two cases: in Table 2, for members or participants of a trading venue using a high-frequency algorithmic trading technique, and in Table 1, for venue operators whose gateway-to-gateway latency is 1 millisecond or less. Other activity gets looser limits, as loose as 1 second for voice trading. The worksheet checks a high-frequency firm's clock log against that 100 µs limit.
+
+**Evidence.** Synthetic: the feeds, messages, partitions and clock offsets in the worked example are fictional, and the recipe's loss counts come from a seeded simulation. Lamport's Clock Condition is a theoretical result, and the 100 µs limit is the regulation's text, not a measurement.""",
         "case": r"""Cedar's feed handler, partitioning layer and timestamping are traced on small fictional inputs. Sequence numbers run from 1 to 15.
 
 **Step 1: arbitration.** Line A delivers 12 packets: 1, 2, 3, 5, 6, 7, 7, 9, 10, 11, 14 and 15. Line B delivers 12: 1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 15 and 15. Alone, each line misses 4 numbers in 3 gaps: A misses 4, 8, 12 and 13, and B misses 3, 7, 13 and 14, where a gap is a run of consecutive missing numbers. Arriving alternately, A then B, the two lines give 12 messages delivered in order, 10 duplicates dropped and 2 messages, 14 and 15, held behind a gap. Number 13 was lost on both lines, the 1 that needs recovery. One retransmission of 13 releases the held messages, and all 15 are delivered.
@@ -1545,6 +1768,8 @@ With Python 3.14.4 it printed 33 numbers lost on both lines across the 200 trial
 - Assuming order across partitions, or across the two lines, rather than per partition and per sequence number.
 - Conflating order-level messages.
 - Reading a smaller Lamport time as proof of cause, or merging event logs from machines by wall-clock time without stating the clocks' offsets.
+
+**When the model fails.** Passing the offset check does not make wall-clock order trustworthy across machines. Suppose the feed host's clock reads 95 µs ahead of the reference and the gateway's 60 µs behind, two offsets taken from the worked example's log and both inside the 100 µs limit: the clocks disagree by 155 µs. The feed host stamps a quote, and 40 µs later the gateway stamps the order that the quote triggered. Merged by wall-clock time, the order appears 115 µs before the quote that caused it, so a reviewer reconstructing the decision, or a test of the strategy's reaction time, gets the causality backwards. Two clocks that each stay within $L$ of the reference can disagree by up to twice $L$, here 200 µs, so their stamps cannot order events on different machines that lie closer together than that. The diagnostic follows from Lamport's construction: carry the triggering message's identity, its sequence number or a logical timestamp, in the order record, and flag any merged log in which a message appears to be received before it was sent.
 
 **What to report.** State the feed lines and the arbitration rule, the recovery path and its trigger, the partition key and the orderings it preserves, lag per partition, which consumers are conflated, and the clock-synchronization method with the offsets observed against the stated limit.""",
         "formula": 'a\\to b\\ \\Longrightarrow\\ C(a)<C(b);\\qquad \\text{IR2: } C\\leftarrow\\max(C,T_m)+1;\\qquad \\text{lag}=\\text{log end offset}-\\text{committed offset}',
@@ -1726,7 +1951,17 @@ for o in offsets_us:
     worst = max(worst, abs(o))
 print("Offset samples:", len(offsets_us))
 print("Samples beyond the limit:", breaches)
-print("Largest absolute offset, microseconds:", worst)""",
+print("Largest absolute offset, microseconds:", worst)
+
+# Part 5, when the model fails: two clocks inside the limit, merged by wall-clock time.
+off_feed = offsets_us[7]          # the feed host's clock: an offset taken from the log above
+off_gw = offsets_us[4]            # the gateway's clock: another offset from the log
+reaction_us = 40                  # the order leaves 40 us after the quote that triggers it
+print("Feed host offset, microseconds:", off_feed)
+print("Gateway offset, microseconds:", off_gw)
+print("Disagreement between the two clocks, microseconds:", off_feed - off_gw)
+print("Stamped order time minus quote time, microseconds:", reaction_us + off_gw - off_feed)
+print("Largest disagreement of two clocks within the limit, microseconds:", 2 * limit_us)""",
         "expected": None,
         "task": 'Make three changes and rerun. First, line B loses 12 instead of 13: replace its 12 with 13. Second, use four partitions, P = 4, with committed offsets [3, 1, 1, 2]. Third, adopt an internal clock limit of 50 µs, stricter than the regulatory 100 µs. Report the arbitration results and the number to recover, the log end offset and lag of each partition, and the clock-limit breaches. Explain why the Lamport and conflation results do not change.',
         "solution": "Arbitration: each line alone still misses 4 numbers; line A still has 3 gaps, but line B now has 4, because its missing 3, 7, 12 and 14 are no longer adjacent. The arbitrator delivers 11 messages in order, drops 10 duplicates and holds 3 behind a gap, because 12 is now lost on both lines; it is the first number to recover, and one retransmission again releases all 15. With four partitions each symbol has its own: the log end offsets are 4, 2, 1 and 3, the lags are 1, 1, 0 and 1, a total of 3, and the hottest partition now carries 4 of 10 updates instead of 7. At 50 µs, 5 of the 12 offset samples exceed the limit (−60, 88, 120, 95 and −130), and the largest absolute offset is still 130 µs. The Lamport clocks depend only on the three processes' events and messages, so their times, the 43 ordered and 23 concurrent pairs, and the total order are unchanged. Conflation depends on the updates, not on how they are partitioned, so the 4 latest prices are unchanged too.",
@@ -1767,7 +2002,9 @@ print("Largest absolute offset, microseconds:", worst)""",
 - **Stale leaders.** A server that sees a higher term updates its own, and a leader or candidate that finds its term out of date reverts to follower. The paper notes that a leader may not know at the start of its term which entries are committed, and that a deposed leader answering reads could return stale data.
 - **Timing.** Election timeouts are randomized, for example over 150–300 ms, so that one server usually times out first. The paper's requirement is $\text{broadcastTime}\ll\text{electionTimeout}\ll\text{MTBF}$; when a leader crashes, the system is unavailable for roughly the election timeout.
 
-**Kill switches and safe states.** A trading core needs a defined safe state, such as accepting no new orders, and a path to it that still works when the failed component is the one that normally provides the path. A failover or halt procedure that has never been exercised against the failure that actually occurs is an untested assumption.""",
+**Kill switches and safe states.** A trading core needs a defined safe state, such as accepting no new orders, and a path to it that still works when the failed component is the one that normally provides the path. A failover or halt procedure that has never been exercised against the failure that actually occurs is an untested assumption.
+
+**Evidence.** Mixed: Raft's commit and election rules are a theoretical model taken from the paper; the replicated-log trace and the failover distributions are synthetic experiments under illustrative timing and contest assumptions; the detection times in the workflow are drills on one test machine; and the TSE timeline in the application is a historical observation from TSE's own report.""",
         "case": r"""Cedar's order-state service runs on five servers, S0 to S4, with S0 leading term 1. Times in Part 2 are in microseconds (µs); 1 ms is 1,000 µs.
 
 **Step 1: commit by majority.** S0 appends entries 1 to 3. When S1 stores up to 2, two servers hold entry 2 and the commit index stays 0. When S2 stores up to 3, three servers hold entries 1 and 2, so the commit index becomes 2; when S3 stores up to 3, it becomes 3.
@@ -1850,6 +2087,8 @@ With Python 3.14.4 on macOS, three runs of 20 drills printed detection times of 
 - Testing failover against a convenient failure, such as a network cut, but not against the ones that occur.
 - A halt or kill switch that depends on the component that has failed.
 - Recovery that has never been rehearsed with the counterparties who must resend or reconcile orders.
+
+**When the model fails.** The failover figures in Step 5 assume a 5,000 µs round trip, 30 times shorter than the shortest timeout. Raft's requirement that broadcast time be far below the election timeout asks for exactly that margin, and the margin can vanish when it matters most, for example when the network is congested or writes to stable storage slow down. Part 4 reruns 10,000 crashes from the same seed with a 50,000 µs round trip, under the same contest rule, which remains this model's assumption rather than part of Raft. The shortest timeout is now only 3 round trips. Contested elections rise from 616 to 5,066 and extra rounds from 679 to 10,622. The median failover rises from 158,404 to 325,212 µs, the p99 from 406,523 to 1,380,451 µs and the maximum from 1,022,674 to 3,089,227 µs, so a recovery budget sized on the first run is short by a factor of more than three at the p99. The diagnostic is the ratio the worksheet prints, shortest timeout over round trip, computed from the round trip's tail during load tests and failover drills, not from its mean on a quiet day.
 
 **What to report.** State the failure model, the server count and quorum, the heartbeat and timeout settings, the measured detection and failover distributions, which failures each drill exercised, and the safe state with the independent path that reaches it.""",
         "formula": 'n=2f+1,\\quad q=\\left\\lfloor n/2\\right\\rfloor+1;\\qquad \\text{commit } k \\iff \\bigl|\\{s:\\ \\mathrm{match}_s\\ge k\\}\\bigr|\\ge q\\ \\text{and}\\ \\mathrm{term}(k)=\\text{current term};\\qquad \\text{broadcastTime}\\ll\\text{electionTimeout}\\ll\\text{MTBF}',
@@ -2079,6 +2318,36 @@ int main(void) {
     puts("\nPart 3: quorum arithmetic");
     for (int n = 3; n <= 7; n += 2)
         printf("Servers %d: majority %d, crash failures tolerated: %d\n", n, n / 2 + 1, (n - 1) / 2);
+
+    /* When the model fails: the round trip spikes from 5 ms to 50 ms. 10,000 crashes are rerun
+       from the same seed under the same contest rule; runs that never converge are counted and
+       left out of the times. */
+    puts("\nPart 4: 10,000 crashes from the same seed, 50 ms round trip");
+    const int64_t rtt_slow = 50000;
+    static int64_t t_slow[10000];
+    lcg = 20201001u;
+    int s_contested = 0, s_extra = 0, s_failed = 0, n_ok = 0;
+    int64_t s_sum = 0;
+    for (int i = 0; i < 10000; i++) {
+        int r;
+        int64_t t = failover(hb, t_lo, t_hi, rtt_slow, &r);
+        s_contested += r > 1;
+        s_extra += r - 1;
+        if (t < 0) { s_failed++; continue; }
+        t_slow[n_ok++] = t;
+        s_sum += t;
+    }
+    qsort(t_slow, (size_t)n_ok, sizeof t_slow[0], cmp64);
+    printf("Round trip 50 ms: elections contested: %d\n", s_contested);
+    printf("Round trip 50 ms: extra election rounds: %d\n", s_extra);
+    printf("Round trip 50 ms: failovers that never converged: %d\n", s_failed);
+    if (n_ok > 0) {                                     /* nearest rank over converged runs */
+        printf("Round trip 50 ms: mean failover, microseconds: %" PRId64 "\n", s_sum / n_ok);
+        printf("Round trip 50 ms: p50 failover, microseconds: %" PRId64 "\n", t_slow[(n_ok + 1) / 2 - 1]);
+        printf("Round trip 50 ms: p99 failover, microseconds: %" PRId64 "\n", t_slow[(99 * n_ok + 99) / 100 - 1]);
+        printf("Round trip 50 ms: max failover, microseconds: %" PRId64 "\n", t_slow[n_ok - 1]);
+    }
+    printf("Round trip 50 ms: shortest timeout over round trip: %" PRId64 "\n", t_lo / rtt_slow);
     return 0;
 }""",
         "expected": r"""Part 1: five servers S0..S4, S0 leads term 1
@@ -2124,7 +2393,17 @@ Shortest timeout over round trip: 30
 Part 3: quorum arithmetic
 Servers 3: majority 2, crash failures tolerated: 1
 Servers 5: majority 3, crash failures tolerated: 2
-Servers 7: majority 4, crash failures tolerated: 3""",
+Servers 7: majority 4, crash failures tolerated: 3
+
+Part 4: 10,000 crashes from the same seed, 50 ms round trip
+Round trip 50 ms: elections contested: 5066
+Round trip 50 ms: extra election rounds: 10622
+Round trip 50 ms: failovers that never converged: 0
+Round trip 50 ms: mean failover, microseconds: 396100
+Round trip 50 ms: p50 failover, microseconds: 325212
+Round trip 50 ms: p99 failover, microseconds: 1380451
+Round trip 50 ms: max failover, microseconds: 3089227
+Round trip 50 ms: shortest timeout over round trip: 3""",
         "task": 'Make two changes. In Part 1, move S1 to the majority side of the partition: set cut = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4). The step labels and the healing step follow from it. In Part 2, narrow the randomized timeout window to 150-200 ms: set t_hi = 200000. Rerun and report the votes for S2, the commit index after step 13, the uncommitted entries discarded, the final log hash, and the contested elections, extra rounds, p50, p99 and maximum failover time. Explain what the narrower window changes.',
         "solution": "Part 1: S0 is now alone, so step 7's message to S1 is blocked as well, and S1 keeps entries 1 and 2 only. S0 still holds 2 uncommitted entries. S4 again gets only its own vote, 1. S2 now receives 4 votes, from itself, S1, S3 and S4; S1's log ends in term 1 at index 2, shorter than S2's, so S1 grants its vote. After step 13, S2's commit index is 4 as before. On healing only S0 has entries to discard, so 2 uncommitted entries are discarded instead of 4. The logs end identical with the same terms 1, 1, 1 and 3, and the same hash, 10243048875635349619. Part 2: with timeouts drawn from 150-200 ms, 1,790 elections are contested instead of 616, needing 2,207 extra rounds instead of 679. The median failover falls to 145,361 µs from 158,404, because the first timeout is drawn from a narrower window near 150 ms. The p99 rises to 484,574 µs from 406,523 and the maximum to 1,110,683 µs from 1,022,674, because contested elections need extra rounds. A narrower window buys a faster typical failover at the cost of more split votes and a heavier tail.",
         "questions": [
@@ -2171,7 +2450,9 @@ A system can start the day from an overnight snapshot and keep the current state
 
 **Snapshots.** A snapshot holds the state, the sequence number of the last event applied, and its own checksum. Restarting loads it and replays from the next sequence number. The test is that snapshot plus replay produces the same state hash as a complete rebuild.
 
-**Schema versions.** Events are facts and are never rewritten. When their format changes, the version byte says how to read each record, and the reader converts old versions to the current form as it loads them, a step commonly called upcasting in event-sourcing practice. Here, records 1 to 5 were written in version 1 with prices in cents; version 2 uses ticks of 0.0001, so the reader multiplies version 1 prices by 100.""",
+**Schema versions.** Events are facts and are never rewritten. When their format changes, the version byte says how to read each record, and the reader converts old versions to the current form as it loads them, a step commonly called upcasting in event-sourcing practice. Here, records 1 to 5 were written in version 1 with prices in cents; version 2 uses ticks of 0.0001, so the reader multiplies version 1 prices by 100.
+
+**Evidence.** Synthetic: the 20 events form a fictional journal, and the rebuild, corruption, upcasting and clock results are computed exactly from it. LMAX's restart time is Fowler's report, a historical observation, and the crash-test counts in the workflow come from runs on one test machine.""",
         "case": r"""Cedar's journal holds 20 events, fills and mark prices for three instruments, in 27-byte records: 540 bytes in all, with a CRC-32 over the whole file of 2223497622. Prices are in ticks of 0.0001, cash in lot-ticks, and times in nanoseconds since midnight.
 
 **Step 1: rebuild two ways.** A complete rebuild applies all 20 events, upcasting the 5 version-1 records on the way, and gives the state hash 267778917146487853. A snapshot taken after event 10, plus a replay of events 11 to 20, gives the same hash, 267778917146487853. The final positions are 100, 100 and 0 lots, cash is −150,460,000 lot-ticks, and late-fill fees are 10,000 ticks: only the fill at 16:00:00 exactly, event 20, falls at or after the cutoff.
@@ -2254,6 +2535,8 @@ With Python 3.14.4 on macOS, three runs of 20 crashes each found every recovered
 - Skipping a bad record and continuing, which builds a state that never existed.
 - Rewriting old records into a new schema, which destroys the original evidence along with their checksums.
 - A replay that sends orders because its gateways were left enabled.
+
+**When the model fails.** Recovery by longest valid prefix assumes that every acknowledged event reached the disk. Suppose the writer acknowledges each event when `write` returns and calls `fsync` only every few records, and power fails after events 19 and 20 were acknowledged but before an `fsync` covered them, leaving the 18 records that the last `fsync` made durable. Recovery finds no bad record and no torn tail, and returns 18 records whose CRCs all pass. The rebuilt state is clean and wrong: positions of 0, 100 and 200 lots instead of 100, 100 and 0, no late-fill fee instead of 10,000 ticks, and a hash that differs from the full rebuild. Two acknowledged events are simply gone. A CRC checks that what is on disk is undamaged; it says nothing about records that never reached the disk. The diagnostic is to compare the last recovered sequence number, 18, with the highest sequence number acknowledged downstream or confirmed by the venue, 20. The fix is to acknowledge an event only after an `fsync` that covers it, with `F_FULLFSYNC` on macOS, as the manual page cited above advises for writes that must reach permanent storage.
 
 **What to report.** State the journal format and checksum, the snapshot schedule and contents, the replay-versus-rebuild hash checks and their dates, every input that is journaled rather than read, and the schema versions with their upcasters.""",
         "formula": 'S_n=f(S_{n-1},e_n),\\quad S_n=f(\\cdots f(f(S_0,e_1),e_2)\\cdots,e_n);\\qquad \\text{snapshot at }k:\\ S_n=f(\\cdots f(S_k,e_{k+1})\\cdots,e_n);\\qquad \\text{record valid}\\iff \\mathrm{CRC}(\\text{bytes})=\\text{stored CRC}',
@@ -2411,6 +2694,20 @@ int main(void) {
     printf("Clock-reading handler: live and replay hashes equal: %d\n", hash_state(&live) == hash_state(&later));
     printf("Journaled-time handler: fees (ticks): %" PRId64 "\n", again.fees);
     printf("Journaled-time handler: replay equals first run: %d\n", hash_state(&again) == hash_state(&full));
+
+    /* 5. When the model fails: the writer acknowledged events 19 and 20 before an fsync covered
+          them, and power was lost. The disk holds 18 whole records, so nothing looks torn.
+          Recovery reads the whole records the file holds; it cannot know that 20 were sent. */
+    struct state lost = {0};
+    const size_t durable = 18 * REC;
+    got = replay(&lost, journal, durable, 0, (int)(durable / REC), &up, &bad);
+    printf("\nUnsynced tail: records recovered: %d\n", got);
+    printf("Unsynced tail: first bad record: %d\n", bad);
+    printf("Unsynced tail: positions: %" PRId64 " %" PRId64 " %" PRId64 "\n", lost.pos[0], lost.pos[1], lost.pos[2]);
+    printf("Unsynced tail: late-fill fees (ticks): %" PRId64 "\n", lost.fees);
+    printf("Unsynced tail: hash equals the full rebuild: %d\n", hash_state(&lost) == hash_state(&full));
+    printf("Unsynced tail: last sequence recovered: %" PRIu32 "\n", lost.last_seq);
+    printf("Unsynced tail: acknowledged events missing: %d\n", NEV - got);
     return 0;
 }""",
         "expected": r"""Journal bytes: 540
@@ -2437,7 +2734,15 @@ Clock-reading handler, live run: fees (ticks): 15000
 Clock-reading handler, replay: fees (ticks): 135000
 Clock-reading handler: live and replay hashes equal: 0
 Journaled-time handler: fees (ticks): 10000
-Journaled-time handler: replay equals first run: 1""",
+Journaled-time handler: replay equals first run: 1
+
+Unsynced tail: records recovered: 18
+Unsynced tail: first bad record: 0
+Unsynced tail: positions: 0 100 200
+Unsynced tail: late-fill fees (ticks): 0
+Unsynced tail: hash equals the full rebuild: 0
+Unsynced tail: last sequence recovered: 18
+Unsynced tail: acknowledged events missing: 2""",
         "task": "Make three changes and rerun. Take the snapshot after event 15 instead of 10: change the two replay calls for the snapshot to stop at 15 and resume from 15. Flip the bit in record 4 instead of record 13: change copy[12 * REC + 9] to copy[3 * REC + 9]. Shorten the live clock's queue lag from 1.5 s to 0.5 s: change 1500000000u to 500000000u. Report the snapshot hash check, the bit-flip recovery and the live and replay fees of the clock-reading handler, and explain why the live run now agrees with the journaled-time handler but the replay still does not.",
         "solution": "The snapshot is now taken after event 15, and snapshot plus replay of events 16 to 20 still gives 267778917146487853, equal to the complete rebuild: the snapshot point does not matter if the state and the sequence number are both saved. With record 4 corrupted, recovery reports record 4 as the first bad record and applies only 3 records, so most of the day's state is lost until the record is restored from a replica or the venue's records; the CRC tells where the damage starts, not how to repair it. With a 0.5 s lag, the live clock reads 15:59:59.5 at event 19, before the cutoff, so the live run charges only event 20: 10,000 ticks, the same as the journaled-time handler. The replay at 20:00 still charges all 13 fills, 135,000 ticks, so the live and replay hashes still differ. The clock-reading handler agreed with the correct answer by luck; any change in queueing, or any replay, changes its decisions. Every other line of output is unchanged.",
         "questions": [
@@ -2476,7 +2781,9 @@ Journaled-time handler: replay equals first run: 1""",
 
 **Measuring the threaded core.** Latency is measured per message from its scheduled arrival, open-loop, so that queueing is not hidden (Lesson 35.1), and reported as p50, p99 and p99.9 with the method and the number of runs. Concurrency is checked with ThreadSanitizer (Lessons 35.3 and 35.4), and memory safety with AddressSanitizer and UndefinedBehaviorSanitizer.
 
-**Failover and recovery.** A killed core must restart from a snapshot plus the journal and reach the same state hash as before it died, within a time that is measured and stated (Lessons 35.7 and 35.8).""",
+**Failover and recovery.** A killed core must restart from a snapshot plus the journal and reach the same state hash as before it died, within a time that is measured and stated (Lessons 35.7 and 35.8).
+
+**Evidence.** Synthetic: the market-data stream, the strategy, the injected faults and the fill assumptions are constructed, and every count and hash is computed exactly from them. The Knight finding cited above is a historical observation from the SEC, and the control script's agreement across runs comes from one test machine.""",
         "case": r"""The worksheet runs the mini core on 240 market-data messages for one instrument, 2,560 bytes on the wire. Prices are in ticks of 0.0001, so 1,000,000 ticks is 100.0000, and quantities are in shares.
 
 **Step 1: parse and book.** The core applies 108 adds, 46 partial cancels, 50 executions and 35 deletes. It rejects 1 malformed message, a cancel for an order reference that was never added, instead of applying it. The final best bid is 1,000,000 ticks for 800 shares and the best ask 1,000,100 for 400.
@@ -2527,6 +2834,8 @@ With Apple clang 21 and Python 3.14.4, all three values agreed across the three 
 - Limits read from a file at start-up and never journaled, so that a replay cannot reproduce the decisions.
 - Latency measured closed-loop, from when the core picked a message up.
 - A replay test that only compares final positions, which can agree by chance while individual decisions differ.
+
+**When the model fails.** The worksheet assumes that every accepted order fills at once, so the position check always sees the true position. Suppose fills arrive 12 messages, two strategy intervals, after acceptance, and the check still counts only filled shares. At message 24 the check sees 200 shares filled and lets another buy of 100 pass the 300-share limit, but 100 shares are still working, so once these orders fill the position is 400 shares, a third over the limit. Over the run 20 intents are accepted instead of 19, the position limit rejects 3 instead of 4, and the core ends 200 shares long instead of 100. If the fill reports are journaled as inputs, as they must be, a replay reproduces every one of these decisions without a mismatch: replay shows that the core is deterministic, not that its checks are right. A unit test that delays fills would have caught it, and the fix is to apply the limit to the position plus open orders: the worksheet's rerun with that rule accepts 19 intents and never holds more than 300 shares.
 
 **What to report.** State the architecture with each thread's role, the journal format, the risk limits and kill rule, the replay results across builds, the latency distribution with its method, the recovery time, and the limitations.""",
         "formula": '\\text{accept} \\iff |p-p_{\\text{ref}}|\\cdot 10^{4}\\le p_{\\text{ref}}\\cdot b_{\\text{bp}}\\ \\wedge\\ q\\le q_{\\max}\\ \\wedge\\ |x+\\Delta x|\\le x_{\\max}\\ \\wedge\\ \\neg\\,\\text{kill};\\qquad h_i=\\mathrm{FNV}(h_{i-1}\\,\\Vert\\,r_i)',
@@ -2682,6 +2991,45 @@ static int replay(const struct limits *override, struct core *r) {
     return mismatches;
 }
 
+/* When the model fails: fills arrive `delay` messages after an order is accepted. With
+   open == 0 the position check sees only filled shares; with open == 1 it sees filled shares
+   plus open orders. The run reads the market data from the journal; decide() is unchanged. */
+struct late_result { int64_t peak, final, breach_msg, breach_filled, breach_open; };
+static struct late_result late_fills(int delay, int open, struct core *r) {
+    struct late_result out = {0, 0, 0, 0, 0};
+    int64_t due_msg[NMSG], due_qty[NMSG], filled = 0, working = 0;
+    int head = 0, tail = 0, msg = 0;
+    memset(r, 0, sizeof *r);
+    for (size_t off = 0; off < jlen;) {
+        uint8_t kind = journal[off++];
+        if (kind == 'L') { r->lim = get_limits(journal + off); off += 13; continue; }
+        if (kind != 'M') { off += 10; continue; }          /* the journaled intents are not used */
+        int n = msg_len(journal[off]);
+        on_md(r, journal + off);
+        off += (size_t)n;
+        msg++;
+        while (head < tail && due_msg[head] <= msg) { filled += due_qty[head]; working -= due_qty[head]; head++; }
+        r->pos = open ? filled + working : filled;          /* what the position check sees */
+        int64_t before = r->pos;
+        uint8_t rec[10];
+        if (decide(r, msg, rec) && rec[9] == OK) {
+            int64_t dq = r->pos - before;
+            int64_t exposure = filled + working + dq;
+            if (!out.breach_msg && (exposure > r->lim.max_pos || -exposure > r->lim.max_pos)) {
+                out.breach_msg = msg; out.breach_filled = filled; out.breach_open = working;
+            }
+            due_msg[tail] = msg + delay; due_qty[tail] = dq; tail++;
+            working += dq;
+        }
+        r->pos = filled;
+        int64_t exposure = filled + working;
+        if (exposure > out.peak) out.peak = exposure;
+        if (-exposure > out.peak) out.peak = -exposure;
+    }
+    out.final = filled + working;
+    return out;
+}
+
 int main(void) {
     /* 1. Build the market-data stream: adds, partial cancels, executions and deletes. */
     uint32_t next_ref = 1;
@@ -2765,6 +3113,23 @@ int main(void) {
     mism = replay(&changed, &again);
     printf("Replay with max position 400: mismatched decisions: %d\n", mism);
     printf("Replay with max position 400: state hashes equal: %d\n", state_hash(&again) == state_hash(&live));
+
+    /* 4. When the model fails: fills arrive 12 messages, two strategy intervals, after the order
+          is accepted, and the position check sees only filled shares. Then the same run with
+          the limit applied to position plus open orders. */
+    static struct core late;
+    struct late_result lr = late_fills(12, 0, &late);
+    printf("\nFills arriving 12 messages after acceptance:\n");
+    printf("Late fills: intents accepted: %d\n", late.n_accept);
+    printf("Late fills: rejected, position limit: %d\n", late.rej_pos);
+    printf("Late fills: first breach at message: %" PRId64 "\n", lr.breach_msg);
+    printf("Late fills: filled shares the check saw then: %" PRId64 "\n", lr.breach_filled);
+    printf("Late fills: shares still working then: %" PRId64 "\n", lr.breach_open);
+    printf("Late fills: largest true position (shares): %" PRId64 "\n", lr.peak);
+    printf("Late fills: final position (shares): %" PRId64 "\n", lr.final);
+    struct late_result lo = late_fills(12, 1, &late);
+    printf("Late fills, limit on position plus open orders: intents accepted: %d\n", late.n_accept);
+    printf("Late fills, limit on position plus open orders: largest true position (shares): %" PRId64 "\n", lo.peak);
     return 0;
 }""",
         "expected": r"""Wire bytes: 2560
@@ -2790,7 +3155,18 @@ Replay: limits read from the journal: 300 1000 50 2
 Replay: mismatched decisions: 0
 Replay: state hashes equal: 1
 Replay with max position 400: mismatched decisions: 1
-Replay with max position 400: state hashes equal: 0""",
+Replay with max position 400: state hashes equal: 0
+
+Fills arriving 12 messages after acceptance:
+Late fills: intents accepted: 20
+Late fills: rejected, position limit: 3
+Late fills: first breach at message: 24
+Late fills: filled shares the check saw then: 200
+Late fills: shares still working then: 100
+Late fills: largest true position (shares): 400
+Late fills: final position (shares): 200
+Late fills, limit on position plus open orders: intents accepted: 19
+Late fills, limit on position plus open orders: largest true position (shares): 300""",
         "task": r"""Start with the worksheet: change the kill rule from 2 severe rejects to 3 (the last field of live.lim), rerun, and report the accepted intents, the rejects by reason, the kill-switch line, the final position, the cash, the journal hash and the replay result. Say what the change would have meant had the two faults been a real broken release.
 
 Then build the full core on your own computer, in C17 or C++17, with a Python 3 control and analysis layer, and score it against the rubric below. Each criterion earns full marks only when its evidence is in your repository, test output or report.

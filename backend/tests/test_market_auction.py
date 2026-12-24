@@ -17,7 +17,8 @@ limits at or below p. Each hand-computed test tabulates D, S, V and the imbalanc
 import random
 
 import pytest
-from quanta.domain.marketsim.auction import BUY, SELL, CallOrder, uncross
+from quanta.domain.marketsim.auction import BUY, SELL, CallOrder, reference_uncross, uncross
+from quanta.engine import EngineError
 
 
 def order(key, side, quantity, price=None, owner=0):
@@ -244,3 +245,58 @@ def test_random_books_agree_with_the_literal_rules_and_leave_no_cross(seed):
         asks = [o.price for o, _ in rest if o.side == SELL]
         if bids and asks:
             assert max(bids) < min(asks)
+
+
+# ---------------------------------------------------------------- the C++ engine
+
+
+def random_book(rng):
+    tick = rng.choice([1, 2, 5, 25])
+    keys = rng.sample(range(10_000), rng.randint(0, 24))  # unique, not in arrival order
+    orders = []
+    for key in keys:
+        market = rng.random() < 0.2
+        price = None if market else tick * rng.randint(80, 120)
+        quantity = rng.choice([1, 3, 10, 100, 1000, 2**39]) * rng.randint(1, 2)
+        orders.append(order(key, rng.choice([BUY, SELL]), quantity, price, rng.randint(0, 5)))
+    # References off the tick grid and outside the book's prices, too.
+    reference = tick * rng.randint(70, 130) + rng.choice([0, 0, 0, 1])
+    return orders, tick, reference
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_the_engine_uncross_is_the_python_reference_on_random_books(seed):
+    rng = random.Random(1000 + seed)
+    for _ in range(400):
+        orders, tick, reference = random_book(rng)
+        native = uncross(orders, tick, reference)
+        python = reference_uncross(orders, tick, reference)
+        assert native == python, (orders, tick, reference)
+        # Field equality ignores the order of the allocations; the order is priority order.
+        assert list(native.allocations.items()) == list(python.allocations.items())
+
+
+def test_the_engine_uncross_matches_on_the_edge_books():
+    books = [
+        [],
+        [order(1, BUY, 40), order(2, SELL, 25)],
+        [order(1, BUY, 40), order(2, BUY, 25)],
+        [order(1, SELL, 5, 100)],
+        [order(1, BUY, 10, 99), order(2, SELL, 10, 100)],
+        [order(1, BUY, 10, 100), order(2, SELL, 10, 100), order(3, BUY, 5, 100)],
+        [order(5, BUY, 2**40, 2**53), order(6, SELL, 2**40, 1)],
+    ]
+    for book in books:
+        for tick, reference in ((1, 100), (5, 97), (1, 0)):
+            assert uncross(book, tick, reference) == reference_uncross(book, tick, reference)
+
+
+def test_the_engine_refuses_a_book_it_cannot_represent():
+    with pytest.raises(ValueError):
+        uncross([order(1, BUY, 10, 0)], 1, 100)  # 0 would read as a market order
+    with pytest.raises(EngineError, match="unique"):
+        uncross([order(1, BUY, 10, 100), order(1, SELL, 10, 100)], 1, 100)
+    with pytest.raises(EngineError, match="quantity"):
+        uncross([order(1, BUY, 2**40 + 1, 100)], 1, 100)
+    with pytest.raises(EngineError, match="tick"):
+        uncross([order(1, BUY, 10, 100)], 0, 100)

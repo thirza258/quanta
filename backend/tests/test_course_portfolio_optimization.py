@@ -1,4 +1,4 @@
-# ruff: noqa: E731, F841 - reference computations are copied verbatim from the reviewed drafts
+# ruff: noqa: E702, E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
 """Independent recomputation of the portfolio-optimization lessons (31.1-31.9).
 
 Each expected figure is computed from its definition with numpy or scipy, not copied from the
@@ -54,7 +54,29 @@ def _independent_31_1():
     np.fill_diagonal(Rc, 1.0)
     gmv_c = np.linalg.solve(np.outer(sd, sd) * Rc, one)
     gmv_c = gmv_c / gmv_c.sum()
+    # Failure case: the equity-gold correlation estimated at 0.9; the matrix of Step 1 is the truth.
+    Rn = R.copy()
+    Rn[0, 2] = Rn[2, 0] = 0.9
+    Sn = np.outer(sd, sd) * Rn
+    evn = np.linalg.eigvalsh(Sn)
+    xn = np.linalg.solve(Sn, mu - rf)
+    tn = xn / xn.sum()
+    xb = np.linalg.solve(Sn, mu + np.array([0.01, 0.0, 0.0]) - rf)
+    tb = xb / xb.sum()
+    exn = tn @ mu - rf
     return {
+        "Near-singular condition number:": evn[-1] / evn[0],
+        "Near-singular A - C rf:": xn.sum(),
+        "Near-singular tangency equity weight percent:": tn[0] * 100,
+        "Near-singular tangency bond weight percent:": tn[1] * 100,
+        "Near-singular tangency gold weight percent:": tn[2] * 100,
+        "Near-singular gross exposure:": np.abs(tn).sum(),
+        "Near-singular equity weight change after the bump, points:": (tb[0] - tn[0]) * 100,
+        "Near-singular gold weight change after the bump, points:": (tb[2] - tn[2]) * 100,
+        "Near-singular planned volatility percent:": np.sqrt(tn @ Sn @ tn) * 100,
+        "Near-singular realized volatility percent:": np.sqrt(tn @ S @ tn) * 100,
+        "Near-singular planned Sharpe ratio:": exn / np.sqrt(tn @ Sn @ tn),
+        "Near-singular realized Sharpe ratio:": exn / np.sqrt(tn @ S @ tn),
         "Determinant of Sigma:": float(np.linalg.det(S)),
         "Inverse entry bond-bond:": Si[1, 1],
         "Inverse entry bond-gold:": Si[1, 2],
@@ -131,7 +153,35 @@ def _independent_31_2():
     St = S2.copy()
     St[2, :] -= lam
     St[:, 2] -= lam
+
+    # Failure case: Q = -0.02 on the same P, at 90 and 50 percent confidence (precision form).
+    def post_q(t, om, q):
+        M = np.linalg.inv(t * S) + P.T @ P / om
+        return np.linalg.solve(M, np.linalg.inv(t * S) @ pi + P.T[:, 0] * q / om)
+
+    ppi = float((P @ pi)[0])
+    fc = {}
+    for c in (0.9, 0.5):
+        om = tau * psp * (1 - c) / c
+        wq = np.linalg.solve(delta * S, post_q(tau, om, -0.02))
+        t = wq[0] - wm[0]
+        loss = 0.5 * delta * t * t * psp
+        fc[c] = (wq, np.sqrt(om), loss, t * (-0.02 - ppi) - loss)
     return {
+        "Contrary view disagreement percent:": (-0.02 - ppi) * 100,
+        "Confidence 90 equity weight percent:": fc[0.9][0][0] * 100,
+        "Confidence 90 gold weight percent:": fc[0.9][0][2] * 100,
+        "Confidence 50 equity weight percent:": fc[0.5][0][0] * 100,
+        "Confidence 50 gold weight percent:": fc[0.5][0][2] * 100,
+        "Confidence 90 sqrt(Omega) percent:": fc[0.9][1] * 100,
+        "Confidence 50 sqrt(Omega) percent:": fc[0.5][1] * 100,
+        "Confidence 90 loss if equilibrium is right, points:": fc[0.9][2] * 100,
+        "Confidence 50 loss if equilibrium is right, points:": fc[0.5][2] * 100,
+        "Confidence 90 gain if the view is right, points:": fc[0.9][3] * 100,
+        "Confidence 50 gain if the view is right, points:": fc[0.5][3] * 100,
+        "Extra gain from 90 percent if the view is right, points:": (fc[0.9][3] - fc[0.5][3]) * 100,
+        "Extra loss from 90 percent if equilibrium is right, points:": (fc[0.9][2] - fc[0.5][2]) * 100,
+        "Sd of a one-year realized spread percent:": np.sqrt(psp) * 100,
         "Implied excess return equity percent:": pi[0] * 100,
         "Implied excess return bond percent:": pi[1] * 100,
         "Implied excess return gold percent:": pi[2] * 100,
@@ -159,7 +209,7 @@ def _independent_31_3():
     import numpy as np
     from scipy import optimize
     from scipy.cluster.hierarchy import leaves_list, linkage
-    from scipy.spatial.distance import pdist
+    from scipy.spatial.distance import pdist, squareform
 
     sd = np.array([0.20, 0.07, 0.15])
     R = np.array([[1.0, 0.1, 0.2], [0.1, 1.0, 0.3], [0.2, 0.3, 1.0]])
@@ -200,7 +250,57 @@ def _independent_31_3():
             w[clusters[k + 1]] *= 1 - al
     ivp4 = (1 / np.diag(S4)) / (1 / np.diag(S4)).sum()
     assert order == [0, 2, 1, 3]
+
+    # Failure case: the SBN-gold correlation raised to 0.49 and 0.50, tree and weights from scipy.
+    def hrp_w(Rx):
+        Sx = np.outer(sd4, sd4) * Rx
+        lk = linkage(pdist(np.sqrt(0.5 * (1 - Rx))), "single")
+        od = list(leaves_list(lk))
+        wx = np.ones(4)
+        cl = [od]
+        while cl:
+            cl = [c[i:j] for c in cl for i, j in ((0, len(c) // 2), (len(c) // 2, len(c))) if len(c) > 1]
+            for k in range(0, len(cl), 2):
+                vs = []
+                for c in (cl[k], cl[k + 1]):
+                    sub = Sx[np.ix_(c, c)]
+                    iv_ = 1 / np.diag(sub)
+                    iv_ = iv_ / iv_.sum()
+                    vs.append(iv_ @ sub @ iv_)
+                al = 1 - vs[0] / (vs[0] + vs[1])
+                wx[cl[k]] *= al
+                wx[cl[k + 1]] *= 1 - al
+        return wx, od, lk
+
+    def with_sg(val):
+        Rx = R4.copy()
+        Rx[1, 2] = Rx[2, 1] = val
+        return Rx
+
+    def dsq(val):
+        return squareform(pdist(np.sqrt(0.5 * (1 - with_sg(val)))))
+
+    w49, od49, _ = hrp_w(with_sg(0.49))
+    w50, od50, lk50 = hrp_w(with_sg(0.50))
+    assert od49 == [0, 2, 1, 3] and od50 == [0, 3, 1, 2]
+    flip = optimize.brentq(lambda x: dsq(x)[1, 2] - dsq(x)[1, 3], 0.3, 0.6, xtol=1e-12)
+    d0 = squareform(pdist(d))
     return {
+        "SBN-gold 0.49, d-tilde SBN-gold:": dsq(0.49)[1, 2],
+        "SBN-gold 0.49, d-tilde SBN-UST:": dsq(0.49)[1, 3],
+        "SBN-gold 0.50, d-tilde SBN-gold:": dsq(0.50)[1, 2],
+        "SBN-gold 0.50, d-tilde SBN-UST:": dsq(0.50)[1, 3],
+        "SBN-gold correlation at which the first merge flips:": flip,
+        "SBN-gold 0.50, UST to the SBN-gold cluster:": lk50[1, 2],
+        "SBN-gold 0.50, equities to the other three:": lk50[2, 2],
+        "SBN-gold 0.49, HRP UST weight percent:": w49[3] * 100,
+        "SBN-gold 0.49, HRP SBN weight percent:": w49[1] * 100,
+        "SBN-gold 0.50, HRP equity weight percent:": w50[0] * 100,
+        "SBN-gold 0.50, HRP UST weight percent:": w50[3] * 100,
+        "SBN-gold 0.50, HRP SBN weight percent:": w50[1] * 100,
+        "SBN-gold 0.50, HRP gold weight percent:": w50[2] * 100,
+        "Change in UST weight from the flip, points:": (w50[3] - w49[3]) * 100,
+        "Gap between the first merge and SBN-gold at the Step 5 inputs:": d0[1, 2] - d0[1, 3],
         "Inverse-vol equity risk share percent:": sh_iv[0] * 100,
         "Inverse-vol gold risk share percent:": sh_iv[2] * 100,
         "Inverse-vol volatility percent:": np.sqrt(iv @ S @ iv) * 100,
@@ -263,7 +363,30 @@ def _independent_31_4():
                            options={"ftol": 1e-16, "maxiter": 1000})
     w4 = lo.x
     m4 = S4 @ w4
+
+    # Failure case: the bond's true volatility is vb; the weights stay those estimated with 7%.
+    def true_cov(vb):
+        s = np.array([0.20, vb, 0.15])
+        return np.outer(s, s) * R
+
+    xr = np.linalg.solve(R, one)
+    mdp_cf = (xr / sd) / (xr / sd).sum()
+    eqw = one / 3
+    St = true_cov(0.14)
+    gt = np.linalg.solve(St, one)
+    gt = gt / gt.sum()
+
+    def cross(other):
+        return optimize.brentq(lambda vb: gmv @ true_cov(vb) @ gmv - other @ true_cov(vb) @ other, 0.07, 0.2, xtol=1e-12)
+
     return {
+        "Bond vol 14%, GMV volatility percent:": np.sqrt(gmv @ St @ gmv) * 100,
+        "Bond vol 14%, MDP volatility percent:": np.sqrt(mdp_cf @ St @ mdp_cf) * 100,
+        "Bond vol 14%, 1/N volatility percent:": np.sqrt(eqw @ St @ eqw) * 100,
+        "Bond vol 14%, re-optimized GMV bond weight percent:": gt[1] * 100,
+        "Bond vol 14%, re-optimized GMV volatility percent:": np.sqrt(gt @ St @ gt) * 100,
+        "Bond volatility at which the GMV matches the MDP percent:": cross(mdp_cf) * 100,
+        "Bond volatility at which the GMV matches 1/N percent:": cross(eqw) * 100,
         "GMV volatility percent:": g[0] * 100,
         "GMV diversification ratio:": g[1],
         "GMV effective number of positions:": g[2],
@@ -315,7 +438,23 @@ def _independent_31_5():
     res = optimize.minimize(lambda f: -g3(f, m3), np.zeros(3), method="BFGS", options={"gtol": 1e-12})
     fk = res.x
     fe = np.linalg.solve(S, m3 + 0.02 - r)
+
+    # Failure case: the bond's true volatility is vb; the fractions stay those sized on 7%.
+    def true_cov(vb):
+        s = np.array([0.20, vb, 0.15])
+        return np.outer(s, s) * R
+
+    def g_true(f, vb):
+        return r + f @ (m3 - r) - 0.5 * f @ true_cov(vb) @ f
+
+    ft = np.linalg.solve(true_cov(0.105), m3 - r)
+    be = optimize.brentq(lambda vb: g_true(fk, vb) - r, 0.07, 0.2, xtol=1e-12)
     return {
+        "Bond vol 10.5%, true growth of full Kelly percent:": g_true(fk, 0.105) * 100,
+        "Bond vol 10.5%, true growth of half Kelly percent:": g_true(0.5 * fk, 0.105) * 100,
+        "Bond vol 10.5%, true Kelly bond fraction percent:": ft[1] * 100,
+        "Bond vol 10.5%, true optimal growth percent:": g_true(ft, 0.105) * 100,
+        "Bond volatility at which full Kelly grows at the riskless rate percent:": be * 100,
         "Kelly fraction:": kelly,
         "Multiple 0.5 of Kelly: growth percent:": g1(0.5 * kelly, mu) * 100,
         "Multiple 1.0 of Kelly: growth percent:": g1(kelly, mu) * 100,
@@ -370,7 +509,47 @@ def _independent_31_6():
         f = lambda x: -(0.06 * x - 2 * 0.04 * x * x - 0.005 * abs(x - start))
         return optimize.minimize_scalar(f, bounds=(0, 1), method="bounded", options={"xatol": 1e-10}).x
 
+    # Failure case: a signal of 0.5% a month that halves monthly, starting from x = aim.
+    n = 240
+    dsc = (1 - rho) ** np.arange(n)
+    m_t = mu + 0.005 * 0.5 ** np.arange(n)
+
+    def objective(x):
+        prev = np.concatenate(([aim], x[:-1]))
+        return np.sum(dsc * ((1 - rho) * (m_t * x - G / 2 * x ** 2) - L / 2 * (x - prev) ** 2))
+
+    def follow(rate):
+        x = np.empty(n)
+        cur = aim
+        for t in range(n):
+            cur = cur + rate * (m_t[t] / G - cur)
+            x[t] = cur
+        return x
+
+    # Optimal plan: the first-order conditions of the concave quadratic objective, a tridiagonal system.
+    H = np.zeros((n, n))
+    b = dsc * (1 - rho) * m_t
+    for t in range(n):
+        H[t, t] += dsc[t] * ((1 - rho) * G + L)
+        if t + 1 < n:
+            H[t, t] += dsc[t + 1] * L
+            H[t, t + 1] -= dsc[t + 1] * L
+            H[t + 1, t] -= dsc[t + 1] * L
+    b[0] += L * aim
+    x_opt = np.linalg.solve(H, b)
+    base = objective(np.full(n, aim))
+    g_ch = objective(follow(1.0)) - base
+    g_dy = objective(follow(k)) - base
+    g_my = objective(follow(gam / (gam + lam))) - base
+    g_op = objective(x_opt) - base
     return {
+        "Signal case, gain bp, trading to each month's Markowitz weight:": g_ch * 1e4,
+        "Signal case, gain bp, dynamic rate toward each month's Markowitz weight:": g_dy * 1e4,
+        "Signal case, gain bp, one-period rate toward each month's Markowitz weight:": g_my * 1e4,
+        "Signal case, gain bp, optimal rule for the decaying signal:": g_op * 1e4,
+        "Signal case, first-month weight, dynamic rate:": follow(k)[0],
+        "Signal case, first-month weight, optimal rule:": x_opt[0],
+        "Signal case, share of the attainable gain lost by the dynamic rate percent:": (1 - g_dy / g_op) * 100,
         "Aim (Markowitz) weight:": aim,
         "Garleanu-Pedersen a:": a,
         "Dynamic trade rate a/lambda:": k,
@@ -418,7 +597,25 @@ def _independent_31_7():
     wr = best(lambda x: obj(x, 4.0, 1.0, S / T))
     sp = np.sqrt(w_of(wr) @ S @ w_of(wr))
     k95 = np.sqrt(stats.chi2.ppf(0.95, 2))
+
+    # Failure case: the true bond mean is two standard errors below its estimate.
+    mu_true = mu - np.array([0.0, 2 * sd[1] / np.sqrt(T)])
+    e = mu - mu_true
+
+    def score(x):
+        w = w_of(x)
+        return w @ mu_true, w @ mu_true - 2.0 * w @ S @ w
+
     return {
+        "Joint confidence level of the kappa = 1 ellipsoid percent:": stats.chi2.cdf(1.0, 2) * 100,
+        "Probability the true means lie outside the kappa = 1 ellipsoid:": stats.chi2.sf(1.0, 2),
+        "Probability a fixed portfolio's true mean is below its worst case:": stats.norm.sf(1.0),
+        "Bond-miss true bond mean percent:": mu_true[1] * 100,
+        "Bond-miss Mahalanobis distance:": np.sqrt(e @ np.linalg.solve(S / T, e)),
+        "Bond-miss true mean, robust weights percent:": score(wr)[0] * 100,
+        "Bond-miss true mean, nominal weights percent:": score(wn)[0] * 100,
+        "Bond-miss objective, robust weights percent:": score(wr)[1] * 100,
+        "Bond-miss objective, nominal weights percent:": score(wn)[1] * 100,
         "Standard error of equity mean percent:": 20 / np.sqrt(5),
         "GMV equity weight percent:": (0.0049 - 0.0014) / 0.0421 * 100,
         "Nominal equity weight percent, gamma 4:": wn * 100,
@@ -466,7 +663,40 @@ def _independent_31_8():
     R = np.array([[1.0, 0.1, 0.2], [0.1, 1.0, 0.3], [0.2, 0.3, 1.0]])
     f = np.linalg.solve(np.outer(sd, sd) * R, np.array([0.06, 0.03, 0.01])) / 4
     p = lambda T: stats.norm.cdf(-(1 - 0.125) * 0.3 * np.sqrt(T))
+
+    # Failure case: mean-reverting tree, P(up | up) = 0.4, P(up | down) = 0.6, gamma = 4.
+    # Solved numerically: the three fractions maximize two-year expected utility jointly.
+    R2 = np.array([up, dn])
+
+    def eu2(z):
+        x1_, xa_, xb_ = z
+        total = 0.0
+        for i, p_up in ((0, 0.4), (1, 0.6)):
+            w1 = 1 + r + x1_ * (R2[i] - r)
+            x2 = xa_ if i == 0 else xb_
+            w2 = w1 * (1 + r + x2 * (R2 - r))
+            total += 0.5 * (p_up * w2[0] ** -3 + (1 - p_up) * w2[1] ** -3) / -3
+        return total
+
+    zopt = optimize.minimize(lambda z: -eu2(z), np.array([0.4, 0.2, 0.6]), method="Nelder-Mead",
+                             options={"xatol": 1e-12, "fatol": 1e-16, "maxiter": 20000}).x
+    x_iid = best(1.0, 4)[0]
+
+    def ce(z):
+        return (-3 * eu2(z)) ** (-1 / 3)
+
     return {
+        "Mean reversion, second-year fraction after an up year:": zopt[1],
+        "Mean reversion, second-year fraction after a down year:": zopt[2],
+        "Mean reversion, first-year fraction:": zopt[0],
+        "Mean reversion, hedging demand:": zopt[0] - x_iid,
+        "Mean reversion, two-year CE wealth, optimal policy:": ce(zopt),
+        "Mean reversion, two-year CE wealth, constant one-period fraction:": ce([x_iid] * 3),
+        "Mean reversion, loss of the constant fraction, points:": (ce(zopt) - ce([x_iid] * 3)) * 100,
+        "Mean reversion, loss left after adapting only in year two, points:": (ce(zopt) - ce([x_iid, zopt[1], zopt[2]])) * 100,
+        "Mean reversion, first-order autocorrelation of annual returns:": (lambda c: c[0, 1] / np.sqrt(c[0, 0] * c[1, 1]))(
+            np.cov(np.array([up, up, dn, dn]), np.array([up, dn, up, dn]), aweights=np.array([0.2, 0.3, 0.3, 0.2]))),
+        "Standard error of an autocorrelation from 50 independent annual returns:": 1 / np.sqrt(50),
         "Gamma 2 Merton fraction:": 0.06 / (2 * 0.04),
         "Gamma 8 Merton fraction:": 0.06 / (8 * 0.04),
         "Gamma 4 certainty-equivalent rate percent:": (0.03 + 0.09 / 8) * 100,
@@ -523,7 +753,33 @@ def _independent_31_9():
     g = b - H @ wc
     s = S @ wc
     var = wc @ s
+
+    # Failure case: gamma = 3.5 in the optimizer, delta = 2.5 in pi. Bordered KKT systems, solved directly.
+    H3 = 3.5 * S + 0.05 * np.eye(4)
+    K = np.zeros((4, 4))
+    K[:3, :3] = H3[:3, :3]
+    K[:3, 3] = 1.0
+    K[3, :3] = 1.0
+    sol = np.linalg.solve(K, np.append(b[:3] - H3[:3, 3] * 0.095, 1 - 0.095))
+    w35 = np.append(sol[:3], 0.095)
+    g35 = b - H3 @ w35
+    # Unit test: maximize pi'w - 3.5/2 w'Sw subject to the budget only (no views, no penalty, no cap).
+    K2 = np.zeros((5, 5))
+    K2[:4, :4] = 3.5 * S
+    K2[:4, 4] = 1.0
+    K2[4, :4] = 1.0
+    wt = np.linalg.solve(K2, np.append(pi, 1.0))[:4]
+    gmv = np.linalg.solve(S, np.ones(4))
+    gmv = gmv / gmv.sum()
     return {
+        "Gamma 3.5 capped equity weight percent:": w35[0] * 100,
+        "Gamma 3.5 capped SBN weight percent:": w35[1] * 100,
+        "Gamma 3.5 capped gold weight percent:": w35[2] * 100,
+        "Gamma 3.5 equity gradient:": g35[0],
+        "Gamma 3.5 cap multiplier:": g35[3] - g35[0],
+        "Four-asset GMV CB weight percent:": gmv[3] * 100,
+        "No-view unit test at gamma 3.5, equity weight percent:": wt[0] * 100,
+        "No-view unit test at gamma 3.5, CB weight percent:": wt[3] * 100,
         "Average correlation:": rbar,
         "Posterior CB-SBN spread percent:": (mu[3] - mu[1]) * 100,
         "Largest eigenvalue of the shrunk covariance:": np.linalg.eigvalsh(S).max(),

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from bisect import bisect_right
+from dataclasses import dataclass, replace
 
 from quanta.domain.marketsim import config as cfg
 from quanta.domain.marketsim import models
@@ -123,6 +124,8 @@ class Agent:
         self.env = env
         self.rng = rng
         self.capital = round(spec.capital * env.price_scale)
+        # When the loss limit was breached (simulated ms), or None.
+        self.stopped_at: int | None = None
 
     @property
     def participant(self) -> int:
@@ -145,6 +148,40 @@ class Agent:
 
     def decide(self, view: View) -> list:
         raise NotImplementedError
+
+    def act(self, view: View) -> list:
+        """`decide`, held to the loss limit (`max_loss`, the agent's risk tolerance).
+
+        The agent always decides, so its random stream advances exactly as without a
+        limit. Once the loss marked to the price hint (before fees) reaches `max_loss`
+        of capital, the breach is permanent: every open order is cancelled at each
+        decision, and only orders that bring the position toward zero are sent."""
+        actions = self.decide(view)
+        limit = getattr(self.spec, "max_loss", None)
+        if limit is None:
+            return actions
+        if self.stopped_at is None:
+            loss = -(view.cash + view.position * view.price_hint())
+            if loss >= limit * self.capital:
+                self.stopped_at = view.time
+        if self.stopped_at is None:
+            return actions
+        return self.reduce_only(view, actions)
+
+    def reduce_only(self, view: View, actions: list) -> list:
+        out = [Cancel(o.handle) for o in view.orders]
+        room = abs(view.position)
+        closing = SELL if view.position > 0 else BUY
+        for action in actions:
+            if room == 0:
+                break
+            if not isinstance(action, Submit) or action.side != closing or action.type in STOPS:
+                continue
+            quantity = min(action.quantity, room)
+            display = min(action.display, quantity) if action.display else 0
+            out.append(replace(action, quantity=quantity, display=display))
+            room -= quantity
+        return out
 
     # -- shared rules
 
@@ -482,6 +519,50 @@ class MeanReversion(Signal):
         return -1 if gap >= self.spec.threshold_bps else 1 if gap <= -self.spec.threshold_bps else 0
 
 
+class Target(Agent):
+    """Trades toward the target position of the latest signal point it can see: an
+    external signal, or a registered model's positions (services/model_signals.py)."""
+
+    def __init__(self, index, spec, env, rng):
+        super().__init__(index, spec, env, rng)
+        self.times = [p.at_ms for p in spec.points]
+
+    def target(self, view: View) -> int:
+        i = bisect_right(self.times, view.as_of) - 1
+        return self.spec.points[i].target if i >= 0 else 0
+
+    def decide(self, view: View) -> list:
+        if view.phase != CONTINUOUS:
+            return []
+        passive = self.spec.execution == "passive"
+        # A passive agent renews its working order at each decision; an aggressive one
+        # counts what it already has working.
+        actions = [Cancel(o.handle) for o in view.orders] if passive else []
+        pending = 0 if passive else sum(o.open if o.side == BUY else -o.open for o in view.orders)
+        gap = self.target(view) - view.position - pending
+        lot = self.env.lot
+        quantity = min(self.spec.size, abs(gap)) // lot * lot
+        if quantity == 0:
+            return actions
+        side = BUY if gap > 0 else SELL
+        if side == BUY:
+            limit = self.spec.max_inventory - view.position - (0 if passive else max(pending, 0))
+            price = view.ask or view.price_hint()
+            if limit < quantity or self.buying_power(view) < quantity * price:
+                return actions
+        elif (
+            view.position - (0 if passive else -min(pending, 0)) - quantity
+            < -self.spec.max_inventory
+        ):
+            return actions
+        if passive:
+            kind = TYPES[self.spec.passive_type]
+            actions.append(self.rest(side, quantity, self.touch(view, side), kind, view))
+        else:
+            actions.append(self.take(view, side, quantity))
+        return actions
+
+
 # ---------------------------------------------------------------- retail flow
 
 
@@ -536,6 +617,7 @@ BUILDERS = {
     "momentum": Momentum,
     "mean_reversion": MeanReversion,
     "retail": Retail,
+    "signal": Target,
 }
 
 

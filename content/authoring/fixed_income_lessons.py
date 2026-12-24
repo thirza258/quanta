@@ -31,7 +31,9 @@ where the bond's day-count convention defines both counts. Markets quote the **c
 - **Actual/actual (ICMA):** count calendar days in both the numerator and the denominator, so for an annual coupon the period has 365 or 366 days (a semiannual period has 181 to 184).
 - **30/360 (bond basis):** use $N=360(Y_2-Y_1)+30(M_2-M_1)+(D_2-D_1)$, after setting a day 31 to 30 (the end date only when the start date is already 30).
 
-Under the usual yield convention, a settlement a fraction $w$ of the way through an annual period discounts the remaining flows at exponents $k-w$. Hence $P_{\text{dirty}}=P_{\text{last coupon}}(y)\,(1+y)^{w}$, where $w$ is the accrual fraction under the bond's own day count. The convention belongs to the bond's terms, not to the analyst.""",
+Under the usual yield convention, a settlement a fraction $w$ of the way through an annual period discounts the remaining flows at exponents $k-w$. Hence $P_{\text{dirty}}=P_{\text{last coupon}}(y)\,(1+y)^{w}$, where $w$ is the accrual fraction under the bond's own day count. The convention belongs to the bond's terms, not to the analyst.
+
+**Evidence.** Theoretical: the pricing and par-yield identities follow exactly from discounting, the link between a yield and the spot rates is a first-order approximation, and day counts are definitions taken from a bond's terms. The curve, the bond, the settlement dates and the day-count error analysed below are synthetic, so the figures illustrate the mechanics rather than any market. What the official U.S. par curve is, and how BIS-reporting central banks fit their curves, rests on the cited Treasury and BIS documents.""",
         "case": r"""Cedar Capital's rates desk marks the "Cedar curve" with annually compounded spot rates of $s_1=3.00\%$, $s_2=3.50\%$ and $s_3=4.00\%$ at whole-year maturities. It holds a fictional 3-year bond, face 100, paying a 5% coupon once a year on 15 March, valued just after the 15 March 2026 coupon.
 
 **Step 1: discount factors and the curve price.** The discount factors are $d_1=1/1.03=0.970874$, $d_2=1/1.035^2=0.933511$ and $d_3=1/1.04^3=0.888996$. The price is
@@ -86,6 +88,8 @@ Use `ql.Thirty360(ql.Thirty360.BondBasis)` for a 30/360 bond. Real schedules als
 - Booking a clean price as if it were dirty in P&L, or the reverse. The error is the accrued interest, which grows through the period.
 - Using a 365-day period inside a leap-year coupon period, or accruing a 30/360 bond on actual days.
 - Reading a yield spread between two bonds as a credit or liquidity signal when part of it is the coupon effect.
+
+**When the model fails.** Every figure in Step 6 assumes the day count written into the bond's terms. Suppose a settlement system set up for money-market instruments accrues this actual/actual bond on actual/360 instead. For settlement on 10 August 2026 it computes accrued interest of 5 × 148/360 = 2.0556 instead of 2.0274. The trade is agreed at the quoted clean price of 102.4750, so the invoice becomes 104.5306 instead of 104.5024: the buyer pays 0.0282 per 100 too much, USD 14,079 on USD 50 million face, for interest the seller never earned. The quoted price gives no warning, because the whole error sits in the accrued amount added to it. The coupon-date check in the diagnostics above catches it at once. The day before the 15 March 2027 coupon, actual/360 accrues 5 × 364/360 = 5.0556, more than the whole coupon of 5, while actual/actual accrues 4.9863. A bond that pays a fixed 5 per period must accrue exactly one coupon by the payment date, so an accrual above 5 before it shows that the day count is not the bond's.
 
 **What an official par curve gives you.** The U.S. Treasury's official curve is a par yield curve. It is built from indicative bid-side quotes for the most recently auctioned securities and, since December 2021, fitted with a monotone convex method so that the curve reprices those inputs. You get par yields at standard tenors. You do not get discount factors, spot rates or forwards: you must bootstrap them yourself (Lesson 30.3), and what you get between tenors depends on your interpolation. Treasury does not publish its code, so an independent rebuild must state its own inputs and checks. Nor does the curve price any particular older bond, whose coupon, and hence whose yield, differs (Step 3). The central banks that report zero-coupon curves to the BIS, documented in BIS Papers No 25 (2005), in most cases adopted the Nelson–Siegel model or its Svensson extension, the subject of Lesson 30.4.
 
@@ -204,7 +208,17 @@ print("30/360 days accrued:", days30)
 print("Accrued interest 30/360:", f"{ai30:.4f}")
 print("Dirty price 30/360:", f"{dirty30:.4f}")
 print("Clean price 30/360:", f"{dirty30 - ai30:.4f}")
-print("Accrued difference between conventions:", f"{ai - ai30:.4f}")""",
+print("Accrued difference between conventions:", f"{ai - ai30:.4f}")
+
+# When the model fails: a system accrues this ACT/ACT bond on actual/360.
+ai360 = cpn * act_days / 360
+print("Accrued interest, wrong ACT/360 basis:", f"{ai360:.4f}")
+print("Invoice at the quoted clean price, wrong ACT/360 accrued:", f"{round(dirty - ai, 4) + ai360:.4f}")
+print("Invoice overcharge per 100:", f"{ai360 - ai:.4f}")
+print("Invoice overcharge on USD 50m face:", f"{(ai360 - ai) * 500000:.0f}")
+print("Days accrued the day before the next coupon:", period_days - 1)
+print("Accrued the day before the next coupon, ACT/360:", f"{cpn * (period_days - 1) / 360:.4f}")
+print("Accrued the day before the next coupon, ACT/ACT:", f"{cpn * (period_days - 1) / period_days:.4f}")""",
         "expected": None,
         "task": 'The desk marks a steeper fictional curve: annually compounded spot rates of 4.00%, 4.50% and 5.00% at one, two and three years. A 3-year bond pays an 8% annual coupon on 15 March, face 100, and is valued just after the 15 March 2026 coupon. Compute its price, its yield to maturity, the duration-weighted average of the spot rates, the 3-year par yield, and the 1y1y and 2y1y forwards. Then, with the yield unchanged, compute the accrued interest and the dirty and clean prices for settlement on 1 October 2026 under actual/actual (ICMA), and the accrued interest had the bond been 30/360. Explain why the yield lies below the 3-year spot rate, and why the clean price fell while the dirty price rose.',
         "solution": "Discount factors: 1/1.04 = 0.961538, 1/1.045^2 = 0.915730, 1/1.05^3 = 0.863838. Price = 8(0.961538) + 8(0.915730) + 108(0.863838) = 108.3126. Bisection gives a yield of 4.9504%; the duration-weighted spot average is 4.9503%, within 0.01bp. Par yield = (1 − 0.863838)/(0.961538 + 0.915730 + 0.863838) = 4.9674%. Forwards: 1y1y = 0.961538/0.915730 − 1 = 5.0024% and 2y1y = 0.915730/0.863838 − 1 = 6.0072%. From 15 March to 1 October 2026 there are 200 actual days in a 365-day period, so w = 0.547945, the accrued interest is 8 × 0.547945 = 4.3836, the dirty price is 108.3126 × 1.049504^0.547945 = 111.2185 and the clean price is 106.8350. On 30/360 the count is 30 × 7 + (1 − 15) = 196 days, so the accrued interest would be 8 × 196/360 = 4.3556. The yield lies below the 3-year spot rate because the 8% coupons put weight on the 1- and 2-year spot rates, which are lower on this rising curve; a 3-year zero would yield exactly 5.00%. The dirty price rose because 200 days of the yield accrued on the full value. The clean price fell from 108.3126 toward 100 because, at a constant yield, a premium bond's quoted price pulls to par as its above-market coupons are used up.",
@@ -258,7 +272,9 @@ and a hedge that offsets each bucket is protected against any curve move that is
 - **steepness** moves short and long maturities in opposite directions;
 - **curvature** moves the middle against both ends.
 
-A portfolio's exposure to a factor is the dot product of its key-rate DV01 vector with the factor's loadings at the same keys. A position that is DV01-neutral has no level exposure but can still be long steepness. Factor shapes and their share of variance are estimates from a sample, and they change across rate regimes.""",
+A portfolio's exposure to a factor is the dot product of its key-rate DV01 vector with the factor's loadings at the same keys. A position that is DV01-neutral has no level exposure but can still be long steepness. Factor shapes and their share of variance are estimates from a sample, and they change across rate regimes.
+
+**Evidence.** Theoretical: duration, convexity, DV01 and key-rate DV01s are derivatives of a pricing formula, and the Taylor errors follow from it. The note, the curves, the hedge and the scenarios below are synthetic. The level, slope and curvature factors are historical observations: Litterman and Scheinkman (1991) estimated them from Treasury data, and their shapes are sample estimates.""",
         "case": r"""Cedar Capital's rates desk holds USD 10 million face of a fictional 5-year note with a 6% coupon paid semiannually (3 per 100 every six months). It is valued on a coupon date, so there is no accrued interest, at a yield of 5.00% compounded semiannually.
 
 **Step 1: price and durations.** Discounting the ten flows with $d_k=1.025^{-k}$ gives a price of 104.3760. The Macaulay duration is 4.4084 years. Modified duration is $D_{\text{mod}}=4.4084/1.025=4.3009$. Convexity is 22.079 years squared, measured against the semiannually compounded yield.
@@ -321,6 +337,8 @@ For key rates, wrap a base curve in `ql.PiecewiseZeroSpreadedTermStructure(base_
 - Hedging a callable or prepayable position with its yield duration.
 - Treating DV01 neutrality as curve neutrality (Step 5).
 - Assuming the factor shapes estimated in one rate regime hold in the next.
+
+**When the model fails.** A DV01 hedge assumes that every yield moves by the same amount, and Step 5's warning can be made exact. Hedge the note with a 2-year zero-coupon bond on the same flat curve, whose DV01 is 0.017677 per 100 face, by shorting USD 25.3950 million face of it, so that the hedge offsets the position's USD 4,489 per basis point. The book's total DV01 is now zero. Under Step 5's steepener the note loses USD 39,572, and the hedge loses another USD 44,946, because the 2-year rate fell 10bp and the desk is short the 2-year bond. The hedged book loses USD 84,517, 2.14 times the unhedged loss. It is not flat: it is short USD 4,383 per basis point in the 2-year bucket and long USD 4,074 in the 5-year bucket, a position that gains when the curve flattens and loses when it steepens. The total DV01 hides that, and the key-rate profile of the hedged book shows it at once. A hedge instrument in the 5-year bucket would have removed most of it, and one hedge per bucket would have removed it to first order.
 
 **What to report.** Give price, modified and effective duration, convexity with units, DV01 per 100 face and per position with its sign convention, and key-rate DV01s with the key grid, bumped rate and compounding. Add a full-reprice stress table for the moves your limits cover.""",
         "formula": 'D_{\\text{mod}}=\\frac{D_{\\text{mac}}}{1+y/m},\\qquad C=\\frac{1}{P}\\frac{\\partial^2P}{\\partial y^2},\\qquad \\frac{\\Delta P}{P}\\approx-D_{\\text{mod}}\\,\\Delta y+\\tfrac12C(\\Delta y)^2,\\qquad \\text{DV01}=D_{\\text{mod}}\\,P\\times10^{-4}=\\sum_j\\text{KRDV01}_j',
@@ -435,7 +453,21 @@ full = price_shift(0, -10, 0, 10) - p
 print("Steepener, key-rate estimate per 100:", f"{approx:.4f}")
 print("Steepener, full reprice per 100:", f"{full:.4f}")
 print("Steepener, full reprice on USD 10m:", f"{full / 100 * face:.0f}")
-print("Share of DV01 in the 5y bucket percent:", f"{kr5 / (kr1 + kr2 + kr3 + kr5) * 100:.1f}")""",
+print("Share of DV01 in the 5y bucket percent:", f"{kr5 / (kr1 + kr2 + kr3 + kr5) * 100:.1f}")
+
+# When the model fails: a DV01-neutral hedge with a 2-year zero, under the same steepener.
+pz = 100 / (1 + y / 2) ** 4
+dvz = 2 / (1 + y / 2) * pz * 0.0001
+hedge_face = dv01 / dvz * face
+print("2y zero DV01 per 100 face:", f"{dvz:.6f}")
+print("Short face of the 2y zero for a DV01-neutral hedge, USD million:", f"{hedge_face / 1000000:.4f}")
+hedge_pnl = -(100 / (1 + (y - 0.001) / 2) ** 4 - pz) / 100 * hedge_face
+book_pnl = full / 100 * face + hedge_pnl
+print("Steepener, P&L of the short 2y zero:", f"{hedge_pnl:.0f}")
+print("Steepener, P&L of the hedged book:", f"{book_pnl:.0f}")
+print("Hedged loss over unhedged loss:", f"{book_pnl / (full / 100 * face):.2f}")
+print("Hedged book, 2y bucket DV01 in USD per bp:", f"{(kr2 * face - dvz * hedge_face) / 100:.0f}")
+print("Hedged book, 5y bucket DV01 in USD per bp:", f"{kr5 * face / 100:.0f}")""",
         "expected": None,
         "task": 'The desk now prices a fictional 7-year note with a 4% coupon paid semiannually, at a 6.00% yield compounded semiannually, on a coupon date. Compute its price, Macaulay and modified duration, convexity and DV01 per 100 face. Compare the actual price change for ±200bp with the duration-only and the duration-plus-convexity estimates. Then compute key-rate DV01s with keys at 2, 5 and 7 years on a flat 6.00% zero curve (semiannual compounding, tent bumps of 1bp, central differences) and check that they sum to the DV01. Explain why the duration-only error is larger for the fall than for the rise, and why this discount note has a smaller share of its DV01 outside the 7-year bucket than a 6% par note of the same maturity would.',
         "solution": "The price is 88.7039. Macaulay duration is 6.1113 years, modified duration is 6.1113/1.03 = 5.9333, and convexity is 41.229 years squared. DV01 = 5.9333 × 88.7039 × 0.0001 = 0.052630 per 100. For +200bp the actual change is −9.8302 against −10.5261 from duration alone and −9.7946 with convexity. For −200bp the actual change is +11.2961 against +10.5261 and +11.2575. Duration alone misses by 0.696 on the rise and 0.770 on the fall; with convexity the residuals shrink to −0.036 and +0.039. The key-rate DV01s are 0.002155 (2y), 0.003400 (5y) and 0.047075 (7y), which sum to 0.052630. The duration-only error is the convexity term plus higher-order terms. For a bond with positive cash flows the third derivative of price is negative, so the cubic term adds to the gain when yields fall and offsets part of the convexity term when they rise; the fall therefore leaves the larger error. On the second point: the 2- and 5-year buckets carry (0.002155 + 0.003400)/0.052630 = 10.6% of this note's DV01. The same calculation for a 6% par note gives 14.8%, because larger coupons put more present value, and so more DV01, on the early cash flows. A hedge placed only at 7 years is therefore closer for the discount note, but it is exact for neither when the curve twists.",
@@ -486,7 +518,9 @@ Each choice of what to interpolate implies a forward curve.
 - Reprice every input instrument to within 1e-8 per 100 of face. Failing this check means the curve is wrong, whatever it looks like.
 - Check that node-to-node forwards are positive (unless the market itself has negative rates) and plausible. They do not depend on the interpolation when the nodes are payment dates, so a sawtooth there points to a bad or stale quote, not to the method.
 - Plot instantaneous or 1-month forwards on a daily grid and look for jumps and sawtooth patterns the quotes do not justify.
-- Test locality: bump each quote by 1bp and see which parts of the curve move.""",
+- Test locality: bump each quote by 1bp and see which parts of the curve move.
+
+**Evidence.** Theoretical: the bootstrap equations and the forward curve each interpolation implies are exact algebra, and the assessment of methods follows Hagan and West (2006). The quotes, the curves built from them and the later 5-year quote used below are synthetic. That the Treasury fits its par curve with a monotone convex method rests on its published methodology.""",
         "case": r"""Cedar Capital's rates desk builds its curve from four quotes: a 1-year zero at 3.00% (annual compounding) and annual-coupon par yields of 3.50%, 3.95% and 4.25% at 2, 3 and 4 years. Each accrual period is exactly one year.
 
 **Step 1: bootstrap.** The discount factors are $d_1=1/1.03=0.970874$ and $d_2=(1-0.035\times0.970874)/1.035=0.933352$, then $d_3=0.889642$ and $d_4=0.845334$ by the same rule. Each par bond reprices to 100.00000000. The 1-year point quoted the way a money market would quote it, as an ACT/360 deposit over 365 days, is $(1/d_1-1)\times360/365=2.9589\%$. That is the same discount factor under another convention, and a curve builder that read 2.9589 as an annual zero rate would misprice everything beyond it.
@@ -538,6 +572,8 @@ The first two lines of output reproduce 0.912259 with 5.1157% and 0.911235 with 
 - Interpolating zero rates linearly and reading the resulting sawtooth forwards as a market view.
 - A global spline that turns one stale quote into oscillations along the whole curve.
 - Extrapolating flat zeros beyond the last quote without saying so. Flat zeros imply flat forwards there, which is a strong assumption for 30-year cash flows.
+
+**When the model fails.** Every check above concerns the quoted range; beyond the last quote the curve is assumption only. Suppose a 5-year par quote of 4.45% arrives later, the quote that Lesson 30.9 adds to the Cedar set, and use it as a hold-out. Holding the continuously compounded 4-year zero rate of 4.2006% flat gives a 5-year discount factor of 0.810560 and an implied 5-year par yield of 4.2573%, 19.27bp below the quote, and it overvalues a payment of USD 1 million due in 5 years by USD 8,209. Holding the last forward flat instead gives 4.4293%, a miss of 2.07bp. Both rules reprice all four inputs exactly, so the repricing test cannot tell them apart. The warning was visible before the quote arrived. With log-linear discount factors inside the quotes, the forward on the last interval is 5.1088%, and flat zeros beyond 4 years drop it to 4.2006%, a fall of 90.82bp on a curve whose node forwards had risen at every step. Extending the forward plot past the last node is the diagnostic that would have caught it.
 
 **What to report.** List the quote set with times and sources, the instrument conventions, the interpolation and extrapolation rules, the repricing errors, the minimum forward, and the largest forward jump at a node. When you rebuild an official curve, as in the Treasury case, list every choice that the publisher's description leaves open.""",
         "formula": "1=y_T\\sum_{i}\\tau_i\\,d(t_i)+d(T),\\qquad f(t)=-\\frac{d\\ln d(t)}{dt}=z(t)+t\\,z'(t),\\qquad \\Delta f(t_i)=t_i\\,(g_i-g_{i-1})\\ \\text{(linear zeros)}",
@@ -623,7 +659,22 @@ print("Linear log DF: forward on 2y-3y percent:", f"{log(d2 / d3) * 100:.4f}")
 print("Linear log DF: forward on 3y-4y percent:", f"{log(d3 / d4) * 100:.4f}")
 print("Linear zero: forward drop at 3y, bp:", f"{((c3 + 3 * (c3 - c2)) - (c3 + 3 * (c4 - c3))) * 10000:.2f}")
 print("Zero-curve slope 2y-3y, percent per year:", f"{(c3 - c2) * 100:.4f}")
-print("Zero-curve slope 3y-4y, percent per year:", f"{(c4 - c3) * 100:.4f}")""",
+print("Zero-curve slope 3y-4y, percent per year:", f"{(c4 - c3) * 100:.4f}")
+
+# When the model fails: extrapolating past the last quote. A 5-year par quote of 4.45%
+# (the quote Lesson 30.9 adds to the Cedar set) arrives later and serves as a hold-out.
+dz5 = exp(-c4 * 5)
+df5 = d4 * exp(-log(d3 / d4))
+dq5 = (1 - 0.0445 * (d1 + d2 + d3 + d4)) / 1.0445
+par_z = (1 - dz5) / (d1 + d2 + d3 + d4 + dz5)
+par_f = (1 - df5) / (d1 + d2 + d3 + d4 + df5)
+print("Flat-zero extrapolation: 5y discount factor:", f"{dz5:.6f}")
+print("Flat-zero extrapolation: implied 5y par yield percent:", f"{par_z * 100:.4f}")
+print("Flat-zero extrapolation: miss against the 4.45% quote, bp:", f"{(0.0445 - par_z) * 10000:.2f}")
+print("Flat-zero extrapolation: overvaluation of 1m paid at 5y:", f"{1000000 * (dz5 - dq5):.0f}")
+print("Flat-forward extrapolation: implied 5y par yield percent:", f"{par_f * 100:.4f}")
+print("Flat-forward extrapolation: miss against the 4.45% quote, bp:", f"{(0.0445 - par_f) * 10000:.2f}")
+print("Flat-zero extrapolation: forward drop at 4y, bp:", f"{(log(d3 / d4) - c4) * 10000:.2f}")""",
         "expected": None,
         "task": "On a later day the desk's quotes are a 1-year zero at 4.00% (annual compounding) and annual-coupon par yields of 4.40%, 4.60% and 4.70% at 2, 3 and 4 years. Bootstrap the four discount factors, the annual zero rates and the node-to-node one-year forwards, and confirm that the inputs reprice. Then compute the 3.5-year discount factor and the annually compounded 2.5y-to-3.5y forward under linear interpolation of continuous zero rates and under linear interpolation of log discount factors. Under linear zeros, find the instantaneous forward just before and just after 3 years. Explain which interpolation you would use to value a payment at 3.5 years, given what the node forwards look like.",
         "solution": "Bootstrap: d1 = 1/1.04 = 0.961538, d2 = (1 − 0.044 × 0.961538)/1.044 = 0.917330, d3 = (1 − 0.046 × 1.878868)/1.046 = 0.873396 and d4 = (1 − 0.047 × 2.752264)/1.047 = 0.831560. All three par bonds reprice to 100. The annual zero rates are 4.0000%, 4.4088%, 4.6156% and 4.7193%. The node forwards are 4.8193% (1y to 2y), 5.0302% (2y to 3y) and 5.0310% (3y to 4y): flat beyond 2 years. At 3.5 years, linear zeros give a discount factor of 0.852432 and log-linear discount factors give 0.852221. The 2.5y-to-3.5y forward is 5.0565% under linear zeros and 5.0306% under log-linear discount factors, a gap of 2.6bp. Under linear zeros the continuously compounded instantaneous forward is 5.1056% just before 3 years and 4.8094% just after, a drop of about 30bp, because the continuous zero curve's slope falls at 3 years. Under log-linear discount factors the continuously compounded forwards are 4.9078% and 4.9085% on the two intervals, the annual node forwards of 5.0302% and 5.0310% restated: almost flat. For a 3.5-year payment, use the log-linear (or a monotone convex) curve. The quotes say forwards are flat beyond 2 years, and the linear-zero sawtooth is an artefact of the method, not information. Whichever you choose, state it, because the payment's value depends on it by about 0.02 per 100 at 3.5 years.",
@@ -674,7 +725,9 @@ Then choose $\lambda$ by a one-dimensional search on the resulting root-mean-squ
 
 **Who publishes such curves.** BIS Papers No 25 (2005) documents the zero-coupon curves that central banks report to the BIS: in most cases the contributing central banks adopted the Nelson–Siegel approach or the Svensson extension. The Federal Reserve Board publishes daily Svensson parameters for an off-the-run Treasury coupon curve from 1980 onward, using the Gürkaynak, Sack and Wright (2007) method, with Nelson–Siegel before 1980, when there were too few securities to fit Svensson.
 
-**Smooth is not exact.** A fitted curve leaves a residual at every input. Those residuals mix noise, liquidity, coupon effects (Lesson 30.1) and the model's rigidity. Use the smooth curve for smooth objects: macro analysis, extrapolation with care, and rich/cheap screens that you treat as hypotheses. Use the exact curve of Lesson 30.3 for pricing and hedging the inputs themselves.""",
+**Smooth is not exact.** A fitted curve leaves a residual at every input. Those residuals mix noise, liquidity, coupon effects (Lesson 30.1) and the model's rigidity. Use the smooth curve for smooth objects: macro analysis, extrapolation with care, and rich/cheap screens that you treat as hypotheses. Use the exact curve of Lesson 30.3 for pricing and hedging the inputs themselves.
+
+**Evidence.** Synthetic: the Nelson–Siegel model is a statistical description fitted here to six fictional zero yields, so the betas, residuals and RMSEs, and the refit below, describe the method rather than a market; the shapes of the loadings are exact properties of the formula. The dynamic reading rests on Diebold and Li's (2006) study of monthly yields, and which curves central banks and the Federal Reserve publish rests on BIS Papers No 25 and the Federal Reserve Board's data page.""",
         "case": r"""Cedar Capital's rupiah desk observes six fictional government zero yields, continuously compounded: 5.90%, 6.32%, 6.53%, 6.77%, 6.78% and 6.86% at 1, 2, 3, 5, 7 and 10 years. The yields are illustrative, and the lesson does not describe how any Indonesian pricing agency builds its curves.
 
 **Step 1: fit with $\lambda=0.6$.** For each maturity compute $L_1(0.6\tau)$ and $L_2(0.6\tau)$, accumulate the sums in $X^\top X$ and $X^\top y$, and solve the 3×3 system by Cramer's rule. The estimates are $\beta_0=6.8803\%$, $\beta_1=-1.7127\%$ and $\beta_2=1.5260\%$.
@@ -735,6 +788,8 @@ For Svensson, use `scipy.optimize.least_squares` with bounds such as $\lambda_1,
 - Fitting Svensson to a handful of points and reading a small in-sample RMSE as evidence of a better model.
 - Trading residuals as arbitrage without checking liquidity, coupon and issue-age effects.
 - Using a fitted 30-year rate to discount liabilities without disclosing that it is an extrapolation.
+
+**When the model fails.** The profile search assumes that the RMSE singles out one $\lambda$. On these data it barely does: at $\lambda=0.9$ the RMSE is only 0.12bp above its value at 0.6. Raise the 10-year yield by 3bp, to 6.89%, a change smaller than the fit's own 7-year residual, and refit on the grid. The best $\lambda$ jumps to 0.9, with an RMSE of 2.184bp against 2.348bp at 0.6. The curvature coefficient $\beta_2$ halves, from 1.5260% to 0.7580%, the hump moves from 2.989 to 1.993 years, and the fitted 30-year yield rises 9.8bp, to 6.9676%, more than three times the input change. A desk that read $\beta_2$ as the market's curvature would report a large move in a factor the data barely changed. With $\lambda$ held at 0.6, the same input change moves $\beta_2$ only to 1.3849% and the 30-year yield by 3.8bp. Refitting on consecutive days catches this, because the parameters jump while the yields barely move; the flat RMSE profile of Step 4 was the warning, and fixing $\lambda$, as Diebold and Li did, is the remedy.
 
 **What to report.** Give the yield definition and compounding, the inputs and their weights, $\lambda$ and how it was chosen, the betas, the RMSE and the largest residual, and the extrapolation range across plausible values of $\lambda$.""",
         "formula": 'y(\\tau)=\\beta_0+\\beta_1\\frac{1-e^{-\\lambda\\tau}}{\\lambda\\tau}+\\beta_2\\left(\\frac{1-e^{-\\lambda\\tau}}{\\lambda\\tau}-e^{-\\lambda\\tau}\\right),\\qquad X^\\top X\\,\\hat\\beta=X^\\top y',
@@ -842,7 +897,61 @@ for i in range(60):
     else:
         hi = mid
 print("Curvature loading peaks at lambda*tau:", f"{lo:.4f}")
-print("Peak maturity at lambda 0.6, years:", f"{lo / 0.6:.3f}")""",
+print("Peak maturity at lambda 0.6, years:", f"{lo / 0.6:.3f}")
+
+# When the model fails: the 10-year yield rises 3bp, to 6.89 percent, and lambda is re-chosen.
+# fit() kept the original yields, so this refit takes the yields as an argument.
+def fit_to(lam, yy):
+    s1 = 0.0
+    s2 = 0.0
+    s11 = 0.0
+    s12 = 0.0
+    s22 = 0.0
+    r0 = 0.0
+    r1 = 0.0
+    r2 = 0.0
+    for i in range(6):
+        l1 = slope_load(lam, taus[i])
+        l2 = curve_load(lam, taus[i])
+        s1 += l1
+        s2 += l2
+        s11 += l1 * l1
+        s12 += l1 * l2
+        s22 += l2 * l2
+        r0 += yy[i]
+        r1 += yy[i] * l1
+        r2 += yy[i] * l2
+    det = det3(6.0, s1, s2, s1, s11, s12, s2, s12, s22)
+    b0 = det3(r0, s1, s2, r1, s11, s12, r2, s12, s22) / det
+    b1 = det3(6.0, r0, s2, s1, r1, s12, s2, r2, s22) / det
+    b2 = det3(6.0, s1, r0, s1, s11, r1, s2, s12, r2) / det
+    sse = 0.0
+    for i in range(6):
+        e = yy[i] - ns(b0, b1, b2, lam, taus[i])
+        sse += e * e
+    return [b0, b1, b2, sqrt(sse / 6) * 100]
+
+ys2 = [5.90, 6.32, 6.53, 6.77, 6.78, 6.89]
+print("Base RMSE gap, lambda 0.9 minus 0.6, bp:", f"{fit(0.9)[3] - fit(0.6)[3]:.3f}")
+best2 = 0.0
+best2_rmse = 1000.0
+for g in grid:
+    r = fit_to(g, ys2)
+    if r[3] < best2_rmse:
+        best2_rmse = r[3]
+        best2 = g
+f2 = fit_to(best2, ys2)
+f6 = fit_to(0.6, ys2)
+base30 = ns(b[0], b[1], b[2], 0.6, 30.0)
+print("10y yield up 3bp: best lambda on the grid:", best2)
+print("10y yield up 3bp: RMSE at lambda 0.6, bp:", f"{f6[3]:.3f}")
+print("10y yield up 3bp: RMSE at the best lambda, bp:", f"{f2[3]:.3f}")
+print("10y yield up 3bp: beta2 at the best lambda, percent:", f"{f2[2]:.4f}")
+print("10y yield up 3bp: hump maturity at the best lambda, years:", f"{lo / best2:.3f}")
+print("10y yield up 3bp: fitted 30y at the best lambda, percent:", f"{ns(f2[0], f2[1], f2[2], best2, 30.0):.4f}")
+print("10y yield up 3bp: change in the fitted 30y, bp:", f"{(ns(f2[0], f2[1], f2[2], best2, 30.0) - base30) * 100:.1f}")
+print("10y yield up 3bp, lambda fixed at 0.6: beta2 percent:", f"{f6[2]:.4f}")
+print("10y yield up 3bp, lambda fixed at 0.6: change in the fitted 30y, bp:", f"{(ns(f6[0], f6[1], f6[2], 0.6, 30.0) - base30) * 100:.1f}")""",
         "expected": None,
         "task": "After a policy-rate rise, the desk's six fictional zero yields (percent, continuous compounding) are 6.90, 6.74, 6.66, 6.60, 6.63 and 6.66 at 1, 2, 3, 5, 7 and 10 years. Refit the Nelson–Siegel model for λ = 0.3, 0.45, 0.6 and 0.9. For each, report the RMSE in basis points, the fitted short rate and the fitted 30-year yield. Pick the best λ on the grid, give its betas, and interpret the sign of each. Then say how wide the range of 30-year extrapolations is across the grid, and what you would write next to a 30-year rate taken from this fit.",
         "solution": 'The grid results are as follows. λ = 0.3: RMSE 1.176bp, short rate 7.1084%, 30-year 6.9823%. λ = 0.45: RMSE 0.540bp, short rate 7.1832%, 30-year 6.7982%. λ = 0.6: RMSE 0.797bp, short rate 7.2551%, 30-year 6.7210%. λ = 0.9: RMSE 1.624bp, short rate 7.3906%, 30-year 6.6574%. The best grid value is λ = 0.45, with β0 = 6.8741%, β1 = 0.3092% and β2 = −1.3329%. A positive β1 means the fitted short rate (β0 + β1 = 7.1832%) is above the long-end level, so the front of the curve is inverted. A negative β2 adds a trough; at λ = 0.45 the curvature loading peaks near 1.7933/0.45 = 3.99 years, close to where the observed yields bottom out (6.60% at 5 years). The 30-year extrapolations range from 6.6574% to 6.9823%, a spread of 32.5bp, although the in-sample RMSEs all lie between 0.5 and 1.7bp. A 30-year rate from this fit should be labelled as an extrapolation 20 years beyond the data, reported with that range, and not used to discount long liabilities without a long-maturity input.',
@@ -894,7 +1003,9 @@ where $f^M(0,t)$ is today's market instantaneous forward curve. Then every model
 $$P(t,T)=\frac{P^M(0,T)}{P^M(0,t)}\exp\Big(B(\tau)f^M(0,t)-\frac{\sigma^2}{4a}\big(1-e^{-2at}\big)B(\tau)^2-B(\tau)\,r(t)\Big),$$
 with Vasicek's $B$. The remaining parameters, $a$ and $\sigma$, are calibrated to option prices such as caps or swaptions. Note the derivative of the forward curve in $\theta$. A sawtooth forward curve from Lesson 30.3 becomes a spiky drift, so Hull–White inherits every interpolation artefact. In the Heath–Jarrow–Morton (1992) framework, which models the whole forward curve, Hull–White is the case with forward-rate volatility $\sigma e^{-a(T-t)}$.
 
-**Risk-neutral against real-world parameters.** Prices identify $Q$ parameters. A time series of short rates identifies the real-world ($P$) dynamics. In Vasicek with a constant market price of risk $\lambda$ (writing $dW^Q=dW^P+\lambda\,dt$), the speed and volatility are the same under both measures and the mean shifts to $b^Q=b^P-\lambda\sigma/a$. Use $Q$ parameters to price, and $P$ parameters to forecast or to compute value-at-risk. A $Q$-probability, such as the chance of a negative rate below, is a pricing quantity, not a forecast.""",
+**Risk-neutral against real-world parameters.** Prices identify $Q$ parameters. A time series of short rates identifies the real-world ($P$) dynamics. In Vasicek with a constant market price of risk $\lambda$ (writing $dW^Q=dW^P+\lambda\,dt$), the speed and volatility are the same under both measures and the mean shifts to $b^Q=b^P-\lambda\sigma/a$. Use $Q$ parameters to price, and $P$ parameters to forecast or to compute value-at-risk. A $Q$-probability, such as the chance of a negative rate below, is a pricing quantity, not a forecast.
+
+**Evidence.** Theoretical: the bond prices, the distributions of the short rate and the Feller condition follow from the models' stochastic differential equations. The parameters of the worked example and of the failure analysis below are assumed values, not estimates from market data, and the Monte Carlo check is a synthetic experiment with a fixed generator seed. The Cedar zero rates used for comparison are the synthetic curve of Lesson 30.3.""",
         "case": r"""Cedar Capital's rates desk calibrates a short-rate model with $a=0.3$, $b=5\%$, $\sigma=1\%$ and $r_0=3\%$, and reads all four as risk-neutral parameters. Yields are continuously compounded.
 
 **Step 1: mean reversion.** A shock to the short rate halves in $\ln2/0.3=2.3105$ years.
@@ -946,6 +1057,8 @@ To calibrate Hull–White, build `ql.SwaptionHelper` objects from market volatil
 - Treating Vasicek or CIR prices as consistent with a market curve they do not fit.
 - Running Euler with coarse steps and reading the discretization bias as a model result (Step 6).
 - Feeding Hull–White an interpolated forward curve with jumps.
+
+**When the model fails.** Every figure above depends on the speed $a$, a parameter that short samples pin down poorly. With a constant market price of risk, $a$ is the same under $P$ and $Q$, so the short-sample bias described above reaches prices as well as forecasts. Suppose the true speed is 0.1 rather than 0.3, with $b$, $\sigma$ and $r_0$ unchanged: a half-life of 6.9315 years, not 2.3105. The 5-year bond is then worth 0.843791, a yield of 3.3970%, so the model's 3.9486% is 55.2bp too high: the rate climbs from 3% toward 5% far more slowly than the model assumes. The 5-year yield's loading on the short rate is 0.7869, not 0.5179, so a hedge sized with the model's loading covers only 65.8% of a short-rate move. The $Q$-probability that $r(1)<0$ rises from 24.8 per million to about 0.040%, roughly 400 per million, and the long-yield limit falls from 4.9444% to 4.5000%, because the convexity term $\sigma^2/(2a^2)$ grows ninefold. Two checks would have caught it: a confidence interval for the half-life, as the workflow asks, and a regression of changes in the 5-year yield on changes in the short rate, whose slope estimates $B(5)/5$ directly.
 
 **What to report.** State the measure, the parameters and how they were obtained, the fit to today's curve, the negative-rate probability or Feller ratio, and the simulation scheme, path count, seed and standard error.""",
         "formula": 'P(t,T)=A(\\tau)e^{-B(\\tau)r(t)},\\qquad B_{\\text{Vas}}(\\tau)=\\frac{1-e^{-a\\tau}}{a},\\qquad B_{\\text{CIR}}(\\tau)=\\frac{2(e^{\\gamma\\tau}-1)}{(\\gamma+a)(e^{\\gamma\\tau}-1)+2\\gamma},\\ \\gamma=\\sqrt{a^2+2\\sigma^2}',
@@ -1044,7 +1157,24 @@ print("Monte Carlo standard error, bp:", f"{mc_sd / sqrt(npaths) * 10000:.2f}")
 print("Exact minus Monte Carlo, in standard errors:", f"{(m1 - mc_mean) / (mc_sd / sqrt(npaths)):.2f}")
 shrink = (1 - a * dt) ** 12
 print("Euler 12-step mean without noise percent:", f"{(r0 * shrink + b * (1 - shrink)) * 100:.4f}")
-print("Euler one-step-per-year mean percent:", f"{(r0 + a * (b - r0)) * 100:.4f}")""",
+print("Euler one-step-per-year mean percent:", f"{(r0 + a * (b - r0)) * 100:.4f}")
+
+# When the model fails: the speed a is wrong. True a = 0.1; b, sigma and r0 unchanged.
+at = 0.1
+Bt = (1 - exp(-at * tau)) / at
+lnAt = (Bt - tau) * (at * at * b - sigma * sigma / 2) / (at * at) - sigma * sigma * Bt * Bt / (4 * at)
+pt5 = exp(lnAt - Bt * r0)
+mt = r0 * exp(-at) + b * (1 - exp(-at))
+st = sigma * sqrt((1 - exp(-2 * at)) / (2 * at))
+print("True a = 0.1: half-life, years:", f"{log(2) / at:.4f}")
+print("True a = 0.1: 5y zero price:", f"{pt5:.6f}")
+print("True a = 0.1: 5y yield, continuous, percent:", f"{-log(pt5) / tau * 100:.4f}")
+print("Model a = 0.3 minus true 5y yield, bp:", f"{(log(pt5) - log(pv5)) / tau * 10000:.1f}")
+print("True a = 0.1: 5y yield loading on r, B/tau:", f"{Bt / tau:.4f}")
+print("Share of a short-rate move covered by the a = 0.3 loading, percent:", f"{Bv / Bt * 100:.1f}")
+print("True a = 0.1: Q-probability r(1) < 0, percent:", f"{phi(-mt / st) * 100:.3f}")
+print("True a = 0.1: long yield limit percent:", f"{(b - sigma * sigma / (2 * at * at)) * 100:.4f}")
+print("Convexity term, true over model:", f"{(a * a) / (at * at):.1f}")""",
         "expected": None,
         "task": "A second calibration, for a period when rates were above their long-run level, gives a = 0.15, b = 4.5%, σ = 1.2% and r0 = 5.5%, again read as risk-neutral parameters. Compute the half-life, the Vasicek 5-year zero price and continuously compounded yield, the yield's loading B(5)/5 and the long-yield limit. Compute the mean and standard deviation of r(1) and the Q-probability that r(1) < 0. Then compute the CIR price with σ chosen to match the same instantaneous volatility at r0, and the Feller ratio. Interpret the sign of the curve's slope, and explain why a risk manager should not read the negative-rate probability as a forecast.",
         "solution": 'Half-life = ln 2/0.15 = 4.6210 years. B(5) = (1 − e^−0.75)/0.15 = 3.517556, and the Vasicek price is P(0,5) = 0.772285, a yield of 5.1680%. The loading B(5)/5 is 0.7035: slower mean reversion makes the 5-year yield follow the short rate more closely than the 0.5179 of the lesson. The long-yield limit is b − σ²/(2a²) = 4.5% − 0.0144%/0.045 = 4.1800%. One year ahead r(1) has mean 0.055e^−0.15 + 0.045(1 − e^−0.15) = 5.3607% and standard deviation 0.012√((1 − e^−0.3)/0.3) = 1.1154%, so P(r(1) < 0) = Φ(−4.806), about 0.77 per million. For CIR, σ = 0.012/√0.055 = 0.051168 and γ = 0.166542, giving B(5) = 3.491310 and P(0,5) = 0.772229, a yield of 5.1695%, 0.15bp above Vasicek. The Feller ratio is 2 × 0.15 × 0.045/0.051168² = 5.16, so the CIR rate stays positive. The curve slopes down, from a 5.5% short rate toward a 4.18% long limit, because r0 is above b and the rate is expected to revert downward. The negative-rate probability is computed under Q from parameters fitted to prices. It includes risk premia and is a pricing input, not a real-world forecast. A forecast needs parameters estimated under P from rate history, and even then the Gaussian tails and constant parameters are assumptions.',
@@ -1095,7 +1225,9 @@ Debt is worth $V-E$, which equals default-free debt minus a put on the assets, $
 
 **Where Merton fails.** A diffusion cannot jump across the default barrier, so a healthy firm's spread tends to zero at short maturities, which observed short-dated spreads contradict. Debt has one maturity. Default is triggered only at $T$. Recovery is whatever the assets are worth, typically a high fraction of $D$. Extensions add jumps, early-default barriers and debt structures; the reduced form avoids the problem by fitting $\lambda$ directly.
 
-**What spreads contain.** Longstaff, Mithal and Neis (2005) used credit default swap premia to measure the default component of corporate bond spreads. They found that default risk accounts for the majority of the spread, and that the non-default remainder is related to measures of bond-specific illiquidity. Two consequences follow. A hazard rate backed out of a bond spread with the triangle overstates the pure default intensity. And even a clean default intensity is a $Q$ quantity that includes a risk premium, so it overstates the real-world default frequency.""",
+**What spreads contain.** Longstaff, Mithal and Neis (2005) used credit default swap premia to measure the default component of corporate bond spreads. They found that default risk accounts for the majority of the spread, and that the non-default remainder is related to measures of bond-specific illiquidity. Two consequences follow. A hazard rate backed out of a bond spread with the triangle overstates the pure default intensity. And even a clean default intensity is a $Q$ quantity that includes a risk premium, so it overstates the real-world default frequency.
+
+**Evidence.** Theoretical: the hazard-rate algebra, the credit triangle, the three recovery conventions and the Merton formulas follow from their stated models. The spreads, recovery rates, bond and firm in the worked example, and the short-dated quote below, are synthetic. That default risk explains the majority of corporate spreads, with the rest related to illiquidity, rests on Longstaff, Mithal and Neis's (2005) historical CDS and bond data.""",
         "case": r"""Cedar Capital's credit desk works through three fictional problems. Rates are continuously compounded throughout.
 
 **Step 1: from spread to probability.** An issuer's 5-year spread is 200bp, and the desk assumes 40% recovery. The credit triangle gives $\lambda=0.02/0.6=3.3333\%$ a year. Five-year survival is $e^{-5\lambda}=0.846482$, a cumulative risk-neutral default probability of 15.35%. The one-year default probability is 3.28%.
@@ -1149,6 +1281,8 @@ QuantLib returns 103.1241 against the closed form's 103.1246, because the engine
 - Treating the whole bond spread as default compensation, when Longstaff, Mithal and Neis attribute part of it to illiquidity.
 - Mixing recovery conventions between instruments (Step 2).
 - Using Merton for short-dated debt or for firms whose funding can be withdrawn before any single maturity.
+
+**When the model fails.** In Merton the assets follow a diffusion, which cannot jump below the debt, so the model's spread depends on maturity in a way a flat hazard rate does not. Keep the firm of Step 3 and change one input, the maturity of its debt. With the debt due in three months, the spread falls from 232.3bp to 71.4bp, and with the debt due in one month it is about 2bp. The three-month risk-neutral default probability is 3.73%, far from negligible, but the implied loss given default falls to 4.8%, because over a short horizon the assets can end only slightly below the debt. A reduced-form model with a flat hazard keeps the spread the same at every maturity, exactly so under recovery of market value. Suppose this firm's one-month paper is quoted at 200bp. Merton, with the inputs that priced the one-year debt, misses it by about 198bp and treats one-month default protection as nearly free. The check in the diagnostics above, comparing the short-maturity spread and the implied recovery with market levels, exposes the problem before any probability is used.
 
 **What to report.** Give the spread and its source (bond, CDS or model), the recovery convention and rate, the hazard term structure, the survival curve, and both $Q$ and $P$ default probabilities with their assumptions. For structural models, add the implied asset value, asset volatility and implied recovery.""",
         "formula": 's\\approx\\lambda(1-R),\\qquad S(t)=e^{-\\lambda t},\\qquad P_{\\text{RMV}}=\\sum_kCF_k\\,e^{-(r+\\lambda(1-R))t_k},\\qquad E=V\\,N(d_1)-De^{-rT}N(d_2),\\ \\ PD^Q=N(-d_2)',
@@ -1252,7 +1386,23 @@ print("Implied loss given default percent:", f"{put / (D * exp(-rr * T) * pd_q) 
 mu = 0.08
 d2p = (log(V / D) + (mu - sv * sv / 2) * T) / (sv * sqrt(T))
 print("Real-world distance to default, drift 8 percent:", f"{d2p:.4f}")
-print("Real-world default probability percent:", f"{phi(-d2p) * 100:.2f}")""",
+print("Real-world default probability percent:", f"{phi(-d2p) * 100:.2f}")
+
+# When the model fails: the same firm with its debt due in 3 months, then in 1 month.
+def merton_short(TT):
+    a1 = (log(V / D) + (rr + sv * sv / 2) * TT) / (sv * sqrt(TT))
+    a2 = a1 - sv * sqrt(TT)
+    eq = V * phi(a1) - D * exp(-rr * TT) * phi(a2)
+    loss = (D * exp(-rr * TT) - (V - eq)) / (D * exp(-rr * TT) * phi(-a2))
+    return [(-log((V - eq) / D) / TT - rr) * 10000, phi(-a2), loss]
+
+ms3 = merton_short(0.25)
+ms1 = merton_short(1 / 12)
+print("Merton spread, debt due in 3 months, bp:", f"{ms3[0]:.1f}")
+print("Merton default probability over 3 months, percent:", f"{ms3[1] * 100:.2f}")
+print("Merton implied loss given default, 3 months, percent:", f"{ms3[2] * 100:.1f}")
+print("Merton spread, debt due in 1 month, bp:", f"{ms1[0]:.0f}")
+print("Miss against a 1-month quote of 200bp, bp:", f"{200 - ms1[0]:.0f}")""",
         "expected": None,
         "task": "A second fictional issuer has a 5-year spread of 300bp, and the desk assumes 25% recovery. With a flat 3.5% risk-free rate (continuous compounding), compute the hazard rate and the 5-year cumulative default probability. Price its 5-year bond, which pays a 2% annual coupon, under recovery of market value, recovery of par (paid at default) and recovery of treasury, and give each spread over the risk-free yield. Then value a firm in the Merton model with V = 100, D = 70 due in 2 years, asset volatility 30% and r = 3.5%: equity, debt, the annualized spread, the risk-neutral default probability, and the real-world probability with an asset drift of 7%. Explain why the ordering of the recovery-of-par and recovery-of-market-value spreads is the reverse of the lesson's 7% bond.",
         "solution": "λ = 0.03/0.75 = 4.00% a year. Five-year survival is e^−0.2 = 0.818731, so the cumulative default probability is 18.13%. The default-free price of the 2% bond is 92.9600. Recovery of market value discounts at 3.5% + 4% × 0.75 = 6.5%, giving 80.5159 and a spread of 300.0bp. Recovery of par gives 76.7591 (the zero-recovery value) + 25 × 0.04/0.075 × (1 − e^−0.375) = 80.9286, a spread of 289.3bp. Recovery of treasury gives 80.8093, a spread of 292.4bp. Merton: d1 = [ln(100/70) + (0.035 + 0.045) × 2]/(0.3√2) = 1.2178 and d2 = 0.7936. Equity = 100N(1.2178) − 70e^−0.07 N(0.7936) = 37.5173, so debt = 62.4827, with a yield of −ln(62.4827/70)/2 = 5.6802% and a spread of 218.0bp. The risk-neutral default probability is N(−0.7936) = 21.37%. With μ = 7% the real-world distance to default is [ln(100/70) + (0.07 − 0.045) × 2]/(0.3√2) = 0.9585, a probability of 16.89%. The ordering reverses because this bond trades far below par. Recovery of market value recovers 25% of a value near 80, about 20 per 100, while recovery of par recovers a fixed 25 per 100. The par convention is therefore worth more, so its price is higher and its spread lower. For the lesson's 7% bond, trading near 103, the comparison went the other way.",
@@ -1305,7 +1455,9 @@ where $r_i$ is the rate published for business day $i$, $n_i$ the number of cale
 
 **The benchmark transition.** The Alternative Reference Rates Committee, convened by the Federal Reserve and the New York Fed, guided the move from USD LIBOR to SOFR, and its closing report records that all USD LIBOR panel settings ceased after 30 June 2023. A swap that referenced a forward-looking bank rate had to be re-specified on an overnight rate compounded over the interest period. In Indonesia, Bank Indonesia publishes INDONIA, the volume-weighted average rate of unsecured overnight rupiah interbank lending reported by banks, every business day since 1 August 2018. It also publishes compounded INDONIA averages and an INDONIA index, which let a floating leg accrue a rate observed in arrears.
 
-**When one curve is not enough.** The single-curve result needs the curve that projects the floating rates and the curve that discounts the cash flows to be the same. If they differ, the floating leg no longer telescopes, and the par rate becomes $S=\sum_i\tau_iP_d(t_i)F_i\big/\sum_i\tau_iP_d(t_i)$, with forwards $F_i$ from the projection curve and discount factors $P_d$ from the discount curve. Which discount curve applies is itself a convention that can change: the ARRC records that the clearing houses CME and LCH converted discounting and price alignment interest on cleared USD swaps from EFFR to SOFR. Treat the single-curve numbers below as exact only when projection and discounting use the same curve.""",
+**When one curve is not enough.** The single-curve result needs the curve that projects the floating rates and the curve that discounts the cash flows to be the same. If they differ, the floating leg no longer telescopes, and the par rate becomes $S=\sum_i\tau_iP_d(t_i)F_i\big/\sum_i\tau_iP_d(t_i)$, with forwards $F_i$ from the projection curve and discount factors $P_d$ from the discount curve. Which discount curve applies is itself a convention that can change: the ARRC records that the clearing houses CME and LCH converted discounting and price alignment interest on cleared USD swaps from EFFR to SOFR. Treat the single-curve numbers below as exact only when projection and discounting use the same curve.
+
+**Evidence.** Theoretical: the single-curve par rate, the off-market value and the telescoping floating leg are exact algebra under the stated assumptions. The curve, the swap, the daily rates, the day-count bases of the examples and the term-rate basis below are synthetic. The LIBOR cessation, SOFR, INDONIA and the clearing houses' change of discounting are historical facts recorded in the cited ARRC and Bank Indonesia documents.""",
         "case": r"""Cedar Capital's rates desk treats the Cedar discount factors of Lesson 30.3 (0.970874, 0.933352, 0.889642 and 0.845334 at 1 to 4 years) as a single overnight-index curve, with annual fixed payments and accrual fractions of exactly one year.
 
 **Step 1: the 4-year par swap rate.** The annuity is the sum of the discount factors, $A=3.639202$. The par rate is $S=(1-0.845334)/3.639202=4.2500\%$, exactly the 4-year par bond yield the curve was built from. That is the consistency check promised in Lesson 30.3: under one curve and one schedule, the swap and the bond quote the same rate. Weighting the four one-year forwards by their discount factors gives the same 4.2500%.
@@ -1361,6 +1513,8 @@ It prints a fair rate of 4.250000%, a value of −90980.23 and a fixed-leg BPS o
 - Applying the single-curve formula when the projection curve and the discount curve differ.
 - Mixing day-count bases between legs without saying so: take each leg's day count from the contract and state it separately.
 - Reading the INDONIA or SOFR conventions of a worked example as the benchmark's official rule.
+
+**When the model fails.** The single-curve answer assumes that the rate the floating leg pays is the rate the curve discounts at. Suppose instead that the swap's floating leg paid a fictional term rate whose forwards sit 15bp above the overnight forwards in every year, with every cash flow still discounted on the overnight curve. The floating leg is then worth USD 1,601,248.88, not USD 1,546,660.85. The par rate on the term index is 4.4000%, not 4.2500%, and the receive-fixed 4% swap is worth −USD 145,568.08 instead of −USD 90,980.05. The single-curve model overstates the receiver's value by USD 54,588.03, 15.0 times the annuity DV01: a first-order error, not a rounding issue. None of the single-curve checks flags it, because the curve still reprices its overnight inputs and an overnight par swap still values to zero. What catches it is repricing a quoted par swap on the floating leg's own index: at a market rate of 4.40%, the single-curve model values that swap at USD 54,588.03 instead of zero, so the forwards must come from a projection curve built from that index's own quotes.
 
 **What to report.** Give the curve and its date, each leg's schedule, day count, payment and compounding conventions, the par rate, the value, the annuity and curve DV01s with signs, and the key-rate DV01s. For a floating period in progress, also report the accrued compounded rate to date.""",
         "formula": 'S=\\frac{1-d(T)}{\\sum_i\\tau_i\\,d(t_i)},\\qquad V_{\\text{rec}}=N\\,A\\,(K-S),\\qquad R_{\\text{comp}}=\\Big[\\prod_i\\Big(1+\\frac{r_i n_i}{B}\\Big)-1\\Big]\\frac{B}{D_c}',
@@ -1432,7 +1586,18 @@ indo = [5.90, 5.92, 5.88, 5.91, 5.95]
 ci = compound(indo, 365)
 print("INDONIA-style compounded rate ACT/365 percent:", f"{ci[1]:.4f}")
 print("INDONIA-style simple average percent:", f"{ci[2]:.4f}")
-print("Interest on Rp 100 billion for the week, Rp:", f"{(ci[0] - 1) * 100000000000:.0f}")""",
+print("Interest on Rp 100 billion for the week, Rp:", f"{(ci[0] - 1) * 100000000000:.0f}")
+
+# When the model fails: the floating leg pays a fictional term rate whose forwards sit
+# 15bp above the overnight forwards; every cash flow is still discounted on the overnight curve.
+basis = 0.0015
+float_term = float_leg + basis * annuity * notional
+print("Term-rate floating leg PV:", f"{float_term:.2f}")
+print("Par rate on the term index percent:", f"{float_term / notional / annuity * 100:.4f}")
+print("Receive-fixed swap value on the term index:", f"{fixed_leg - float_term:.2f}")
+print("Single-curve overstatement of the receiver's value:", f"{float_term - float_leg:.2f}")
+print("Overstatement in annuity DV01s:", f"{(float_term - float_leg) / (annuity * notional * 0.0001):.1f}")
+print("Single-curve value of a 4.40% receive-fixed par swap on the term index:", f"{(0.044 - par) * annuity * notional:.2f}")""",
         "expected": None,
         "task": "Use the later-day curve from Lesson 30.3's assignment: a 1-year zero at 4.00% and annual par yields of 4.40%, 4.60% and 4.70% at 2, 3 and 4 years. Compute the annuity and the 4-year single-curve par swap rate. Value a swap that receives a fixed 4.50% annually on USD 25 million. Give its annuity DV01, and its curve DV01 from bumping all four quotes by 1bp and rebootstrapping. Then compound a SOFR-style week, Monday to Monday, with fictional daily rates of 3.62%, 3.60%, 3.61% and 3.63% (Monday to Thursday) and 3.66% on Friday, on actual/360, and compute the interest on USD 25 million. Explain why the curve DV01 is below the annuity DV01 for this swap, and what would change if the swap's floating leg referenced a rate other than the one used to discount it.",
         "solution": 'The discount factors are 0.961538, 0.917330, 0.873396 and 0.831560, so A = 3.583824 and S = (1 − 0.831560)/3.583824 = 4.7000%, equal to the 4-year par input. Receiving 4.50% is 20bp below market: V = 25,000,000 × 3.583824 × (0.045 − 0.047) = −USD 179,191.22. The fixed leg is worth USD 4,031,802.41 and the floating leg USD 4,210,993.63. The annuity DV01 is 3.583824 × 25,000,000 × 0.0001 = USD 8,959.56. The curve DV01 from rebootstrapping is USD 8,917.62. The week compounds to (1.000706850 − 1) × 360/7 = 3.6352% against a simple average of 3.6343%, and the interest on USD 25 million is USD 17,671.24. The curve DV01 is lower because the swap is off-market: when rates rise, the annuity shrinks, which reduces the cost of receiving 20bp below the par rate. That is the (K − S) dA term, worth about USD 42 per bp here. If the floating leg referenced a different rate from the discount rate, the floating leg would no longer telescope to N(1 − d(T)). Its forwards would come from a projection curve for that index, its cash flows would be discounted on the discount curve, and the par rate would be Σ τ P_d F / Σ τ P_d. The single-curve answers above would then be approximations whose error depends on the spread between the two curves.',
@@ -1474,7 +1639,9 @@ Then $\Delta S\approx\tfrac12A\,(C_A-C_L)(\Delta y)^2\ge0$ for small moves in ei
 - **Non-parallel shifts.** Redington and Fisher–Weil protect against one shape of move. Under a twist, the short asset and the long asset move differently from the liability. The surplus change is then first order, not second order, and its sign depends on the twist. The convexity "gain" in a parallel shift is the other side of this exposure: the more dispersed the assets, the larger both are. Key-rate DV01s (Ho 1992, Lesson 30.2) show the mismatch, and principal components (Litterman and Scheinkman 1991) suggest which twists to stress.
 - **Liquidity and collateral.** Immunization is a statement about values. If the duration comes from derivatives or repo, such as receive-fixed swaps or leveraged government bond holdings, a rise in rates creates a hedge loss that must be paid in cash as collateral now. The offsetting fall in the value of the liabilities produces no cash. The Bank of England has described forced gilt selling by liability-driven investment funds, and a temporary purchase facility, during the 2022 disruption. A hedge that was correct in value terms can still require urgent cash.
 
-**A caution on the parallel-shift "gain".** Under Redington's conditions a matched book gains from every parallel move. If curves only ever moved in parallel, a free lunch would exist, which is a hint that the model of curve moves is incomplete, not that the gain is real money. The convexity advantage is paid for by exposure to reshaping, and in markets it is priced into the yields of convex bonds.""",
+**A caution on the parallel-shift "gain".** Under Redington's conditions a matched book gains from every parallel move. If curves only ever moved in parallel, a free lunch would exist, which is a hint that the model of curve moves is incomplete, not that the gain is real money. The convexity advantage is paid for by exposure to reshaping, and in markets it is priced into the yields of convex bonds.
+
+**Evidence.** Theoretical: Redington's conditions, Fisher–Weil duration and the surplus expansions follow from discounting on a curve. The liability, the bonds, the curves and the scenarios in the worked example and below are synthetic. The account of forced gilt selling in 2022 is a historical observation, taken from the Bank of England's description.""",
         "case": r"""A fictional Indonesian pension plan owes Rp 10 billion in 7 years. Cedar Capital immunizes it on a flat 6% curve (annual compounding) using 3-year and 10-year zero-coupon government bonds.
 
 **Step 1: weights.** The liability is worth $PV_L=10\text{ billion}/1.06^7$, or Rp 6,650,571,136. For zeros, Macaulay duration is the maturity, so the present-value weights solve $w_3\cdot3+w_{10}\cdot10=7$ with $w_3+w_{10}=1$. That gives $w_{10}=4/7=0.571429$ and $w_3=0.428571$. The plan invests Rp 2,850,244,773 in the 3-year zero (face Rp 3,394,687,128) and Rp 3,800,326,364 in the 10-year zero (face Rp 6,805,805,714).
@@ -1523,6 +1690,8 @@ To match key rates, add one row per key-rate DV01, filled from your curve (Lesso
 - Immunizing with a single yield on a sloped curve: the wrong faces (Step 6).
 - Forgetting that the liability's own measurement can change. If the discount rate is set by a rule or a regulator, immunize against that rate, not against the market curve you prefer.
 - Hedging with leveraged instruments without a liquidity buffer for collateral calls.
+
+**When the model fails.** Redington's conditions protect the surplus against parallel moves only, and a barbell is exposed to a change in curvature, the middle of the curve moving against both ends as in Lesson 30.2's curvature factor. Let the 3- and 10-year rates rise by 20bp while the 7-year rate falls by 20bp. The surplus becomes −Rp 175,542,951, a loss of 2.64% of the liability's present value and 53.1 times the gain from a 100bp parallel rise. The key-rate estimate of −Rp 175,675,464 is close, because this is a first-order loss: the assets' DV01 sits in the 3- and 10-year buckets (Rp 806,673 and Rp 3,585,214 per basis point), and the liability's entire Rp 4,391,887 sits at 7 years, where the assets have none. Matching total DV01 hid that mismatch. The bucket-by-bucket comparison in the diagnostics shows it before any trade, and dedication, a 7-year zero with the liability's face, would leave the surplus unchanged under this move and every other.
 
 **What to report.** Give the liability's PV, duration, convexity and key-rate profile, the same for the assets, the surplus under each stress, the rebalancing rule, and, for derivative overlays, the cash needed under each stress alongside the cash available.""",
         "formula": 'A=L,\\qquad D_A=D_L,\\qquad C_A\\ge C_L\\quad\\Longrightarrow\\quad \\Delta S\\approx\\tfrac12A\\,(C_A-C_L)(\\Delta y)^2\\ge0;\\qquad D_{FW}=\\frac{\\sum_kt_k\\,CF_k\\,e^{-z(t_k)t_k}}{\\sum_kCF_k\\,e^{-z(t_k)t_k}}',
@@ -1594,7 +1763,15 @@ pv_l2 = L / (1 + s7) ** 7
 g3 = w3 * pv_l2 * (1 + s3) ** 3
 g10 = w10 * pv_l2 * (1 + s10) ** 10
 print("Fisher-Weil face of the 3y zero, Rp:", f"{g3:.0f}")
-print("Fisher-Weil face of the 10y zero, Rp:", f"{g10:.0f}")""",
+print("Fisher-Weil face of the 10y zero, Rp:", f"{g10:.0f}")
+
+# When the model fails: a curvature move. The 3- and 10-year rates rise 20bp,
+# the 7-year rate falls 20bp.
+fly = surplus(0.002, -0.002, 0.002)
+print("Surplus after the curvature move, Rp:", f"{fly:.0f}")
+print("Curvature-move loss, percent of the liability PV:", f"{-fly / pv_l * 100:.2f}")
+print("Curvature-move loss over the +100bp parallel gain:", f"{-fly / surplus(0.01, 0.01, 0.01):.1f}")
+print("Key-rate DV01 estimate of the curvature move, Rp:", f"{-(dv3 + dv10) * 20 - dvl * 20:.0f}")""",
         "expected": None,
         "task": "A second fictional plan owes Rp 25 billion in 6 years. Immunize it on a flat 7% curve (annual compounding) with 2-year and 12-year zeros. Compute the liability's present value, the present-value weights, the amounts invested and the face amounts, and the asset and liability convexities. Compute the surplus after parallel shifts of ±100bp, and after a twist that is linear in maturity, with −50bp at 2 years and +50bp at 12 years. Compare the result with the lesson's 3-year and 10-year barbell, and explain what the wider barbell buys and what it costs.",
         "solution": "The liability is worth 25 billion/1.07^6 = Rp 16,658,555,595. The weights solve 2w2 + 12w12 = 6, so w12 = 0.4 and w2 = 0.6: Rp 9,995,133,357 in the 2-year zero (face Rp 11,443,428,181) and Rp 6,663,422,238 in the 12-year zero (face Rp 15,007,303,518). The asset convexity is (0.6 × 2 × 3 + 0.4 × 12 × 13)/1.07² = 57.6470 against the liability's 6 × 7/1.07² = 36.6844, and the dispersion of maturities around 6 is 0.6 × 16 + 0.4 × 36 = 24 years squared. After +100bp the surplus is +Rp 16,261,252; after −100bp it is +Rp 18,766,910. The twist is −10bp at the liability's 6 years and gives a surplus of −Rp 362,191,339, about 2.2% of the liability, against 1.5% for the lesson's barbell. The wider barbell buys more convexity, so the parallel-shift gains are larger relative to the liability (about 10bp against 5bp). It costs more twist exposure, because the 12-year bond carries the long end's move with no offsetting liability cash flow near it. The protection is against the move that matters least and the exposure is to the move that matters most, which is why a bullet near the liability's maturity, or key-rate matching, is often preferred.",
@@ -1632,7 +1809,9 @@ print("Fisher-Weil face of the 10y zero, Rp:", f"{g10:.0f}")""",
 
 **Report full repricing; use first-order numbers as checks.** Scenario results come from repricing every cash flow on the shifted curve. The DV01 and key-rate estimates sit beside them, and the gap between the two is the second-order term. A large gap means the scenario is large relative to the linear approximation, or the portfolio's first-order exposures offset each other, so convexity dominates the outcome.
 
-Short-rate models, credit spreads, swaps and liabilities plug into the same skeleton. A model curve from Lesson 30.5 can be compared with the bootstrap like the Nelson–Siegel curve here. A hazard-rate curve from Lesson 30.6 adds a second discounting layer, a swap from Lesson 30.7 is two legs priced on the curve, and a liability from Lesson 30.8 is a negative position in the same portfolio.""",
+Short-rate models, credit spreads, swaps and liabilities plug into the same skeleton. A model curve from Lesson 30.5 can be compared with the bootstrap like the Nelson–Siegel curve here. A hazard-rate curve from Lesson 30.6 adds a second discounting layer, a swap from Lesson 30.7 is two legs priced on the curve, and a liability from Lesson 30.8 is a negative position in the same portfolio.
+
+**Evidence.** Theoretical and synthetic: the bootstrap, the pricing and the risk measures are exact consequences of discounting, and the Nelson–Siegel curve is a statistical model fitted to the bootstrapped zeros. Every input, from the quotes and the portfolio to the mistyped quote below, is synthetic. How the Treasury and the BIS-reporting central banks build their curves rests on their published documents.""",
         "case": r"""Cedar Capital rebuilds its curve end to end. The Treasury case shows the standard: the publisher describes its inputs and method, but not its code, so an independent rebuild has to state its own inputs, interpolation and checks. The quotes below are illustrative, not Treasury output.
 
 **Step 1: bootstrap and test.** The quotes extend Lesson 30.3's Cedar set: a 1-year zero at 3.00% (annual compounding) and annual-coupon par yields of 3.50%, 3.95%, 4.25%, 4.45%, 4.70% and 4.90% at 2, 3, 4, 5, 7 and 10 years. The 1- to 5-year discount factors follow by direct substitution. At 7 and 10 years the par condition includes the interpolated discount factors at 6, 8 and 9 years, so the worksheet solves each of those nodes by Newton's method on $c\sum_k d(k)+d(T)=1$. The 5-, 7- and 10-year discount factors are 0.802351, 0.721571 and 0.614348. The continuously compounded zero rates rise from 2.9559% at 1 year to 4.8719% at 10 years. All seven inputs reprice within 1e-8 per 100 of face, which is the first unit test. The annual forwards run from 3.0000% to 5.5087%, all positive, and they are flat between the 5-, 7- and 10-year nodes by construction.
@@ -1703,6 +1882,8 @@ Add a regression test that stores today's curve and fails when tomorrow's code c
 - Mixing par-quote DV01s from one system with zero-rate DV01s from another in a single hedge ratio.
 - Extrapolating flat zeros past 10 years without saying so.
 - Trusting a twist estimate from key rates when the first-order terms offset.
+
+**When the model fails.** The pipeline's tests check the curve against its own inputs, so a wrong input can pass them. Suppose the 7-year quote is typed as 4.07% instead of 4.70%. The bootstrap still reprices all seven inputs within 1e-8 per 100, and every forward is still positive: the lowest, from 5 to 7 years, is 2.9711%. The portfolio's value moves by only −USD 3,502.68, because only the 10-year bond has cash flows beyond 5 years and the unchanged 10-year quote still anchors its value. Yet the curve is badly wrong where the portfolio does not look: a 7-year bond with a 4.70% coupon, which should price at par, prices at 103.7658, and the forward from 7 to 10 years is 7.4174%. The check that catches it is the forward-jump report that criterion 3 of the rubric asks for. The forward falls 238.60bp at the 5-year node and then jumps 444.63bp at the 7-year node, against 5.97bp there on the correct curve: the sawtooth that Lesson 30.3 traced to a bad quote. The repricing test, the positivity test and the portfolio's value all missed it.
 
 **What to report.** List the inputs with sources and conventions, the interpolation and extrapolation rules, the repricing errors, the minimum forward, the NS parameters with the RMSE profile over $\lambda$, the prices on both curves, the DV01s with the factor each refers to, the key-rate profile, and each scenario by full repricing beside its first-order estimate.""",
         "formula": 'c\\sum_{k=1}^{T}d(k)+d(T)=1,\\qquad \\text{DV01}=10^{-4}\\sum_k t_k\\,CF_k\\,d(t_k),\\qquad \\sum_j \\text{KRD}_j=\\text{DV01}_{\\text{parallel}}',
@@ -1913,7 +2094,31 @@ print("Value change, +100bp parallel:", f"{portfolio(d, 1, 0.01) - v0:.2f}")
 print("Value change, -100bp parallel:", f"{portfolio(d, 1, -0.01) - v0:.2f}")
 print("DV01 estimate for +100bp:", f"{-an * 100:.2f}")
 print("Value change, twist -25bp at 2y to +25bp at 10y:", f"{portfolio(d, 5, 0.0025) - v0:.2f}")
-print("Key-rate estimate of the twist:", f"{-(kr2 * -25 + kr5 * -6.25 + kr10 * 25):.2f}")""",
+print("Key-rate estimate of the twist:", f"{-(kr2 * -25 + kr5 * -6.25 + kr10 * 25):.2f}")
+
+# When the model fails: the 7-year quote typed as 4.07 instead of 4.70. The 1- to 5-year
+# factors do not change, so rebuild the 7- and 10-year nodes from them.
+t7 = solve_gap(0.0407, sum(d[0:5]), d[4], 2)
+dt = setv(setv(d, 5, fill(d[4], t7, 1, 2)), 6, t7)
+t10 = solve_gap(quotes[6] / 100, sum(dt[0:7]), t7, 3)
+dt = setv(setv(setv(dt, 7, fill(t7, t10, 1, 3)), 8, fill(t7, t10, 2, 3)), 9, t10)
+typo = [3.00, 3.50, 3.95, 4.25, 4.45, 4.07, 4.90]
+worst_t = 0.0
+for j in range(7):
+    worst_t = max(worst_t, abs((typo[j] / 100 * sum(dt[0:mats[j]]) + dt[mats[j] - 1] - 1) * 100))
+fmin_t = 100.0
+prev = 1.0
+for k in range(10):
+    fmin_t = min(fmin_t, (prev / dt[k] - 1) * 100)
+    prev = dt[k]
+print("Mistyped 7y quote, inputs reprice within 1e-8 per 100:", worst_t < 0.00000001)
+print("Mistyped 7y quote, lowest 1y forward, annual, percent:", f"{fmin_t:.4f}")
+print("Mistyped 7y quote, forward 7y-10y, annual, percent:", f"{(dt[6] / dt[7] - 1) * 100:.4f}")
+print("Mistyped 7y quote, portfolio value change:", f"{portfolio(dt, 0, 0.0) - v0:.2f}")
+print("Mistyped 7y quote, price of a 7y bond with a 4.70% coupon:", f"{bond_price(dt, 7, 4.70, 0, 0.0):.4f}")
+print("Mistyped 7y quote, forward jump at the 5y node, bp:", f"{((dt[4] / dt[5] - 1) - (dt[3] / dt[4] - 1)) * 10000:.2f}")
+print("Mistyped 7y quote, forward jump at the 7y node, bp:", f"{((dt[6] / dt[7] - 1) - (dt[5] / dt[6] - 1)) * 10000:.2f}")
+print("Correct curve, forward jump at the 7y node, bp:", f"{((d[6] / d[7] - 1) - (d[5] / d[6] - 1)) * 10000:.2f}")""",
         "expected": None,
         "task": r"""Build the platform in Python on your own computer (numpy and scipy, optionally QuantLib), with a quotes file of your own construction or public par yields cited with source and date. Start by changing the worksheet's 10-year quote from 4.90% to 5.00%. Recompute the discount factors, the 10-year bond's price, the portfolio's analytic and bump DV01s and the key-rate DV01s, and the NS grid, and say what a single quote change did to your choice of $\lambda$. Then build the full platform and score it against this rubric. Each criterion earns full marks only when its evidence is in your notebook or test output.
 

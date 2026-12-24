@@ -1,0 +1,252 @@
+{
+  "note": "Academic specializations and career paths over the shared catalogue. A path is its goal courses plus every prerequisite they need, in teaching order.",
+  "tracks": [
+    {
+      "id": "financial-foundations",
+      "number": 1,
+      "title": "Financial Foundations",
+      "summary": "Market mechanics, conduct, accounting, security analysis, valuation and the documented cases that test them.",
+      "courses": [
+        "trading-fundamentals",
+        "trading-ethics",
+        "intelligent-investor",
+        "security-analysis",
+        "news-to-markets",
+        "forensic-accounting",
+        "credit-distress",
+        "quality-moats",
+        "bank-analysis",
+        "cyclical-industrials",
+        "tech-intangibles",
+        "real-world-casebook",
+        "valuation-uncertainty",
+        "conduct-compliance-essentials",
+        "msme-financial-literacy"
+      ],
+      "electives": [
+        "simulator-workshop",
+        "statistical-foundations"
+      ]
+    },
+    {
+      "id": "quant-econometrics",
+      "number": 2,
+      "title": "Quantitative Finance & Econometrics",
+      "summary": "Probability, statistics, econometrics, time series, Bayesian and causal methods, and derivatives pricing.",
+      "courses": [
+        "statistical-foundations",
+        "econometrics",
+        "bayesian-quant-finance",
+        "advanced-time-series",
+        "causal-inference-finance",
+        "derivatives-risk"
+      ],
+      "electives": [
+        "fixed-income",
+        "portfolio-optimization"
+      ]
+    },
+    {
+      "id": "computational-trading",
+      "number": 3,
+      "title": "Computational & Algorithmic Trading",
+      "summary": "Python and C/C++, simulators, market microstructure, execution algorithms and high-performance trading systems.",
+      "courses": [
+        "simulator-workshop",
+        "python-reluctant-investor",
+        "lab-workshop",
+        "spreadsheet-to-strategy-lab",
+        "stock-bots",
+        "c-hpc-trading",
+        "microstructure-execution",
+        "hpc-trading-systems"
+      ],
+      "electives": [
+        "strategy-lab",
+        "stat-arb-ii",
+        "conduct-compliance-essentials"
+      ]
+    },
+    {
+      "id": "quant-research-ml",
+      "number": 4,
+      "title": "Quantitative Research & Machine Learning",
+      "summary": "Strategy research, machine and deep learning, reinforcement learning, alternative data and statistical arbitrage.",
+      "courses": [
+        "strategy-lab",
+        "stock-machine-learning",
+        "deep-learning-finance",
+        "alt-data-nlp",
+        "stat-arb-ii",
+        "rl-trading-agents"
+      ],
+      "electives": [
+        "econometrics",
+        "bayesian-quant-finance",
+        "advanced-time-series"
+      ]
+    },
+    {
+      "id": "portfolio-risk",
+      "number": 5,
+      "title": "Portfolio & Risk Engineering",
+      "summary": "Portfolio optimization and allocation, fixed income, FX, commodities, derivatives and institutional risk.",
+      "courses": [
+        "fixed-income",
+        "portfolio-optimization",
+        "financial-risk-engineering",
+        "fx-international",
+        "commodity-quant"
+      ],
+      "electives": [
+        "derivatives-risk",
+        "statistical-foundations",
+        "econometrics"
+      ]
+    },
+    {
+      "id": "digital-assets",
+      "number": 6,
+      "title": "Digital Assets & Cryptoeconomics",
+      "summary": "Cryptography, blockchains, tokens, DeFi and automated market makers.",
+      "courses": [
+        "web3"
+      ],
+      "electives": [
+        "microstructure-execution",
+        "conduct-compliance-essentials"
+      ]
+    },
+    {
+      "id": "research-practicum",
+      "number": 7,
+      "title": "Quantitative Research Practicum",
+      "summary": "Data hygiene, research methodology, reproducibility, validation, reporting and the final institutional research evaluation.",
+      "courses": [
+        "data-hygiene",
+        "research-reproducibility",
+        "algorithm-evaluation"
+      ],
+      "electives": [
+        "strategy-lab",
+        "lab-workshop"
+      ]
+    }
+  ],
+  "paths": [
+    {
+      "id": "quant-developer",
+      "title": "Software engineer to quant developer",
+      "audience": "Software engineers",
+      "summary": "From market mechanics to simulators, execution, C/C++ and high-performance trading systems, with the statistics they rest on.",
+      "goals": [
+        "simulator-workshop",
+        "lab-workshop",
+        "microstructure-execution",
+        "hpc-trading-systems",
+        "algorithm-evaluation"
+      ],
+      "courses": [
+        "trading-fundamentals",
+        "trading-ethics",
+        "simulator-workshop",
+        "statistical-foundations",
+        "econometrics",
+        "lab-workshop",
+        "strategy-lab",
+        "stock-bots",
+        "c-hpc-trading",
+        "microstructure-execution",
+        "hpc-trading-systems",
+        "algorithm-evaluation"
+      ]
+    },
+    {
+      "id": "quant-researcher",
+      "title": "Quantitative researcher",
+      "audience": "Aspiring quant researchers",
+      "summary": "Statistics, econometrics, Bayesian, causal and time-series methods, machine learning and statistical arbitrage, held to reproducible validation.",
+      "goals": [
+        "bayesian-quant-finance",
+        "advanced-time-series",
+        "causal-inference-finance",
+        "deep-learning-finance",
+        "stat-arb-ii",
+        "research-reproducibility",
+        "algorithm-evaluation"
+      ],
+      "courses": [
+        "trading-fundamentals",
+        "statistical-foundations",
+        "econometrics",
+        "bayesian-quant-finance",
+        "advanced-time-series",
+        "causal-inference-finance",
+        "strategy-lab",
+        "stock-machine-learning",
+        "deep-learning-finance",
+        "stat-arb-ii",
+        "research-reproducibility",
+        "algorithm-evaluation"
+      ]
+    },
+    {
+      "id": "portfolio-analyst",
+      "title": "Portfolio and risk analyst",
+      "audience": "Portfolio analysts and risk managers",
+      "summary": "Security analysis and valuation, fixed income, derivatives, portfolio construction and institutional risk across asset classes.",
+      "goals": [
+        "intelligent-investor",
+        "valuation-uncertainty",
+        "fixed-income",
+        "derivatives-risk",
+        "portfolio-optimization",
+        "financial-risk-engineering",
+        "fx-international",
+        "commodity-quant"
+      ],
+      "courses": [
+        "trading-fundamentals",
+        "intelligent-investor",
+        "security-analysis",
+        "statistical-foundations",
+        "valuation-uncertainty",
+        "fixed-income",
+        "derivatives-risk",
+        "portfolio-optimization",
+        "financial-risk-engineering",
+        "fx-international",
+        "commodity-quant"
+      ]
+    },
+    {
+      "id": "systematic-trader",
+      "title": "Systematic trader",
+      "audience": "Traders",
+      "summary": "Conduct and market mechanics, simulated practice, strategy research, bots, microstructure and learning agents.",
+      "goals": [
+        "simulator-workshop",
+        "news-to-markets",
+        "microstructure-execution",
+        "rl-trading-agents",
+        "algorithm-evaluation"
+      ],
+      "courses": [
+        "trading-fundamentals",
+        "trading-ethics",
+        "simulator-workshop",
+        "security-analysis",
+        "news-to-markets",
+        "statistical-foundations",
+        "econometrics",
+        "strategy-lab",
+        "stock-machine-learning",
+        "deep-learning-finance",
+        "stock-bots",
+        "microstructure-execution",
+        "rl-trading-agents",
+        "algorithm-evaluation"
+      ]
+    }
+  ]
+}

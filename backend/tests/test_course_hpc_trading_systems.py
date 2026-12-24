@@ -55,7 +55,23 @@ def _independent_35_1():
         w[i] = max(0, w[i - 1] + total[i - 1] - gap)
     resp = w + total
     kept = total[w == 0]
+    # The same messages at one every 2,000 ns: Lindley again, and the mean of the stall-free ones.
+    bw = np.zeros(n, dtype=np.int64)
+    for i in range(1, n):
+        bw[i] = max(0, bw[i - 1] + total[i - 1] - 2000)
+    bresp = bw + total
+    stalled = (x >= 20000).any(axis=1)
+    plain = total[~stalled].mean()
     return {
+        "Burst: load percent:": 100.0 * float(total.sum()) / (n * 2000),
+        "Burst: messages that queued:": int((bw > 0).sum()),
+        "Burst: responses over 10000 ns:": int((bresp > 10000).sum()),
+        "Burst: p99 ns:": q(bresp, 9900),
+        "Burst: response of the last message ns:": int(bresp[-1]),
+        "Burst: last message that found the core idle:": int(np.flatnonzero(bw == 0).max()) + 1,
+        "Burst: mean service without a stall ns:": float(plain),
+        "Burst: messages to drain one 50000 ns stall:": 50000 / (2000 - plain),
+        "Burst: messages between stalls on average:": n / int(stalled.sum()),
         "Mean tick-to-trade ns:": float(total.mean()),
         "p50 ns:": q(total, 5000),
         "p99 ns:": q(total, 9900),
@@ -148,7 +164,22 @@ def _independent_35_2():
     asks = [v for v in book.values() if v[0] == ord("S")]
     top_bid = max(p for _, _, p in bids)
     top_ask = min(p for _, _, p in asks)
+    # Tail loss: the wire ends just before frame 8 (the delete of 1002 and the repeated frame 7).
+    full_wire = wire
+    wire = b"".join(frames[:7])
+    t_book, _, t_applied, t_dups, t_hash = run(True)
+    wire = full_wire
+    t_bids = [v for v in t_book.values() if v[0] == ord("B")]
+    t_top = max(p for _, _, p in t_bids)
     return {
+        "Tail loss: frames on the wire:": 7,
+        "Tail loss: frames applied:": t_applied,
+        "Tail loss: duplicates dropped:": t_dups,
+        "Tail loss: live orders:": len(t_book),
+        "Tail loss: best bid:": sum(s for _, s, p in t_bids if p == t_top),
+        "Tail loss: order 1002 still live at": t_book[1002][1],
+        "Tail loss: state hash equals the correct fold:": int(t_hash == h),
+        "Tail loss: next sequence number expected:": max(struct.unpack_from(">Q", f)[0] for f in frames[:7]) + 1,
         "Bytes on the wire:": len(wire),
         "Wire FNV-1a:": fnv1a(wire),
         "Frames applied:": applied,
@@ -219,7 +250,36 @@ def _independent_35_3():
     plain_ok = head_idx == t1_idx
     tagged_ok = (head_tag, head_idx) == (t1_tag, t1_idx)
     retry_idx = nxt[head_idx]
+    # A narrow tag: replay T2's 65,536 pops and pushes on a dict-based free list, count the
+    # changes, and compare (tag mod 2^w, index) with what T1 read before its pause.
+    ops = [("pop", None)] * 3 + [("push", 3)] + [("pop", None), ("push", 3)] * 32766
+    links, top, changes, held = {3: 5, 5: 7, 7: None}, 3, 0, set()
+    t1_read = (0, 3, links[3])
+    for op, slot in ops:
+        if op == "pop":
+            held.add(top)
+            top = links[top]
+        else:
+            links[slot] = top
+            held.discard(slot)
+            top = slot
+        changes += 1
+    ok16 = (changes % 2**16, top) == t1_read[:2]
+    ok32 = (changes % 2**32, top) == t1_read[:2]
+    walk, offered = (t1_read[2] if ok16 else top), 0
+    while walk is not None:
+        offered += walk in held
+        walk = links[walk]
     return {
+        "Changes made by T2 during the pause:": changes,
+        "16-bit tag after those changes:": changes % 2**16,
+        "16-bit tag CAS succeeded:": int(ok16),
+        "16-bit head now points at slot:": t1_read[2] if ok16 else top,
+        "Slots in use that the free list now offers:": offered,
+        "32-bit tag after those changes:": changes % 2**32,
+        "32-bit tag CAS succeeded:": int(ok32),
+        "Pause that wraps a 16-bit tag at 10 million changes/s (ms):": 2**16 / 1e7 * 1e3,
+        "Pause that wraps a 32-bit tag at 10 million changes/s (s):": 2**32 / 1e7,
         "Schedule steps:": len(schedule),
         "Items consumed:": len(out),
         "Position-weighted checksum:": sum((i + 1) * v for i, v in enumerate(out)),
@@ -290,6 +350,16 @@ def _independent_35_4():
         "Schedules, 4 threads x 3 steps:": math.factorial(12) // math.factorial(3) ** 4,
         "Schedules, 2 threads x 30 steps:": math.comb(60, 30),
     }
+    # Underestimated serial fraction: the job is really 97% parallel, not 99%.
+    target = speedup(0.99, 32)
+    out["True p=0.97, n=8:"] = speedup(0.97, 8)
+    out["True p=0.97, n=64:"] = speedup(0.97, 64)
+    out["Shortfall at 64 cores percent:"] = (1 - speedup(0.97, 64) / speedup(0.99, 64)) * 100
+    out["Cores the true job needs for the planned 32-core speedup:"] = math.ceil(0.97 / (1 / target - 0.03))
+    # Inverting S_c(n) gives the implied serial fraction (1 - p) + c n in closed form.
+    for n in (8, 32):
+        out[f"Implied serial fraction, true job, n={n}:"] = 1 - 0.97
+        out[f"Implied serial fraction, USL job, n={n}:"] = (1 - 0.99) + 0.0005 * n
     for rho in (0.50, 0.80, 0.90, 0.99):
         out[f"M/M/1 rho={rho:.2f} mean response microseconds:"] = 1 / (1 - rho)
         out[f"M/M/1 rho={rho:.2f} mean wait microseconds:"] = rho / (1 - rho)
@@ -341,7 +411,18 @@ def _independent_35_5():
     xfer = 72 // 12
     breakeven = math.ceil(20000 / (400 - 10 - xfer))
     gpu = lambda b: 20000 + b * (10 + xfer)
+    # A 16-core CPU baseline with perfect scaling: 400 / 16 ns per item.
+    cpu16 = 400 / 16
+    save16 = cpu16 - 10 - xfer
+    be16 = math.ceil(20000 / save16)
     return {
+        "CPU baseline on 16 cores, ns per item:": cpu16,
+        "16-core baseline: saving per item ns:": save16,
+        "16-core baseline: break-even batch size:": be16,
+        "16-core baseline: batch 100 GPU speedup:": 100 * cpu16 / gpu(100),
+        "16-core baseline: batch 10000 GPU speedup:": 10000 * cpu16 / gpu(10000),
+        "16-core baseline: fill wait at break-even ns:": (be16 - 1) * 2000,
+        "Fewest CPU cores at which the GPU never breaks even:": next(k for k in range(1, 1000) if 400 / k <= 10 + xfer),
         "Net exposure, AoS (lot-ticks):": total,
         "Net exposure, SoA (lot-ticks):": total,
         "Checksum of the products:": h,
@@ -451,6 +532,15 @@ def _independent_35_6():
         out_d[f"Partition {p} consumer lag:"] = ends[p] - committed[p]
     for s in range(4):
         out_d[f"Conflated latest price, symbol {s}:"] = latest[s]
+    # Two compliant clocks: a quote stamped on the feed host (+95 us), and the order it triggers
+    # 40 us later stamped on the gateway (-60 us). Stamp = true time + offset.
+    quote_true, order_true = 0, 40
+    quote_stamp, order_stamp = quote_true + offsets[7], order_true + offsets[4]
+    out_d["Feed host offset, microseconds:"] = offsets[7]
+    out_d["Gateway offset, microseconds:"] = offsets[4]
+    out_d["Disagreement between the two clocks, microseconds:"] = offsets[7] - offsets[4]
+    out_d["Stamped order time minus quote time, microseconds:"] = order_stamp - quote_stamp
+    out_d["Largest disagreement of two clocks within the limit, microseconds:"] = 100 - (-100)
     return out_d
 
 
@@ -574,6 +664,18 @@ def _independent_35_7():
     out["Fixed 200 ms timeout: converged:"] = int(fixed[0] >= 0)
     for n in (3, 5, 7):
         out[f"Servers {n}:"] = (n - 1) // 2
+    # 10,000 crashes from the same seed, 50 ms round trip.
+    state = 20201001
+    slow = [failover(50000, 150000, 300000, 50000) for _ in range(10000)]
+    ok = sorted(t for t, _ in slow if t >= 0)
+    out["Round trip 50 ms: elections contested:"] = sum(r > 1 for _, r in slow)
+    out["Round trip 50 ms: extra election rounds:"] = sum(r - 1 for _, r in slow)
+    out["Round trip 50 ms: failovers that never converged:"] = sum(t < 0 for t, _ in slow)
+    out["Round trip 50 ms: mean failover, microseconds:"] = sum(ok) // len(ok)
+    out["Round trip 50 ms: p50 failover, microseconds:"] = ok[-(-len(ok) // 2) - 1]
+    out["Round trip 50 ms: p99 failover, microseconds:"] = ok[-(-99 * len(ok) // 100) - 1]
+    out["Round trip 50 ms: max failover, microseconds:"] = ok[-1]
+    out["Round trip 50 ms: shortest timeout over round trip:"] = 150000 // 50000
     return out
 
 
@@ -639,7 +741,16 @@ def _independent_35_8():
     live, _ = run(journal, 20, 1)
     later, _ = run(journal, 20, 2)
     at15, _ = run(journal, 15, 0)
+    # Power lost before an fsync covered records 19 and 20: the file holds 18 whole records.
+    lost, bad3 = run(journal[:18 * 27], len(journal[:18 * 27]) // 27, 0)
     return {
+        "Unsynced tail: records recovered:": lost["n"],
+        "Unsynced tail: first bad record:": bad3,
+        "Unsynced tail: positions:": lost["pos"][2],
+        "Unsynced tail: late-fill fees (ticks):": lost["fees"],
+        "Unsynced tail: hash equals the full rebuild:": int(h(lost) == h(full)),
+        "Unsynced tail: last sequence recovered:": lost["seq"],
+        "Unsynced tail: acknowledged events missing:": 20 - lost["n"],
         "Journal bytes:": len(journal),
         "CRC-32 of the whole journal:": zlib.crc32(journal),
         "Full replay: state hash:": h(full),
@@ -759,7 +870,65 @@ def _independent_35_9():
 
     base = run(300)
     alt = run(400)
+
+    def late(delay, count_open):
+        # Each accepted order fills `delay` messages later; the check sees filled shares only,
+        # or filled shares plus open orders. Returns the counts and the true exposure path.
+        book, filled, queue, severe, killed = {}, 0, [], 0, False
+        accepted, pos_rejects, breach, peak = 0, 0, None, 0
+        for n, m in enumerate(msgs, start=1):
+            t, ref = chr(m[0]), struct.unpack(">I", m[1:5])[0]
+            if t == "A":
+                book[ref] = [chr(m[5]), struct.unpack(">I", m[6:10])[0], struct.unpack(">I", m[10:14])[0]]
+            elif t in "XE":
+                q = struct.unpack(">I", m[5:9])[0]
+                if ref in book and q <= book[ref][1]:
+                    book[ref][1] -= q
+                    if book[ref][1] == 0:
+                        del book[ref]
+            elif t == "D":
+                del book[ref]
+            filled += sum(q for due, q in queue if due <= n)
+            queue = [(due, q) for due, q in queue if due > n]
+            if n % 6:
+                continue
+            bids = [o for o in book.values() if o[0] == "B"]
+            asks = [o for o in book.values() if o[0] == "S"]
+            if not bids or not asks:
+                continue
+            bid, ask = max(o[2] for o in bids), min(o[2] for o in asks)
+            buy = sum(o[1] for o in bids if o[2] == bid) > sum(o[1] for o in asks if o[2] == ask)
+            qty, px, mid = (5000 if n == 156 else 100), (ask if buy else bid), (bid + ask) // 2
+            px = px // 100 if n == 96 else px
+            dq = qty if buy else -qty
+            working = sum(q for _, q in queue)
+            seen = filled + working if count_open else filled
+            if killed:
+                continue
+            if abs(px - mid) * 10000 > mid * 50 or qty > 1000:
+                severe += 1
+                killed = severe >= 2
+            elif abs(seen + dq) > 300:
+                pos_rejects += 1
+            else:
+                accepted += 1
+                if breach is None and abs(filled + working + dq) > 300:
+                    breach = (n, filled, working)
+                queue.append((n + delay, dq))
+                peak = max(peak, abs(filled + working + dq))
+        return accepted, pos_rejects, breach, peak, filled + sum(q for _, q in queue)
+
+    stale, fixed = late(12, False), late(12, True)
     return {
+        "Late fills: intents accepted:": stale[0],
+        "Late fills: rejected, position limit:": stale[1],
+        "Late fills: first breach at message:": stale[2][0],
+        "Late fills: filled shares the check saw then:": stale[2][1],
+        "Late fills: shares still working then:": stale[2][2],
+        "Late fills: largest true position (shares):": stale[3],
+        "Late fills: final position (shares):": stale[4],
+        "Late fills, limit on position plus open orders: intents accepted:": fixed[0],
+        "Late fills, limit on position plus open orders: largest true position (shares):": fixed[3],
         "Wire bytes:": sum(len(m) for m in msgs),
         "Messages:": len(msgs),
         "Adds, cancels, executions, deletes:": base["counts"]["D"],

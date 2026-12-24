@@ -44,7 +44,9 @@ Hambly, Xu and Yang (2023) survey this ground: they introduce MDPs and value- an
 
 **A reward that keeps the state small.** If the agent sells $k_t$ lots at price $S_t$ and holds $h_t=q_t-k_t$ afterwards, the cash it collects telescopes into one-step changes in the value of what it still holds:
 $$\sum_t k_tS_t+q_TS_T=XS_0+\sum_t h_t\,(S_{t+1}-S_t).$$
-So a mark-to-market reward $r_t=h_t\,\Delta S_{t+1}$ minus impact, plus a terminal penalty, sums exactly to proceeds relative to arrival. The price level then never enters the state.""",
+So a mark-to-market reward $r_t=h_t\,\Delta S_{t+1}$ minus impact, plus a terminal penalty, sums exactly to proceeds relative to arrival. The price level then never enters the state.
+
+**Evidence.** Theoretical model: the Cedar execution MDP, the market-making toy and the hidden-regime variant in the workflow use invented parameters, and every value in them is computed exactly; the Gymnasium recipe is a synthetic experiment that checks one exact value by simulation.""",
         "case": r"""**The running example.** Cedar Capital's execution desk must sell $X=2$ lots in three decision periods, $t=0,1,2$. Every lesson in this course reuses this MDP, so that learned policies can be compared with the exact optimum.
 - **Price.** $S_t$ is the best bid, in ticks relative to the bid at arrival. After each decision it moves by one tick, up or down.
 - **Persistence.** A move repeats the previous move with probability $\rho=0.6$, a value invented for teaching, not estimated from any market. In this model up and down moves each have probability one half unconditionally, but successive moves are not independent, so the last move $m_t$ predicts the next: $\mathbb E[\Delta S_{t+1}\mid m_t=\text{up}]=+0.2$ and $-0.2$ after a down move. With $\rho=\tfrac12$ the last move would carry no information about the next one.
@@ -132,6 +134,8 @@ print("mean reward:", g.mean().round(3), "standard error:", (g.std(ddof=1) / np.
 - A state that omits what drives the next step: the last move here, queue position or partial fills in a real book.
 - A simulator whose transitions ignore your own impact.
 - A discount factor whose step length is unstated, or rewards whose sign convention changes between modules.
+
+**When the model fails.** The persistence $\rho=0.6$ may average over a regime the desk cannot see. Suppose each order meets a trending market, where a move repeats with probability 0.8, or a choppy one, where it repeats with probability 0.4, each half the time and fixed for the order. A single move still repeats with probability 0.6, so the fixed policy, which holds a lot through one move only, is still worth $-1.2$ and $-0.8$. But two moves now carry information about the regime: after two moves in the same direction the next repeats with probability 0.6667, after a reversal with probability 0.5. The state $(1,1,\text{up})$ no longer has one value. Holding there is worth $-0.5$ if the order arrived after a down move and $-0.1667$ if it arrived after an up move, against the MDP's $-0.3$ for both. Step 3's improvement therefore gains nothing from the down start, not the 0.08 ticks the MDP predicts, and 0.2 ticks from the up start, not 0.12. The Markov test in the diagnostics catches it: with 100 logged transitions after each kind of two-move history, the gap between 0.6667 and 0.5 has a standard error of 0.0687, a z-statistic of 2.43. The repair is a larger state, such as the move before last or a filtered regime probability.
 
 **What to report.** The state, actions and reward with units and sign, the step length and $\gamma$, the horizon and terminal rule, the transition model and where its parameters came from, and the initial-state distribution.""",
         "formula": "V^\\pi(s)=\\sum_a\\pi(a\\mid s)\\sum_{s'}P(s'\\mid s,a)\\big[r(s,a,s')+\\gamma V^\\pi(s')\\big],\\qquad (I-\\gamma P^\\pi)\\,V^\\pi=r^\\pi,\\qquad G_t=\\sum_{j\\ge0}\\gamma^{j}r_{t+j}",
@@ -244,7 +248,35 @@ print("V_pi(flat):", round(vf, 4))
 print("V_pi(long):", round(vl, 4))
 print("V_pi(short):", round(vs, 4))
 res = vf - (r_f + g9 * (0.4 * vf + 0.4 * vl + 0.2 * vs))
-print("Bellman residual at flat:", f"{abs(res):.1e}")""",
+print("Bellman residual at flat:", f"{abs(res):.1e}")
+
+# When the model fails: the persistence averages a hidden regime. Each order meets a trending
+# market (a move repeats with probability RHO + 0.2) or a choppy one (RHO - 0.2), equally likely
+# and fixed for the order. The move before arrival is equally likely up or down in both regimes.
+R_HI = RHO + 0.2
+R_LO = RHO - 0.2
+print("Hidden regime, one-step repeat probability:", round(0.5 * R_HI + 0.5 * R_LO, 4))
+# Bayes' rule: two moves alike favour the trending regime, a reversal favours the choppy one.
+w_alike = R_HI / (R_HI + R_LO)
+w_rev = (1 - R_HI) / ((1 - R_HI) + (1 - R_LO))
+p_alike = w_alike * R_HI + (1 - w_alike) * R_LO
+p_rev = w_rev * R_HI + (1 - w_rev) * R_LO
+print("Hidden regime, repeat probability after two moves alike:", round(p_alike, 4))
+print("Hidden regime, repeat probability after a reversal:", round(p_rev, 4))
+# Holding the last lot at (1, 1, up) earns the next move, then pays ETA to sell it at t = 2.
+hold_dn = (2 * p_rev - 1) - ETA
+hold_up = (2 * p_alike - 1) - ETA
+print("Hidden regime, Q(1, 1, up) hold, order arrived after a down move:", round(hold_dn, 4))
+print("Hidden regime, Q(1, 1, up) hold, order arrived after an up move:", round(hold_up, 4))
+# Step 3's improvement holds at (1, 1, up) instead of selling for -ETA; expected gain from each start.
+print("Gain from holding at (1, 1, up), down start, MDP:", round(p_up(0) * (q_hold - q_sell), 4))
+print("Gain from holding at (1, 1, up), down start, hidden regime:", round(p_up(0) * (hold_dn + ETA), 4) + 0.0)
+print("Gain from holding at (1, 1, up), up start, MDP:", round(p_up(1) * (q_hold - q_sell), 4))
+print("Gain from holding at (1, 1, up), up start, hidden regime:", round(p_up(1) * (hold_up + ETA), 4))
+# Markov test: 100 logged transitions after each kind of two-move history.
+se_hist = (p_alike * (1 - p_alike) / 100 + p_rev * (1 - p_rev) / 100) ** 0.5
+print("History test, standard error of the difference:", round(se_hist, 4))
+print("History test, z-statistic:", round((p_alike - p_rev) / se_hist, 2))""",
         "expected": None,
         "task": 'Change the Cedar MDP\'s persistence to ρ = 0.7 and the impact coefficient to η = 0.4, keeping two lots, three periods and the 2-tick deadline penalty. Starting just after a down move, evaluate the fixed policy "sell one lot now and one lot next period": give its expected reward, variance and expected shortfall, and confirm the value by backward recursion. Then compute Q_π(1, 1, up) for holding and for selling. Finally, in the market-making toy, raise the probability that the ask is lifted while long from 0.2 to 0.3 (so long stays long with probability 0.7, and its expected reward becomes 0.3 − 0.5 = −0.2), keep γ = 0.9, and solve (I − γP)V = r. Explain why the value of being long changes by more than its one-period reward does.',
         "solution": "Running MDP with ρ = 0.7 and η = 0.4: after period 1 the desk holds nothing, so only the first move matters. From a down move it is up with probability 0.3, giving −0.4 + 1 − 0.4 = 0.2, and down with probability 0.7, giving −0.4 − 1 − 0.4 = −1.8. The expected reward is 0.3 × 0.2 + 0.7 × (−1.8) = −1.2, an expected shortfall of 1.2 ticks, and the variance is 0.3 × 0.7 × 2² = 0.84. Backward recursion agrees: V_π(0, 2, down) = −0.4 + E[ΔS₁ | down] + E[V_π(1, 1, ·)] = −0.4 − 0.4 − 0.4 = −1.2, because the policy sells the last lot at t = 1 for −0.4 whatever the move. Q_π(1, 1, up): holding earns E[ΔS₂ | up] = +0.4 and then pays 0.4 to sell at t = 2, a total of 0.0, against −0.4 for selling now. Holding is better by 0.4 ticks, twice the lesson's gap of 0.2, because stronger persistence makes the last move more informative. Toy: the long row of I − γP becomes (−0.27, 0.37, 0) and r_long = −0.2; the other rows stay (0.64, −0.36, −0.18) and (−0.36, 0, 0.46). The determinant is 0.04024, and Cramer's rule gives V(flat) = 1.5492, V(long) = 0.5900 and V(short) = 0.9950. The one-period reward of being long rose by only 0.1, yet V(long) rose by 1.2408, from −0.6508. A faster exit brings the flat state's positive value forward, and the flat state itself is worth more because it spends less future time stuck long; the Bellman system carries one local change to every state that can reach it.",
@@ -289,7 +321,9 @@ That bound needs $V^*$, which you do not have while iterating. The usable stoppi
 
 **The curse of dimensionality.** Bellman's phrase describes the cost of a table indexed by every combination of state variables. Each extra variable multiplies the table's size, and each sweep costs about states × actions × successor states. An execution state with 100 time steps, up to 100 lots, the last move, five spread levels and ten bins each for queue position and order imbalance already has about ten million states. That is the main reason the rest of the course approximates values with samples and functions instead of tables.
 
-**When dynamic programming is the right tool.** Exact DP needs a model you trust and a state small enough to tabulate. Trees for American options meet both conditions. So do small execution problems. Lesson 29.5 noted that Bertsimas and Lo (1998) solved the expected-cost execution problem by dynamic programming: with linear permanent impact and a random-walk price the optimal policy splits the order equally over time, and private information about price drift tilts the schedule. The running Cedar MDP is an analogue of the second case: its last move plays the role of their information variable, because it carries information about the next move. When the model is unknown, the methods of Lessons 33.3 to 33.5 estimate the same quantities from experience, and the DP solution of a simulator remains the yardstick. Hambly, Xu and Yang (2023) review this progression from MDPs to value- and policy-based learning.""",
+**When dynamic programming is the right tool.** Exact DP needs a model you trust and a state small enough to tabulate. Trees for American options meet both conditions. So do small execution problems. Lesson 29.5 noted that Bertsimas and Lo (1998) solved the expected-cost execution problem by dynamic programming: with linear permanent impact and a random-walk price the optimal policy splits the order equally over time, and private information about price drift tilts the schedule. The running Cedar MDP is an analogue of the second case: its last move plays the role of their information variable, because it carries information about the next move. When the model is unknown, the methods of Lessons 33.3 to 33.5 estimate the same quantities from experience, and the DP solution of a simulator remains the yardstick. Hambly, Xu and Yang (2023) review this progression from MDPs to value- and policy-based learning.
+
+**Evidence.** Theoretical model: the execution MDP and the market-making toy use invented parameters, and every value in the example and in the failure analysis below is computed exactly from them; the Bertsimas–Lo result is a theoretical one, cited through Lesson 29.5.""",
         "case": r"""**Step 1: the optimal execution policy.** Take the running MDP of Lesson 33.1: two lots, periods 0 to 2, $\eta=0.5$, persistence $\rho=0.6$, a 2-tick penalty per unsold lot and $\gamma=1$. Start from $V_3(q,m)=-2q$.
 - **At $t=2$,** selling everything is optimal. With two lots after an up move, selling both earns $-2$. Selling one and carrying one to the penalty earns $-0.5+0.2-2=-2.3$. Carrying both earns $0.4-4=-3.6$.
 - **At $t=1$,** with two lots, sell one whatever the last move. With one lot, the last move decides: hold after an up move, where $Q^*$ is $0.2-0.5=-0.3$ against $-0.5$ for selling; sell after a down move, where holding is worth $-0.2-0.5=-0.7$.
@@ -365,6 +399,8 @@ For large sparse models, store each `P[a]` as a `scipy.sparse.csr_matrix` and us
 - **Discounting a deadline problem.** Using $\gamma<1$ in an execution problem with a hard deadline changes the objective: it makes later cash worth less, which no desk intends over a few minutes.
 - **Dropping time from the state.** With a deadline, the same inventory means different things at different times.
 - **Coarse grids.** A discretized state can hide the variable that matters.
+
+**When the model fails.** The market-making toy inherits Lesson 33.1's assumption of no adverse selection: a fill earns the half-spread, and nothing moves against the position it opens. Suppose instead that the mid moves half a tick against the desk after every fill that opens a position; a fill that closes one leaves the desk flat, so the move after it costs nothing. Quoting when flat then earns 0.6 − 0.6 × 0.5 = 0.3 ticks a period, not 0.6. On the old model, value iteration still returns $V^*(\text{flat})=1.146971$ and policy iteration agrees: both check the solution, not the model. Under the true rewards the same policy is worth $-0.566$ when flat, so quoting loses money on average, and the optimum is to stand aside, worth 0. The sensitivity check in the diagnostics catches it. Write $a$ for the adverse-selection cost per opening fill: re-solving shows that quoting when flat is optimal only while its reward, $r_q=0.6-0.6\,a$, exceeds 0.3991, that is for $a$ below 0.3348 ticks. The whole policy rests on a parameter the model set to zero without measuring it. A markout study of the desk's own fills, the average move of the mid against each new position, measures $a$ directly.
 
 **What to report.** The model and where each parameter came from, the algorithm and stopping rule, the achieved bound or residual, the optimal policy as a table, the value of any benchmark policy under the same model, and the policy's sensitivity to each parameter.""",
         "formula": "V^*(s)=\\max_a\\sum_{s'}P(s'\\mid s,a)\\big[r(s,a,s')+\\gamma V^*(s')\\big],\\qquad \\lVert TU-TV\\rVert_\\infty\\le\\gamma\\lVert U-V\\rVert_\\infty,\\qquad \\lVert V_{k+1}-V^*\\rVert_\\infty\\le\\frac{\\gamma}{1-\\gamma}\\lVert V_{k+1}-V_k\\rVert_\\infty",
@@ -537,7 +573,63 @@ print("A priori bound gamma^k times initial error:", f"{v0err * exp(iters * log(
 start = evaluate(0, 0, 0)
 print("Values of Lesson 33.1's policy, flat, long, short:", round(start[0], 6), round(start[1], 6), round(start[2], 6))
 print("Improvement step when long: wait", round(start[1], 4), "flatten", round(-FLAT + G * start[0], 4))
-print("Improvement step when short: wait", round(start[2], 4), "flatten", round(-FLAT + G * start[0], 4))""",
+print("Improvement step when short: wait", round(start[2], 4), "flatten", round(-FLAT + G * start[0], 4))
+
+# When the model fails: adverse selection. After every fill that opens a position the mid moves
+# A_SEL ticks against the desk; a fill that closes a position leaves it flat, so that move costs nothing.
+A_SEL = 0.5
+
+def evaluate_as(af, al, ash, rq):
+    # Value when flat of a policy (flags as in evaluate) whose quoting reward when flat is rq.
+    rf = rq
+    a11 = 1 - 0.4 * G
+    a12 = -0.4 * G
+    a13 = -0.2 * G
+    if af == 1:
+        rf = 0.0
+        a11 = 1 - G
+        a12 = 0.0
+        a13 = 0.0
+    rl = -0.3
+    a21 = -0.2 * G
+    a22 = 1 - 0.8 * G
+    if al == 1:
+        rl = -FLAT
+        a21 = -G
+        a22 = 1.0
+    rs = -0.1
+    a31 = -0.4 * G
+    a33 = 1 - 0.6 * G
+    if ash == 1:
+        rs = -FLAT
+        a31 = -G
+        a33 = 1.0
+    d = det3(a11, a12, a13, a21, a22, 0.0, a31, 0.0, a33)
+    return det3(rf, a12, a13, rl, a22, 0.0, rs, 0.0, a33) / d
+
+rq = 0.6 - 0.6 * A_SEL
+print("Adverse selection: reward of quoting when flat:", round(rq, 4))
+print("Adverse selection: true value of the DP policy when flat:", round(evaluate_as(pol[3], pol[4], pol[5], rq), 4))
+# The value when flat is linear in the quoting reward; find where the DP policy's value reaches zero.
+v_r0 = evaluate_as(pol[3], pol[4], pol[5], 0.0)
+v_r1 = evaluate_as(pol[3], pol[4], pol[5], 1.0)
+if abs(v_r1 - v_r0) > 1e-12:
+    r_even = -v_r0 / (v_r1 - v_r0)
+    print("Adverse selection: quoting reward at which the DP policy breaks even:", round(r_even, 4))
+    print("Adverse selection: break-even cost per opening fill (ticks):", round((0.6 - r_even) / 0.6, 4))
+# The optimum under the true rewards: an optimal policy has the highest value in every state,
+# so the best value when flat over the eight deterministic policies is V*(flat).
+best_v = -1000000.0
+best_af = 0
+for af in range(2):
+    for al in range(2):
+        for ash in range(2):
+            v_try = evaluate_as(af, al, ash, rq)
+            if v_try > best_v + 1e-12:
+                best_v = v_try
+                best_af = af
+print("Adverse selection: optimal value when flat:", round(best_v, 4) + 0.0)
+print("Adverse selection: optimal action when flat (1 = quote):", 1 - best_af)""",
         "expected": None,
         "task": 'Re-solve the Cedar execution MDP by backward induction with a stronger persistence, ρ = 0.7 (RHO = 0.7 in the worksheet), keeping η = 0.5, two lots, three periods and the 2-tick penalty. Give the optimal action at every reachable (t, q, last move), the optimal values from both start states, and the gain over the fixed policy of Lesson 33.1 (sell one lot now and one next period) under ρ = 0.7. Then, in the market-making toy, raise the half-spread paid to flatten from 1 to 1.5 ticks (reward −1.5, FLAT = 1.5) and run value iteration with γ = 0.9 to the same stopping rule: report the number of sweeps, V*, the greedy policy, and explain the change of policy in terms of the holding charge.',
         "solution": "With ρ = 0.7 the expected next move is +0.4 after an up move and −0.4 after a down move. At t = 2 the desk sells everything: V₂(1, ·) = −0.5 and V₂(2, ·) = −2. At t = 1 with two lots it sells one (−0.5 ± 0.4 − 0.5 gives −0.6 after up and −1.4 after down, better than holding both, 2 × (±0.4) − 2, or selling both, −2). With one lot it holds after an up move (0.4 − 0.5 = −0.1 > −0.5) and sells after a down move (−0.4 − 0.5 = −0.9 < −0.5). At t = 0 after a down move: selling 0 gives −0.8 + 0.3 × (−0.6) + 0.7 × (−1.4) = −1.96; selling 1 gives −0.5 − 0.4 + 0.3 × (−0.1) + 0.7 × (−0.5) = −1.28; selling 2 gives −2; so sell one, V* = −1.28. After an up move: selling 0 gives 0.8 + 0.7 × (−0.6) + 0.3 × (−1.4) = −0.04; selling 1 gives −0.5 + 0.4 + 0.7 × (−0.1) + 0.3 × (−0.5) = −0.32; so wait, V* = −0.04. The fixed policy is worth −0.5 + E[ΔS₁] − 0.5: −1.4 after a down move and −0.6 after an up move, so the optimal policy gains 0.12 and 0.56 ticks. Stronger persistence makes the last move more informative and the gain larger. Toy with a 1.5-tick flattening cost: value iteration stops after 157 sweeps at V*(flat) = 0.654292, V*(long) = −0.650812 and V*(short) = 0.294664, the values of Lesson 33.1's quote-and-wait policy, which is now optimal: flattening when long is worth −1.5 + 0.9 × 0.6543 = −0.9111, below the −0.6508 of waiting. A long lot still waits five periods on average for the ask to be lifted, paying 0.5 per period, but the discounted cost of that wait, together with the quoting income it delays, is now smaller than paying 1.5 ticks at once to cross the spread.",
@@ -595,7 +687,9 @@ Mnih et al. (2015) used two devices. **Experience replay** stores transitions in
 $$y^{\text{double}}=r+\gamma\,Q\big(s',\arg\max_{a'}Q(s',a';\theta);\theta^-\big).$$
 With the same target network, $y^{\text{double}}\le y$, because the target network's value at any one action is at most its maximum. The authors report that the change reduces the overestimates and improves performance on several games.
 
-**Why markets make exploration expensive.** In a game, a random action costs nothing. In a market, an exploratory order pays the spread and impact, and a market cannot be reset to try again from the same state. Historical data are logs of other people's actions and do not respond to yours, so they cannot show what would have happened after an action nobody took. Learning on a simulator avoids both costs and moves the risk into the simulator's realism; learning from logs is offline RL, the subject of Lesson 33.8.""",
+**Why markets make exploration expensive.** In a game, a random action costs nothing. In a market, an exploratory order pays the spread and impact, and a market cannot be reset to try again from the same state. Historical data are logs of other people's actions and do not respond to yours, so they cannot show what would have happened after an action nobody took. Learning on a simulator avoids both costs and moves the risk into the simulator's realism; learning from logs is offline RL, the subject of Lesson 33.8.
+
+**Evidence.** Synthetic experiment: the Q-learning run, the multi-seed recipe and the DQN run simulate the constructed Cedar MDP with stated seeds and are checked against its exact solution; the overestimation analysis in the workflow is a theoretical calculation under a stated normal approximation. The Atari results are as Mnih et al. and van Hasselt, Guez and Silver report them.""",
         "case": r"""**Set-up.** The desk runs tabular Q-learning on the running MDP of Lesson 33.1 (two lots, three periods, $\eta=0.5$, $\rho=0.6$, a 2-tick penalty, $\gamma=1$). Each episode draws the last move before arrival as up or down with probability one half. The settings are fixed before the run: 500 episodes, a constant step size $\alpha=0.1$, exploration $\varepsilon=0.2$, all estimates starting at zero, and one table per period. Randomness comes from the course's linear congruential generator with seed 20261210, so the run is reproducible. A constant $\alpha$ means the Watkins–Dayan conditions do not hold, and this run has no convergence guarantee.
 
 **Step 1: where the samples went.** The two start states get 237 and 263 visits. At $t=1$ the agent holds one lot 148 times after a down move and 139 times after an up move, and two lots only 81 and 88 times. The state that needs two unforced holds, two lots at $t=2$, is reached 27 times after a down move and 13 times after an up move.
@@ -760,6 +854,8 @@ Stable-Baselines3 is a common library with a ready-made DQN; whatever implementa
 
 **Failure modes.** Divergence from the deadly triad; overestimated values steering the policy into rarely visited states; a reward scale that makes the Huber loss's switch point meaningless; and exploration that would be paid for with real orders.
 
+**When the model fails.** Step 2 read the error at one lot after an up move as noise, and for a single estimate it is. A maximum over noisy estimates turns it into an upward bias, and adding equivalent actions makes the bias larger. Take one lot left at $t=1$ after a down move, where selling is right: holding is worth $-0.7$ and selling $-0.5$. Suppose the agent can hold in three ways, say three resting prices with the same outcome in this simulator. With $\alpha=0.1$, each holding estimate settles around $-0.7$ with a standard deviation of 0.98 times $\sqrt{0.1/1.9}$, which is 0.2248; treat the three as independent and normal. Selling's estimate settles at $-0.5$ exactly, because its target has no noise. The expected largest of three standard normals is $\tfrac{3}{2\sqrt\pi}=0.8463$, so the largest holding estimate averages $-0.7+0.2248\times0.8463=-0.5098$. That overstates holding by 0.1902 ticks, nearly the whole gap that makes selling right, and some holding estimate beats selling with probability 0.4622, against 0.1868 with one way to hold. The overestimation check in the diagnostics catches it: whenever the agent holds, its learned value exceeds $-0.5$, while the returns it realizes on fresh episodes average $-0.7$. Double Q-learning values the chosen action with an independent estimate, which averages $-0.7$, so the upward bias stops feeding earlier targets.
+
 **What to report.** The step-size rule and whether it meets the convergence conditions, $\varepsilon$ and its schedule, the number of episodes, visit counts in decisive states, the value gap against an exact or benchmark policy with its standard error across seeds, and every DQN setting: buffer size, batch size, target refresh interval, loss and learning rate.""",
         "formula": "Q(s,a)\\leftarrow Q(s,a)+\\alpha\\Big[r+\\gamma\\max_{a'}Q(s',a')-Q(s,a)\\Big],\\qquad y^{\\text{double}}=r+\\gamma\\,Q\\big(s',\\arg\\max_{a'}Q(s',a';\\theta);\\theta^-\\big)",
         "language": 'python',
@@ -901,7 +997,36 @@ if pick == 1:
     double = r + target_sell
 print("DQN target, max over the target network:", round(vanilla, 4))
 print("Double DQN target, online picks then target evaluates:", round(double, 4))
-print("Target using the online network alone:", round(r + max(online_hold, online_sell), 4))""",
+print("Target using the online network alone:", round(r + max(online_hold, online_sell), 4))
+
+# When the model fails: three ways to hold at (1, 1, down), each truly worth the same as holding.
+from math import exp, sqrt, pi
+
+def phi(x):
+    # Standard normal CDF, Abramowitz-Stegun 26.2.17.
+    sign = 1.0
+    z = x
+    if z < 0:
+        sign = -1.0
+        z = -z
+    t = 1.0 / (1.0 + 0.2316419 * z)
+    poly = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+    return 0.5 + sign * (0.5 - 0.3989422804014327 * exp(-0.5 * z * z) * poly)
+
+hold_true = (1 - 2 * RHO) - ETA
+sell_true = -ETA
+# With a constant step size an estimate averages iid targets with weights ALPHA (1 - ALPHA)^j:
+# its variance is ALPHA / (2 - ALPHA) times the variance of one target, here a one-tick move.
+sd_est = sqrt(1 - (2 * RHO - 1) ** 2) * sqrt(ALPHA / (2 - ALPHA))
+e_max3 = 3 / (2 * sqrt(pi))
+z_gap = (sell_true - hold_true) / sd_est
+print("Overestimation: true values of holding and selling at (1, 1, down):", round(hold_true, 4), round(sell_true, 4))
+print("Overestimation: standard deviation of a settled estimate:", round(sd_est, 4))
+print("Overestimation: expected largest of three standard normals:", round(e_max3, 4))
+print("Overestimation: mean of the largest of three holding estimates:", round(hold_true + sd_est * e_max3, 4))
+print("Overestimation: bias of the largest holding estimate:", round(sd_est * e_max3, 4))
+print("Overestimation: probability a hold beats selling, one way to hold:", round(1 - phi(z_gap), 4))
+print("Overestimation: probability a hold beats selling, three ways to hold:", round(1 - phi(z_gap) ** 3, 4))""",
         "expected": None,
         "task": "Rerun the worksheet's Q-learning with a smaller exploration rate, ε = 0.1, keeping 500 episodes, α = 0.1, the seed 20261210 and the Cedar MDP. Report the visit counts, the learned greedy action in each state with inventory, the exact value of the learned greedy policy from both starts and its gap to V*, and the learned max Q at both starts. Then compute DQN and Double DQN targets for a transition with reward −0.5, γ = 1, online values (−0.30, −0.55) and target values (−0.62, −0.48) for holding and selling. Explain whether a lower ε helped in this run, and why one run cannot settle the question.",
         "solution": "With ε = 0.1 and the same seed, the start states get 253 and 247 visits, two lots at t = 1 get 62 and 58, one lot at t = 1 gets 181 and 158, two lots at t = 2 get 23 and 14, and one lot at t = 2 gets 75 and 79. The learned greedy policy sells one lot at t = 0 after either move, one lot at t = 1, and everything left at t = 2: it is exactly the fixed policy of Lesson 33.1. Its exact value is −1.2 after a down move and −0.8 after an up move, against V* of −1.12 and −0.56, so the average gap is again 0.16 ticks. This time the down start is right and the up start is wrong (it sells where waiting is optimal); at one lot after an up move at t = 1 the estimates are −0.5041 for holding and −0.4999 for selling, against exact values of −0.3 and −0.5. The learned max Q is −1.3417 at the down start and −0.5276 at the up start. DQN target: −0.5 + max(−0.62, −0.48) = −0.98. Double DQN: the online network prefers holding (−0.30), and the target network values holding at −0.62, so the target is −0.5 − 0.62 = −1.12, lower because the two networks disagree about the best action. Lower exploration did not help in this run: the gap is unchanged and the error has only moved from one start state to the other. One run cannot settle the question, because across seeds the gap's standard deviation is about 0.13 ticks for ε = 0.2 (the standard error of 0.0095 in the recipe times √200), about as large as the mean; the recipe rerun with eps=0.1 on the same 200 seeds is the right comparison.",
@@ -953,7 +1078,9 @@ which raises the logit of every action that beats the policy's average, in propo
 $$\frac{\partial\log\pi}{\partial\mu}=\frac{a-\mu}{\sigma^2},\qquad\frac{\partial\log\pi}{\partial\log\sigma}=\frac{(a-\mu)^2}{\sigma^2}-1 .$$
 A positive advantage moves the mean toward the action taken. It widens $\sigma$ if the action was more than one standard deviation from the mean, and narrows it otherwise. If the environment clips an action to its legal range, the clipped action no longer has this density; the score must be computed for the action that was actually sampled, and the clipping noted as part of the environment.
 
-**Practical limits.** Policy-gradient estimates are on-policy: they assume the episodes came from the current $\pi_\theta$, so old episodes cannot be reused without the importance weights of Lesson 33.8. A step that is too long can change the policy so much that the next batch is useless, which motivates the trust regions and clipping of Lesson 33.5.""",
+**Practical limits.** Policy-gradient estimates are on-policy: they assume the episodes came from the current $\pi_\theta$, so old episodes cannot be reused without the importance weights of Lesson 33.8. A step that is too long can change the policy so much that the next batch is useless, which motivates the trust regions and clipping of Lesson 33.5.
+
+**Evidence.** Theoretical model and synthetic experiment: the one-step choice and the four-step trajectory are constructed, so the exact gradients and variances follow from them, while the eight episodes and the REINFORCE run in the workflow are simulations with stated seeds.""",
         "case": r"""**Step 1: a one-step choice with an exact gradient.** The Cedar desk has one lot left and one decision. Rewards are in ticks relative to the mid at decision time.
 - **Cross** (action 0): sell at the bid now and pay the 1-tick half-spread, a reward of $-1$.
 - **Post** (action 1): offer at the best ask, which does not cross the market. With probability 0.6 a buyer lifts the offer and the desk earns the half-spread, $+1$. Otherwise the bid has fallen 2 ticks by the end of the period and the desk sells there, $-3$.
@@ -1017,6 +1144,8 @@ The `loss` is not a quantity with economic meaning. It is a surrogate whose grad
 - **A learning rate that moves the policy too far in one step,** the problem Lesson 33.5 addresses.
 - **Clipped continuous actions** whose scores are computed at the clipped value.
 - **Advantage estimates whose critic was fitted on the same batch,** which leaks the batch's own noise into the baseline.
+
+**When the model fails.** The policy-gradient identity takes its expectation under the current policy. Suppose the policy now posts with probability 0.2, and the desk reuses episodes collected when it posted with probability 0.5, scoring each with the current policy. At 0.2, $J=-0.92$ and the true gradient for the posting logit is 0.064: posting is still the better action. Without a baseline the reused batch's expected estimate is $-0.14$, the wrong sign. With the old baseline, $b=-0.8$, it is 0.1, the right sign but too large. On fresh episodes a baseline cannot change the expectation; here it does, because the scores no longer average zero. Under the old policy the mean score for the posting logit is 0.3, and that is the diagnostic: on the current policy's episodes the average score must be near zero. Importance weights of 1.6 for a cross and 0.4 for a post restore the expected estimate to 0.064, with or without a baseline. Here they even lower the variance per episode without a baseline, from 0.5655 on fresh episodes to 0.2621, because the old policy posted more often and so sampled the noisy outcomes more; when the old policy rarely took the actions the new one favours, the weights grow and the estimate gets noisier (Lesson 33.8).
 
 **What to report.** The policy class and its parameters, batch size, baseline or critic, $\gamma$ and $\lambda$, the step size, the gradient's standard error per batch, and the spread of results across seeds.""",
         "formula": '\\nabla_\\theta J=\\mathbb E\\Big[\\sum_t\\nabla_\\theta\\log\\pi_\\theta(a_t\\mid s_t)\\,\\big(G_t-b(s_t)\\big)\\Big]\\ (\\gamma=1),\\qquad \\hat A_t^{\\text{GAE}(\\gamma,\\lambda)}=\\sum_{l\\ge0}(\\gamma\\lambda)^l\\delta_{t+l},\\qquad \\delta_t=r_t+\\gamma V(s_{t+1})-V(s_t)',
@@ -1118,7 +1247,35 @@ mu = 0.4
 sd = 0.1
 act = 0.55
 print("Score for the mean, (a - mu) / sd^2:", round((act - mu) / sd ** 2, 4))
-print("Score for log sd, (a - mu)^2 / sd^2 - 1:", round((act - mu) ** 2 / sd ** 2 - 1, 4))""",
+print("Score for log sd, (a - mu)^2 / sd^2 - 1:", round((act - mu) ** 2 / sd ** 2 - 1, 4))
+
+# When the model fails: reusing an old batch. The policy now posts with probability P_NOW, but the
+# desk reuses episodes collected when it posted with probability p1 and scores them with the new policy.
+P_NOW = 0.2
+J_now = (1 - P_NOW) * R_CROSS + P_NOW * mean_post
+print("Reused batch: policy value now:", round(J_now, 4))
+print("Reused batch: true gradient for the posting logit:", round(P_NOW * (mean_post - J_now), 4))
+# Expectations over the old policy's actions (cross with probability p0, post with probability p1);
+# the score for the posting logit under the new policy is a - P_NOW.
+reuse_plain = p0 * (0 - P_NOW) * R_CROSS + p1 * (1 - P_NOW) * mean_post
+reuse_base = p0 * (0 - P_NOW) * (R_CROSS - b) + p1 * (1 - P_NOW) * (mean_post - b)
+print("Reused batch: expected estimate, no baseline:", round(reuse_plain, 4))
+print("Reused batch: expected estimate, baseline b = J of the old policy:", round(reuse_base, 4))
+print("Reused batch: mean score under the old policy:", round(p0 * (0 - P_NOW) + p1 * (1 - P_NOW), 4))
+w_cross = (1 - P_NOW) / p0
+w_post = P_NOW / p1
+print("Reused batch: importance weights for a cross and a post:", round(w_cross, 4), round(w_post, 4))
+reuse_is = p0 * w_cross * (0 - P_NOW) * R_CROSS + p1 * w_post * (1 - P_NOW) * mean_post
+reuse_is_b = p0 * w_cross * (0 - P_NOW) * (R_CROSS - b) + p1 * w_post * (1 - P_NOW) * (mean_post - b)
+print("Reused batch: expected estimate with importance weights:", round(reuse_is, 4))
+print("Reused batch: expected estimate with importance weights and b:", round(reuse_is_b, 4))
+# Variance per episode without a baseline: fresh episodes at P_NOW against the weighted old batch.
+g_now = P_NOW * (mean_post - J_now)
+post_g2 = P_FILL * R_FILL ** 2 + (1 - P_FILL) * R_MISS ** 2
+var_fresh = (1 - P_NOW) * (P_NOW * R_CROSS) ** 2 + P_NOW * (1 - P_NOW) ** 2 * post_g2 - g_now ** 2
+var_weighted = p0 * (w_cross * P_NOW * R_CROSS) ** 2 + p1 * (w_post * (1 - P_NOW)) ** 2 * post_g2 - g_now ** 2
+print("Reused batch: variance per episode, fresh episodes:", round(var_fresh, 4))
+print("Reused batch: variance per episode, weighted old batch:", round(var_weighted, 4))""",
         "expected": None,
         "task": "Change the one-step problem: a posted offer now fills with probability 0.5, and a miss leaves the desk selling 3 ticks below the original bid (reward −4); crossing still earns −1. Start the softmax policy at θ = (0, 0.5), with the second logit for posting. Compute the probability of posting, J, the exact gradient for the posting logit, the exact per-episode variance of the REINFORCE estimate with no baseline and with the baseline b = J, and the standard error of a 64-episode estimate with that baseline. Then recompute the four GAE advantages of the worksheet's trajectory with λ = 0.8, and explain how many episodes per update this problem needs before the sign of the gradient is reliable. In the worksheet these are the settings P_FILL = 0.5, R_MISS = -4.0, theta1 = 0.5, N_EP = 64 and LAM = 0.8.",
         "solution": "Posting has probability e^0.5/(1 + e^0.5) = 0.6225 and is worth 0.5 × 1 + 0.5 × (−4) = −1.5 in expectation, so J = 0.3775 × (−1) + 0.6225 × (−1.5) = −1.3112. The exact gradient for the posting logit is 0.6225 × (−1.5 + 1.3112) = −0.1175: crossing is now better, so ascent lowers the posting probability. The score for the posting logit is 1 − 0.6225 = 0.3775 after a post and −0.6225 after a cross. Without a baseline, E[g²] = 0.3775 × (−0.6225)² × 1 + 0.6225 × 0.3775² × (0.5 × 1 + 0.5 × 16) = 0.1463 + 0.7541 = 0.9004, so the variance is 0.9004 − 0.1175² = 0.8866. With b = J = −1.3112, the squared deviations are 0.3112² = 0.0969 for a cross, and 2.3112² = 5.3418 or 2.6888² = 7.2295 for a fill or a miss; E[g²] = 0.3775 × 0.3875 × 0.0969 + 0.6225 × 0.1425 × 6.2856 = 0.0142 + 0.5577 = 0.5719, and the variance is 0.5719 − 0.0138 = 0.5580. The 64-episode standard error is √(0.5580/64) = 0.0934, so even 64 episodes give a standard error close to the gradient's size of 0.1175: the sign is right only about 90% of the time, and a reliable sign (two standard errors) needs about 4 × 0.558/0.1175² ≈ 160 episodes per update. GAE with λ = 0.8 (γλ = 0.792), using the same TD errors −0.193, 0.208, −0.295 and 0.1: Â₃ = 0.1, Â₂ = −0.295 + 0.0792 = −0.2158, Â₁ = 0.208 − 0.1709 = 0.0371, Â₀ = −0.193 + 0.0294 = −0.1636. A smaller λ leans more on the critic, but Â₀ need not move toward the one-step value −0.193: here it moves away from it, because the later TD errors have mixed signs.",
@@ -1170,7 +1327,9 @@ The min makes $L^{\text{CLIP}}$ a pessimistic bound on the unclipped surrogate. 
 $$L(\theta)=L^{\text{CLIP}}(\theta)-c_1\,L^{\text{VF}}(\theta)+c_2\,S[\pi_\theta],$$
 where $L^{\text{VF}}$ is the mean squared error of the value predictions against their return targets and $S$ is the policy's mean entropy, a bonus that slows premature collapse to a deterministic policy. Libraries minimize the negative of $L$. Stable-Baselines3, for example, defaults to $c_1=0.5$ and $c_2=0$ (version 2.9.2).
 
-**Hyperparameters matter.** PPO's performance depends on the clip range, learning rate, rollout length, minibatch size, number of epochs, $\gamma$, $\lambda$, the entropy coefficient, and implementation details such as advantage normalization and gradient clipping. A comparison between two settings is a comparison between two noisy random variables: the same code with a different seed trains a different policy. Lesson 4.8 records Henderson and co-authors' finding that RL results are hard to reproduce because non-determinism combines with variance intrinsic to the methods. Lesson 32.9's rule therefore applies here: rerun each configuration with several seeds and report the spread next to the mean. A best seed is a selected result, not an estimate of the configuration's performance.""",
+**Hyperparameters matter.** PPO's performance depends on the clip range, learning rate, rollout length, minibatch size, number of epochs, $\gamma$, $\lambda$, the entropy coefficient, and implementation details such as advantage normalization and gradient clipping. A comparison between two settings is a comparison between two noisy random variables: the same code with a different seed trains a different policy. Lesson 4.8 records Henderson and co-authors' finding that RL results are hard to reproduce because non-determinism combines with variance intrinsic to the methods. Lesson 32.9's rule therefore applies here: rerun each configuration with several seeds and report the spread next to the mean. A best seed is a selected result, not an estimate of the configuration's performance.
+
+**Evidence.** Synthetic: the PPO batch, the critic values and the five seed results are constructed numbers, the actor–critic update and the lagging-critic analysis in the workflow use the Cedar MDP's model, and the Stable-Baselines3 run is a simulation; the A3C and PPO results are as their authors report them.""",
         "case": r"""**Step 1: a PPO batch.** Six samples come from a two-action policy. For each, the batch records the probability the old policy gave the action taken, the new policy's probability after some updates, and a GAE advantage. With $\varepsilon=0.2$ the band is $[0.8,1.2]$.
 
 | Sample | $\pi_{\text{old}}$ | $\pi_{\text{new}}$ | $\hat A$ | ratio | $r\hat A$ | clipped | min |
@@ -1277,6 +1436,8 @@ for seed in range(3):
 - **Too many epochs on one batch,** which lets the policy drift despite clipping.
 - **Results reported from one seed, or from the best of several.**
 
+**When the model fails.** Step 4 trusted the critic's $-0.50$ for the next state, and that value happens to be exact: selling the last lot at $t=2$ always earns $-0.5$. Suppose the critic lags the actor and still reflects a policy that left the last lot to the penalty sale one time in five, so it values one lot at $t=2$ at $-0.76$ after an up move and $-0.84$ after a down move. Seen through that critic, holding at $(1,1,\text{up})$ is worth $-0.592$, below selling's $-0.5$, though its true value is $-0.3$. The expected TD error after holding becomes $-0.192$, against $-0.1$ after selling, so the expected actor step lowers the hold logit by 0.0011 per visit, where an accurate critic raises it by 0.0025: holding, the better action, is being trained away. The critic's expected error at $t=2$, $-0.292$, enters the advantage of holding multiplied by $(1-\lambda)$. One-step TD errors, as in Step 4, take all of it; GAE with $\lambda=0.95$ takes $-0.0146$, and the preference reverses only for $\lambda$ below 0.3151. Explained variance, averaged over all states, can miss an error confined to a few. A direct check catches it: from one lot at $t=2$ the realized return is $-0.5$ every time.
+
 **What to report.** The algorithm and library version, every hyperparameter including defaults left unchanged, the number of seeds, per-seed final results with their mean and standard error, the evaluation episodes and whether configurations were evaluated on common random numbers, and the training curves of all seeds.""",
         "formula": 'L^{\\text{CLIP}}(\\theta)=\\hat{\\mathbb E}_t\\Big[\\min\\big(r_t(\\theta)\\hat A_t,\\ \\operatorname{clip}(r_t(\\theta),1-\\varepsilon,1+\\varepsilon)\\hat A_t\\big)\\Big],\\qquad r_t(\\theta)=\\frac{\\pi_\\theta(a_t\\mid s_t)}{\\pi_{\\text{old}}(a_t\\mid s_t)}',
         "language": 'python',
@@ -1360,7 +1521,30 @@ print("Mean shortfall, configuration B:", round(mb, 4))
 print("Difference A - B:", round(ma - mb, 4))
 print("Standard error of the difference:", round(se, 4))
 print("Difference in standard errors:", round((ma - mb) / se, 4))
-print("Best single seed, A and B:", min(a), min(b))""",
+print("Best single seed, A and B:", min(a), min(b))
+
+# When the model fails: a critic that lags the actor. Its values for one lot at t = 2 still reflect a
+# policy that left the last lot to the penalty sale (2 ticks) one time in five, instead of selling it for -0.5.
+P_UP = 0.6
+OLD_CARRY = 0.2
+v2_true = -0.5
+v2_up = (1 - OLD_CARRY) * v2_true + OLD_CARRY * ((2 * P_UP - 1) - 2.0)
+v2_dn = (1 - OLD_CARRY) * v2_true + OLD_CARRY * ((1 - 2 * P_UP) - 2.0)
+print("Lagging critic: values at t = 2 after an up and a down move:", round(v2_up, 4), round(v2_dn, 4))
+# Expected TD errors at (1, 1, up) with V(s) = v_s: holding earns the next one-tick move, selling earns -0.5.
+td_hold_ok = P_UP * (1.0 + v2_true - v_s) + (1 - P_UP) * (-1.0 + v2_true - v_s)
+td_hold_lag = P_UP * (1.0 + v2_up - v_s) + (1 - P_UP) * (-1.0 + v2_dn - v_s)
+td_sell_ = -0.5 - v_s
+print("Lagging critic: value of holding as the critic sees it:", round((2 * P_UP - 1) + P_UP * v2_up + (1 - P_UP) * v2_dn, 4))
+print("Lagging critic: expected TD error after holding:", round(td_hold_lag, 4))
+print("Lagging critic: expected TD error after selling:", round(td_sell_, 4))
+print("Lagging critic: expected change in the hold logit per visit:", round(0.05 * p_hold * (1 - p_hold) * (td_hold_lag - td_sell_), 4))
+print("Accurate critic: expected change in the hold logit per visit:", round(0.05 * p_hold * (1 - p_hold) * (td_hold_ok - td_sell_), 4))
+# Under GAE(lambda) the critic's error at t = 2 enters the advantage of holding multiplied by (1 - lambda).
+err2 = P_UP * (v2_up - v2_true) + (1 - P_UP) * (v2_dn - v2_true)
+print("Lagging critic: expected error at t = 2:", round(err2, 4))
+print("Lagging critic: error carried into the advantage at lambda = 0.95:", round((1 - 0.95) * err2, 4))
+print("Lagging critic: the preference reverses for lambda below:", round(1 - (td_hold_ok - td_sell_) / (-err2), 4))""",
         "expected": None,
         "task": "Recompute Step 2 with a wider clip range, ε = 0.35: the ratio, the min term and whether the gradient is zero for each sample, and the new L_CLIP. Then repeat Step 4 for the other action: the actor sells instead (reward −0.5, and the episode ends, so the next value is 0); give the TD error, the critic's new value, both logits and the new probability of holding. Finally, using Step 5's seed-to-seed variances, find how many seeds per configuration would make a 0.07-tick gap equal to two standard errors of the difference. In the worksheet the first two parts are the settings EPS = 0.35, then took_hold = 0, rew = -0.5 and v_next = 0.0.",
         "solution": 'With ε = 0.35 the band is [0.65, 1.35]. Samples 1, 2, 4, 5 and 6 now lie inside it (ratios 1.30, 1.10, 0.70, 1.30 and 1.00), so their min terms are the unclipped values 1.30, 0.55, −0.42, −1.56 and 0.30. Sample 3 has ratio 0.60 below the band but a positive advantage, so its unclipped term 0.48 is still the smaller one (the clipped term is 0.65 × 0.8 = 0.52). No sample has a zero gradient, and L_CLIP equals the unclipped surrogate, 0.108333: a wider band lets the update push samples 1 and 4 further, which is exactly the overshoot clipping exists to stop. Selling: δ = −0.5 + 0 − (−0.40) = −0.10, so the critic moves to −0.40 + 0.1 × (−0.10) = −0.41. For the action sell, ∂log π(sell)/∂θ_sell = 1 − 0.4502 = 0.5498 and ∂log π(sell)/∂θ_hold = −0.5498, so the sell logit becomes 0 + 0.05 × (−0.10) × 0.5498 = −0.0027 and the hold logit 0.2 + 0.0027 = 0.2027; the probability of holding rises to 0.5512. Selling did slightly worse than the critic expected, so the actor shifts away from it. Seeds: the standard error of the difference with n seeds each is √((0.01607 + 0.01407)/n); setting it to 0.035 gives n = 0.03014/0.001225 = 24.6, so about 25 seeds per configuration, five times as many as Step 5 used.',
@@ -1405,7 +1589,9 @@ If the others learn, $\pi_{-i}$ changes, and so does agent $i$'s environment. Th
 
 **Agent-based market simulators.** A simulator can contain many agents at once. Byrd and co-authors' ABIDES simulates up to tens of thousands of trading agents interacting with an exchange agent, with configurable pairwise network latencies and a message design modeled on NASDAQ's ITCH and OUCH protocols. The authors illustrate its use with experiments to develop a market impact model. Lesson 29.9's matching engine is the single-venue core of such a simulator. The background agents' behaviour is a modelling choice. An RL agent trained in a simulator learns to exploit those modelled agents, so its results say how it does against them, not against the real market.
 
-**Feedback loops.** When many agents key on the same signal, each one's actions become part of the others' inputs. Lesson 29.6 shows this for participation algorithms, whose prints raise the volume that other volume-keyed algorithms see. Learning agents add a second loop: agents that learned from data generated before they traded will change that data once they trade. A policy evaluated only against a frozen historical market has never been tested against this response.""",
+**Feedback loops.** When many agents key on the same signal, each one's actions become part of the others' inputs. Lesson 29.6 shows this for participation algorithms, whose prints raise the volume that other volume-keyed algorithms see. Learning agents add a second loop: agents that learned from data generated before they traded will change that data once they trade. A policy evaluated only against a frozen historical market has never been tested against this response.
+
+**Evidence.** Theoretical model and synthetic experiment: the quoting game's payoffs are invented and its equilibria follow from them exactly, while the learning runs, including the replacement of provider 2 in the workflow, are simulations with stated seeds; ABIDES and MADDPG are described as their authors report them.""",
         "case": r"""**The game.** Two liquidity providers each choose, every period, to quote a **Tight** or a **Wide** spread around the same mid; neither quote crosses the other side's. The tighter quote wins most of the order flow. When both quote tight, the spread no longer covers adverse selection and both lose. The payoffs are fictional, in ticks per period, row provider first:
 
 | | Other: Tight | Other: Wide |
@@ -1475,6 +1661,8 @@ for profile, count in sorted(outcomes.items()):
 - **Self-play populations that converge to an equilibrium that suits the simulator's assumptions,** and not the real market's.
 - **Correlated agents,** many copies of one policy or many policies trained on one data set, which turn one agent's mistake into a market-wide one.
 - **Reporting the agent's profit without the effect of its actions on others' behaviour.**
+
+**When the model fails.** The learners assume each action's payoff distribution stays fixed, so they weight every past round equally. Continue the worksheet's run, but from round 301 replace provider 2 with a dealer that always quotes Wide. Tight now pays provider 1 three ticks a period and Wide two, yet its estimates rest on 285 rounds of Wide, mostly against a tight opponent, and 15 tries of Tight. On the worksheet's random stream, the sample-average learner does not prefer Tight until round 446 after the change. Over the first 400 rounds it earns 2.0575 ticks a period, where always quoting Tight would earn 3, and its Wide estimate is still 1.5861, far from the true 2, because the old rounds keep their weight. A learner with a constant step size of 0.1, started from the same estimates and run on the same draws, prefers Tight from round 188 and earns 2.5425: forgetting helps, but exploration remains the bottleneck, since Tight is tried in only one round in twenty. The drift diagnostic catches the change early: in the first 100 rounds the Wide estimate climbs from 1.0386 to 1.277 while provider 1's own policy stays the same, the mark of an environment that moved, not of slow learning.
 
 **What to report.** The other agents' types and how they were chosen, whether they learn during evaluation, the number of seeds and the share reaching each outcome, the payoffs or rewards of every agent and not only yours, and how the results change when the background population changes.""",
         "formula": '\\pi_i^*\\in\\arg\\max_{\\pi_i}\\ \\mathbb E\\big[G_i\\mid\\pi_i,\\pi_{-i}^*\\big]\\ \\text{for every agent } i,\\qquad v=\\max_x\\min_y\\,x^\\top Ay=\\min_y\\max_x\\,x^\\top Ay',
@@ -1585,7 +1773,64 @@ print("Times provider 1 tried Tight in 300 rounds:", n1t)
 # What each action is worth to provider 1 against provider 2's behaviour in rounds 201-300.
 f2 = tight2 / 100
 print("Against that behaviour, Tight is worth to provider 1:", round(f2 * R[0][0] + (1 - f2) * R[0][1], 4))
-print("Against that behaviour, Wide is worth to provider 1:", round(f2 * R[1][0] + (1 - f2) * R[1][1], 4))""",
+print("Against that behaviour, Wide is worth to provider 1:", round(f2 * R[1][0] + (1 - f2) * R[1][1], 4))
+
+# When the model fails: from round 301 provider 2 is replaced by a dealer that always quotes Wide.
+# Provider 1 keeps learning on the same draws with its sample averages; for comparison, a learner
+# with a constant step size of 0.1 starts from the same estimates and sees the same draws.
+c1t = q1t
+c1w = q1w
+first_avg = 0
+first_const = 0
+pay_avg = 0.0
+pay_const = 0.0
+w_100 = 0.0
+w_400 = 0.0
+for rnd in range(450):
+    seed = lcg(seed)
+    explore = 0
+    coin = 0
+    if seed / M31 < EPS:
+        explore = 1
+        seed = lcg(seed)
+        if seed / M31 < 0.5:
+            coin = 1
+    a = 0
+    if q1w > q1t:
+        a = 1
+    c = 0
+    if c1w > c1t:
+        c = 1
+    if explore == 1:
+        a = coin
+        c = coin
+    if a == 0:
+        n1t += 1
+        q1t += (R[0][1] - q1t) / n1t
+    else:
+        n1w += 1
+        q1w += (R[1][1] - q1w) / n1w
+    if c == 0:
+        c1t += 0.1 * (R[0][1] - c1t)
+    else:
+        c1w += 0.1 * (R[1][1] - c1w)
+    if first_avg == 0 and q1t > q1w:
+        first_avg = rnd + 1
+    if first_const == 0 and c1t > c1w:
+        first_const = rnd + 1
+    if rnd < 400:
+        pay_avg += R[a][1]
+        pay_const += R[c][1]
+    if rnd == 99:
+        w_100 = q1w
+    if rnd == 399:
+        w_400 = q1w
+print("Provider 2 replaced: rounds until sample averages prefer Tight (0 = not within 450):", first_avg)
+print("Provider 2 replaced: rounds until a constant step of 0.1 prefers Tight (0 = not within 450):", first_const)
+print("Provider 2 replaced: mean payoff over 400 rounds, sample averages:", round(pay_avg / 400, 4))
+print("Provider 2 replaced: mean payoff over 400 rounds, constant step:", round(pay_const / 400, 4))
+print("Provider 2 replaced: Wide estimate after 100 rounds:", round(w_100, 4))
+print("Provider 2 replaced: Wide estimate after 400 rounds:", round(w_400, 4))""",
         "expected": None,
         "task": "Make mutual tight quoting more costly: change the (Tight, Tight) payoff to (−3, −3), keeping the other payoffs. Find the pure equilibria and the mixed equilibrium with its expected payoff. Then, with the original payoffs, rerun the worksheet's learners with ε = 0.3 and the same seed: report the shares of Tight for each provider in rounds 201 to 300, the share of rounds in which both are tight, the mean payoffs, and what each action is worth to provider 1 against provider 2's behaviour. Explain what the higher exploration rate costs the two providers.",
         "solution": "With (Tight, Tight) at −3, the best responses are unchanged (Wide against Tight, Tight against Wide), so the pure equilibria are still (Tight, Wide) and (Wide, Tight). In the mixed equilibrium, Tight pays −3p + 3(1 − p) = 3 − 6p and Wide pays 2 − p, so p = 0.2: a more costly collision makes each provider quote Tight less often, and the expected payoff rises to 2 − 0.2 = 1.8 ticks per period. With ε = 0.3 and the original payoffs, provider 1 quotes Tight in 21% of rounds 201 to 300 and provider 2 in 84%, both are tight in 17% of rounds, and the mean payoffs are 0.86 and 2.12 ticks per period, against 0.96 and 2.8 with ε = 0.1. Against provider 2's 84% Tight, Tight is worth 0.84 × (−1) + 0.16 × 3 = −0.36 to provider 1 and Wide 0.84 × 1 + 0.16 × 2 = 1.16, so Wide remains the right choice. The pair still sits near (Wide, Tight). The higher exploration rate does not change the equilibrium; it adds collisions in which both lose a tick, and it lowers the payoff of the provider holding the better position the most, from 2.8 to 2.12.",
@@ -1637,7 +1882,9 @@ which says how much the latest return raised the Sharpe estimate. The variance e
 
 **Costs belong in the reward.** An agent trained on gross returns learns to trade too much. Spread, impact and fees must enter the reward with which it trains. The cost model is part of the simulator and deserves the same scrutiny as the price model.
 
-**The discount factor is a modelling choice.** For a finite-horizon execution task, $\gamma=1$ with a terminal penalty is the actual objective. For a continuing task such as market making, $\gamma<1$ per decision period sets an effective horizon of about $1/(1-\gamma)$ periods. With one decision a minute, $\gamma=0.995$ weights a reward 390 minutes ahead by $0.995^{390}=0.14$. Over minutes the time value of money is negligible, so here $\gamma$ is a statement about how far ahead the agent should care, and it must be stated per decision period.""",
+**The discount factor is a modelling choice.** For a finite-horizon execution task, $\gamma=1$ with a terminal penalty is the actual objective. For a continuing task such as market making, $\gamma<1$ per decision period sets an effective horizon of about $1/(1-\gamma)$ periods. With one decision a minute, $\gamma=0.995$ weights a reward 390 minutes ahead by $0.995^{390}=0.14$. Over minutes the time value of money is negligible, so here $\gamma$ is a statement about how far ahead the agent should care, and it must be stated per decision period.
+
+**Evidence.** Theoretical model: the Cedar MDP is solved exactly under each reward, including the alternative cost model in the workflow's failure analysis; the five returns in Step 4 are simulated, and the comparison of Moody and Saffell's traders with Q-learning is as the authors report it.""",
         "case": r"""**Set-up.** The worksheet solves the running Cedar MDP of Lesson 33.1 exactly by backward induction, under the original reward and under three modified rewards. It then evaluates each resulting policy under the **original** reward, which is what the desk actually earns. The optimal values are $-1.12$ after a down move and $-0.56$ after an up move.
 
 **Step 1: potential-based shaping.** Take $\Phi(t,q,m)=-q$ before the end and $\Phi=0$ at the end, a potential that says "inventory still held is bad". With $\gamma=1$ the shaping term is $F=\Phi(s')-\Phi(s)=k$ while the episode continues, a reward of one tick per lot sold. At the last step the potential rises from $-q$ to 0, which pays one tick for every lot still held. Every lot therefore earns exactly one tick however it is sold, and every policy collects the same 2 ticks. The shaped values are 0.88 and 1.44, exactly $V^*-\Phi(s_0)=V^*+2$. The shaped policy differs from the optimum in **zero** of the ten states with inventory.
@@ -1742,6 +1989,8 @@ The two means differ by exactly 2, the start state's $-\Phi(s_0)$. A non-potenti
 - **A differential Sharpe reward started with $B_0\le A_0^2$,** or with $\eta$ so large that one return dominates.
 - **Rewards gross of costs.**
 - **A discount factor chosen for training stability** and then not reported.
+
+**When the model fails.** Every result above takes the cost model as given. Suppose the training simulator's impact was fitted on one-lot trades and made linear in size, 0.5 ticks per lot, so a two-lot sale costs 1 tick there against 2 under the market's $\eta k^2$. One-lot trades are priced exactly, yet the optimal policy under the simulator's reward differs in three states: it sells both lots at once at the down start and at $t=1$ after a down move, and it holds both at $t=1$ after an up move. It believes the starts are worth $-1.0$ and $-0.36$, better than the true optimum's $-1.12$ and $-0.56$. Under the market's costs its policy is worth $-2.0$ and $-1.36$, an average shortfall of 1.68 ticks against 0.84. The cheap model has paid the agent to trade in blocks it never priced. Two checks catch it. The behaviour check in the diagnostics shows two-lot trades, a size outside the cost model's data. And scoring each candidate policy under both cost models separates them: on its own paths the optimum never sells two lots in one period, so both models value it at $-1.12$ and $-0.56$, while the block policy gains 0.12 and 0.2 under one model and loses 0.88 and 0.8 under the other.
 
 **What to report.** The exact reward, every shaping and risk term with its coefficients, the potential function and its terminal values, $\gamma$ per decision period, the cost model, and results evaluated under the unshaped objective.""",
         "formula": "F(s,s')=\\gamma\\,\\Phi(s')-\\Phi(s)\\ \\Rightarrow\\ Q'(s,a)=Q(s,a)-\\Phi(s),\\qquad D_t=\\frac{B_{t-1}\\Delta A_t-\\tfrac12A_{t-1}\\Delta B_t}{\\big(B_{t-1}-A_{t-1}^2\\big)^{3/2}}",
@@ -1905,7 +2154,53 @@ for i in range(5):
     print("Step", i + 1, "return", r, "D_t:", round(D, 4))
     print("Step", i + 1, "finite-difference dS/d(eta):", round(numeric, 4))
     print("Step", i + 1, "change in S, and eta times D_t:", round(s_new - s_old, 4), round(EW * D, 4))
-print("Final A, B and Sharpe estimate:", round(A, 4), round(B, 4), round(A / sqrt(B - A * A), 4))""",
+print("Final A, B and Sharpe estimate:", round(A, 4), round(B, 4), round(A / sqrt(B - A * A), 4))
+
+# When the model fails: the training simulator's impact was fitted on one-lot trades and is linear
+# in size, ETA * k ticks, so a two-lot sale costs 2 * ETA there against 4 * ETA in the market.
+def lin_best(t, q, m, v10, v11, v20, v21, force):
+    # step_value charges ETA * k * k; adding ETA * k * (k - 1) turns the charge into ETA * k.
+    bv = -1000000.0
+    bk = 0
+    for k in range(q + 1):
+        val = step_value(t, q, m, k, v10, v11, v20, v21, 0.0, 0.0, 0.0, 0.0) + ETA * k * (k - 1)
+        if force == k:
+            return [val, k]
+        if force < 0 and val > bv + 1e-12:
+            bv = val
+            bk = k
+    return [bv, bk]
+
+def lin_solve(pol):
+    a = lin_best(2, 1, 0, 0.0, 0.0, 0.0, 0.0, pol[0])
+    b = lin_best(2, 1, 1, 0.0, 0.0, 0.0, 0.0, pol[1])
+    c = lin_best(2, 2, 0, 0.0, 0.0, 0.0, 0.0, pol[2])
+    d = lin_best(2, 2, 1, 0.0, 0.0, 0.0, 0.0, pol[3])
+    e = lin_best(1, 1, 0, a[0], b[0], c[0], d[0], pol[4])
+    f = lin_best(1, 1, 1, a[0], b[0], c[0], d[0], pol[5])
+    g = lin_best(1, 2, 0, a[0], b[0], c[0], d[0], pol[6])
+    h = lin_best(1, 2, 1, a[0], b[0], c[0], d[0], pol[7])
+    i = lin_best(0, 2, 0, e[0], f[0], g[0], h[0], pol[8])
+    j = lin_best(0, 2, 1, e[0], f[0], g[0], h[0], pol[9])
+    return [i[0], j[0], [a[1], b[1], c[1], d[1], e[1], f[1], g[1], h[1], i[1], j[1]]]
+
+lin = lin_solve(FREE)
+lin_true = solve(0.0, 0.0, 0.0, 0.0, lin[2])
+base_lin = lin_solve(base[2])
+print("Linear cost model: policy, lots sold in the 10 states:", lin[2])
+print("Linear cost model: states where the policy differs:", changed(base[2], lin[2]))
+print("Linear cost model: value it believes after a down move:", round(lin[0], 4))
+print("Linear cost model: value it believes after an up move:", round(lin[1], 4))
+print("Linear cost model: true value after a down move:", round(lin_true[0], 4))
+print("Linear cost model: true value after an up move:", round(lin_true[1], 4))
+print("Linear cost model: average true shortfall of its policy:", round(-(lin_true[0] + lin_true[1]) / 2, 4))
+print("Linear cost model: average true shortfall of the optimum:", round(-(base[0] + base[1]) / 2, 4))
+print("Linear cost model: optimum valued under it, after a down move:", round(base_lin[0], 4))
+print("Linear cost model: optimum valued under it, after an up move:", round(base_lin[1], 4))
+print("Linear cost model: its policy's edge under its own model, after a down move:", round(lin[0] - base_lin[0], 4))
+print("Linear cost model: its policy's edge under its own model, after an up move:", round(lin[1] - base_lin[1], 4))
+print("Linear cost model: its policy's loss under the market's costs, after a down move:", round(base[0] - lin_true[0], 4))
+print("Linear cost model: its policy's loss under the market's costs, after an up move:", round(base[1] - lin_true[1], 4))""",
         "expected": None,
         "task": "Rerun the worksheet with three changes, one at a time. (i) A smaller naive bonus, 0.25 per lot sold before the last period. (ii) The potential Φ(s) = +q, 'inventory is an asset', applied at every period including the end, so that the potential is not zero at the terminal states; set kap and tkap to −1. (iii) A larger risk penalty, λ = 0.25. For each, report the states where the policy changes, the values the modified objective assigns to the two starts, and the policy's true values; for (iii) also report the mean and variance of the return after an up move. Explain (ii) using the terminal condition of potential-based shaping.",
         "solution": "(i) With a bonus of 0.25 the policy changes in two states: it sells one lot at the up start and sells the last lot at t = 1 after an up move. The agent believes the starts are worth −0.7 and −0.3, but the true values are −1.2 and −0.8, the same schedule and the same 0.16-tick average cost as the bonus of 1: even a small bonus is enough to change the decisions it targets. (ii) With Φ = +q at every period, the shaping term is −k on every step, including the last, so selling at t = 2 is penalized one tick per lot and holding to the penalty sale is not: in effect the terminal penalty falls from 2 to 1 per lot. The policy changes in two states, two lots at t = 2 after either move, where it now sells one lot and leaves one to the penalty sale. The modified objective values the starts at −3.12 and −2.56. The true values from the starts are unchanged, −1.12 and −0.56, only because the optimal policy never reaches those states; an agent that arrives there after exploration loses 0.3 ticks after an up move (−2.3 against −2.0) and 0.7 after a down move. The cause is that Φ(T, q) = q is not the same at every terminal state, so the shift depends on how the episode ends. (iii) With λ = 0.25 the policy changes in two states, the up start and one lot at t = 1 after an up move, and becomes the 'one lot now, one next period' schedule, with true values −1.2 and −0.8. After an up move its return has mean −0.8 and variance 0.96, against −0.56 and 5.6064 for the optimum: a larger penalty buys more variance reduction at a higher expected cost, 0.24 ticks.",
@@ -1955,7 +2250,9 @@ Neither family creates information the log does not contain. They limit how far 
 - **Coverage.** The log contains no outcomes for orders nobody sent, such as a large sell order's impact on the book.
 - **No feedback.** The replayed market does not respond to the strategy's own orders (Lesson 33.1's footprint).
 
-A backtest that fills hypothetical orders at logged prices is extrapolating, with the same optimism as a Q-function on unlogged actions.""",
+A backtest that fills hypothetical orders at logged prices is extrapolating, with the same optimism as a Q-function on unlogged actions.
+
+**Evidence.** Synthetic experiment: the log is simulated from a constructed model whose exact values are known, and the recipe's 10,000 logs and the footprint variant in the workflow are synthetic too; the performance of CQL is as its authors report it.""",
         "case": r"""**The log.** The Cedar desk has a simulated log of 12 one-step decisions by its current policy. Each records the state, calm or volatile, and whether the desk crossed the spread or posted at the touch. Crossing costs 1 tick when calm and 1.25 when volatile: the half-spread is 1 tick in both states, and a volatile cross also pays 0.25 ticks of slippage. A post earns $+1$ if filled and otherwise $-3$ (calm) or $-5$ (volatile); fills come with probability 0.75 when calm and 0.4 when volatile. The behaviour policy posts with probability 0.7 when calm and 0.2 when volatile. A proposed target policy posts with probability 0.9 and 0.6. Because the log is simulated, the exact values are known: $-0.788$ for the behaviour policy and $-0.884$ for the target. The target is worse. The question is whether the log can tell.
 
 **Step 1: the weights.** The weights are $0.9/0.7=1.2857$ for a calm post, $0.1/0.3=0.3333$ for a calm cross, $0.6/0.2=3.0$ for a volatile post and $0.4/0.8=0.5$ for a volatile cross. The log, drawn with the course's generator (seed 33022), has 8 calm and 4 volatile decisions. Among them is one volatile post, which happened to fill for $+1$ and carries the largest weight, 3.0.
@@ -2019,6 +2316,8 @@ for size in (12, 200):
 - **Propensities reconstructed after the fact.**
 - **Backtests that fill orders the market never saw** at prices that would have moved.
 - **Conservative penalties tuned on the same log they are evaluated on.**
+
+**When the model fails.** Importance sampling reweights how often each action was taken; it assumes each action's outcomes stay as the log recorded them. The desk's own footprint can break that. Assume, for illustration, that other traders step ahead of a desk that posts as often as the target does, so that fills are 0.1 less likely in each state: 0.65 when calm and 0.3 when volatile. The target is then worth $-1.244$ per decision, not $-0.884$, yet OIS still centres on $-0.884$ and WIS converges to it, because the log recorded fills at the behaviour policy's rates. More data only tightens the error bars around the wrong number: the OIS standard deviation per decision is 3.5404, so the bias of 0.36 ticks is 1.44 standard errors in a log of 200 decisions and 4.55 in a log of 2,000. Coverage and the effective sample size raise no alarm. A small, controlled live test at the target's rates catches it: over 200 calm posts a fill rate of 0.65 has a standard error of 0.0337, so the drop from 0.75 is 2.96 standard errors. A paper-trading test would not, because paper orders never join the queue.
 
 **What to report.** The size and period of the log, the behaviour policy and how its probabilities were recorded, the target policy, OIS and WIS with standard errors, the effective sample size, any coverage gaps, and the offline method's hyperparameters, including the penalty weight $\alpha$.""",
         "formula": '\\hat V_{\\text{OIS}}=\\frac1n\\sum_{i=1}^n w_ir_i,\\qquad \\hat V_{\\text{WIS}}=\\frac{\\sum_i w_ir_i}{\\sum_i w_i},\\qquad w_i=\\frac{\\pi(a_i\\mid s_i)}{\\mu(a_i\\mid s_i)},\\qquad \\text{ESS}=\\frac{(\\sum_iw_i)^2}{\\sum_iw_i^2}',
@@ -2128,7 +2427,31 @@ print("Penalty gradient for cross, post and the unlogged sweep:", round(g_cross,
 LR = 0.5
 print("Q after one penalty step, cross:", round(q_cross - LR * g_cross, 4))
 print("Q after one penalty step, post:", round(q_post - LR * g_post, 4))
-print("Q after one penalty step, sweep:", round(q_sweep - LR * g_sweep, 4))""",
+print("Q after one penalty step, sweep:", round(q_sweep - LR * g_sweep, 4))
+
+# When the model fails: the desk's own footprint. Assume that at the target's posting rates other
+# traders step ahead of the desk, so fills are DROP less likely in each state than the log recorded.
+DROP = 0.1
+v_fp = 0.0
+e_w2r2 = 0.0
+for st in range(2):
+    ps = 0.6 if st == 0 else 0.4
+    fill_fp = FILL[st] - DROP
+    v_fp += ps * (PI_POST[st] * (fill_fp + (1 - fill_fp) * MISS[st]) + (1 - PI_POST[st]) * CROSS[st])
+    # E[w^2 r^2] under the behaviour policy, at the logged fill rates.
+    post_r2 = FILL[st] * 1.0 + (1 - FILL[st]) * MISS[st] * MISS[st]
+    e_w2r2 += ps * (PI_POST[st] ** 2 / MU_POST[st] * post_r2 + (1 - PI_POST[st]) ** 2 / (1 - MU_POST[st]) * CROSS[st] ** 2)
+sd_dec = sqrt(e_w2r2 - v_pi * v_pi)
+bias = v_pi - v_fp
+print("Footprint: fill probabilities at the target's rates, calm and volatile:", round(FILL[0] - DROP, 4), round(FILL[1] - DROP, 4))
+print("Footprint: true value of the target:", round(v_fp, 4))
+print("Footprint: bias of the OIS estimate:", round(bias, 4))
+print("Footprint: OIS standard deviation per decision:", round(sd_dec, 4))
+print("Footprint: bias in standard errors, 200 decisions:", round(bias / (sd_dec / sqrt(200)), 2))
+print("Footprint: bias in standard errors, 2,000 decisions:", round(bias / (sd_dec / sqrt(2000)), 2))
+se_live = sqrt((FILL[0] - DROP) * (1 - FILL[0] + DROP) / 200)
+print("Footprint: standard error of a live calm fill rate, 200 posts:", round(se_live, 4))
+print("Footprint: live test z-statistic:", round(DROP / se_live, 2))""",
         "expected": None,
         "task": 'Evaluate a more cautious target with the same log: it posts with probability 0.9 when calm, as before, but only 0.2 when volatile, the same as the behaviour policy. Compute its exact value, the weights, the OIS estimate with its standard error, the WIS estimate, the sum of weights and the effective sample size. Is this target better than the behaviour policy in truth, and can the log show it? Explain why the effective sample size changed.',
         "solution": "The cautious target's exact value is 0.6 × (0.9 × 0 + 0.1 × (−1)) + 0.4 × (0.2 × (−2.6) + 0.8 × (−1.25)) = −0.06 − 0.608 = −0.668, better than the behaviour policy's −0.788 by 0.12 ticks per decision. In the volatile state the target now matches the behaviour policy, so the volatile weights are 1.0 for both actions; the calm weights stay 1.2857 and 0.3333. OIS gives −0.499 with a standard error of 0.5456, WIS gives −0.4837, the weights sum to 12.381 and the effective sample size rises from 8.34 to 10.84 of 12. The log's estimate of the gain over the logged average, −0.499 against −0.5625, is 0.06, while the true gain is 0.12; with a standard error of 0.55, the log cannot show either. The effective sample size rose because the target agrees with the behaviour policy in the volatile state, removing the weight of 3.0 that made the first target's estimate depend on one decision: the closer the target is to the behaviour policy, the more of the log it can use, and the less it can differ from what was already done.",
@@ -2172,7 +2495,9 @@ print("Q after one penalty step, sweep:", round(q_sweep - LR * g_sweep, 4))""",
 
 **What the literature reports.** Nevmyvaka, Feng and Kearns (2006) present what they describe as the first large-scale empirical application of reinforcement learning to optimized trade execution, based on 1.5 years of millisecond limit order data from NASDAQ. Their learning algorithm exploits a "low-impact" factorization of the state space. Ning, Lin and Jaimungal train a Double DQN with experience replay, using limit order book features, other trading signals and the available execution actions as inputs. Applied to nine stocks, they report that it outperforms the standard benchmark approach on most of them, by mean and median out-performance, probability of out-performance and gain–loss ratios. Any evaluation on logged books inherits the limits of Lesson 33.8: a replayed book cannot show how other participants would have reacted to the agent's orders. Almgren and Chriss (2001), Lesson 29.5, provide the model-based baseline any learned agent should be compared with.
 
-**From simulation to production.** A simulated result is evidence about the simulator. Before any agent sends orders it needs the controls of Lessons 5.16 and 5.17: pre-trade gates that reject orders breaking invariants, such as selling more than the parent order, and a halt state that stops new risk. The agent's observation of its own inventory must come from the order-state system, not from its own count. The Knight Capital case in this lesson's application is about exactly these controls.""",
+**From simulation to production.** A simulated result is evidence about the simulator. Before any agent sends orders it needs the controls of Lessons 5.16 and 5.17: pre-trade gates that reject orders breaking invariants, such as selling more than the parent order, and a halt state that stops new risk. The agent's observation of its own inventory must come from the order-state system, not from its own count. The Knight Capital case in this lesson's application is about exactly these controls.
+
+**Evidence.** Synthetic experiment and theoretical model: the market is simulated with invented parameters, exact values come from backward induction on that model, and the held-out evaluation and the seed study are simulations with stated seeds; the results of Nevmyvaka, Feng and Kearns rest on historical NASDAQ order data, and the other cited results are as their authors report them.""",
         "case": r"""**Step 1: the exact optimum and TWAP.** Backward induction gives expected returns of $-1.6968$ after a down move and $-0.6056$ after an up move. The optimum sells one lot at once after a down move and waits after an up move. TWAP's exact values are $-1.9896$ and $-1.0104$. Averaged over the two equally likely starts, the expected shortfall is 1.1512 ticks for the optimum and 1.5 for TWAP: knowing the last move is worth 0.3488 ticks per order in this simulated market.
 
 **Step 2: a Q-learner trained briefly.** The learner trains for 250 episodes with $\alpha=0.1$ and $\varepsilon=0.2$, starting from zero, on the course's generator with seed 20261209. These settings are fixed in advance and give no convergence guarantee (Lesson 33.3). Its greedy policy sells one lot at once after either move. Evaluated exactly, it is worth $-2.2062$ after a down move and $-1.4394$ after an up move, an expected shortfall of 1.8228, worse than TWAP by 0.3228 ticks.
@@ -2273,6 +2598,8 @@ for rule in ("fixed", "1/n"):
 - **A simulator whose persistence or impact the agent learns to exploit** and the market does not have.
 - **An agent whose inventory observation can drift from the order-state system's.**
 - **Calling a simulated advantage evidence of live performance.**
+
+**When the model fails.** The optimum's edge rests on seeing the last move at once. Suppose the production feed delivers it one period late, so the policy acts on the move before last, while the simulated market, the policy table and everything else stay as above. The move before last predicts the next one only through two steps of persistence, a drift of 0.04 ticks instead of 0.2. Evaluated exactly with the late feed, the optimum's expected shortfall rises from 1.1512 to 1.4302 ticks, and its gain over TWAP falls from 0.3488 to 0.0698, about a fifth of what the evaluation reported, while its standard deviation, 4.2798, stays above TWAP's. The stress-test diagnostic catches this before any order is sent, provided the stress table covers the observation pipeline: replaying the policy in the simulator with the feed delayed one period gives 1.4302 at once. Live monitoring is slow by comparison: to see a rise of 0.279 ticks at two standard errors, with a shortfall standard deviation of 4.28, takes about 941 orders.
 
 **What to report.** The environment's dynamics and parameters, the reward and costs, every baseline and how it was computed, the training and evaluation streams, all hyperparameters, per-seed results, paired differences with standard errors and confidence intervals, completion rates, the stress table, and a list of limitations.""",
         "formula": '\\text{IS}=X S_0-\\text{proceeds},\\qquad \\overline{\\Delta}=\\frac1n\\sum_{i=1}^n\\big(\\text{IS}_i^{\\text{agent}}-\\text{IS}_i^{\\text{TWAP}}\\big),\\qquad \\text{SE}(\\overline{\\Delta})=\\frac{s_\\Delta}{\\sqrt n}',
@@ -2523,7 +2850,67 @@ print("DP: mean shortfall, SD, SE:", round(b[0], 4), round(b[1], 4), round(b[2],
 print("Q-learning: mean shortfall, SD, SE:", round(c[0], 4), round(c[1], 4), round(c[2], 4))
 print("DP minus TWAP, paired mean and SE:", round(d1[0], 4), round(d1[2], 4))
 print("Q-learning minus TWAP, paired mean and SE:", round(d2[0], 4), round(d2[2], 4))
-print("Q-learning episodes completed before the penalty sale, of 200:", done_ql)""",
+print("Q-learning episodes completed before the penalty sale, of 200:", done_ql)
+
+# When the model fails: the production feed delivers the last move one period late, so the DP policy
+# acts on the move before last. Exact value by backward induction on (lots left q, current move m,
+# observed move o), index (q * 2 + m) * 2 + o; S holds the expected squared return.
+I16 = np.array(range(NS * 2))
+
+def stale_step(Vn, Sn, pol):
+    # With no lots left every value is zero, so the loop starts at one lot.
+    V = I16 * 0.0
+    S = I16 * 0.0
+    for q in range(1, NA):
+        for m in range(2):
+            pu = RHO if m == 1 else 1 - RHO
+            for o in range(2):
+                k = int(pol[q * 2 + o])
+                h = q - k
+                v = 0.0
+                s2 = 0.0
+                for up in range(2):
+                    p = pu if up == 1 else 1 - pu
+                    r = -ETA * k * k + h * (2 * up - 1)
+                    j = (h * 2 + up) * 2 + m
+                    v += p * (r + Vn[j])
+                    s2 += p * (r * r + 2 * r * Vn[j] + Sn[j])
+                V = np.where(I16 == (q * 2 + m) * 2 + o, v, V)
+                S = np.where(I16 == (q * 2 + m) * 2 + o, s2, S)
+    return [V, S]
+
+# d1 and d2 now hold the summaries above, so recompute the DP tables for periods 2 and 1.
+dp2 = dp_step(d3[0], FREE)
+dp1 = dp_step(dp2[0], FREE)
+L5 = -PEN * (I16 // 4)
+k4 = stale_step(L5, L5 * L5, d4[1])
+k3 = stale_step(k4[0], k4[1], d3[1])
+k2 = stale_step(k3[0], k3[1], dp2[1])
+k1 = stale_step(k2[0], k2[1], dp1[1])
+k0 = stale_step(k1[0], k1[1], d0[1])
+# At arrival the last move is up or down with probability one half; the move before it repeats it with probability RHO.
+st_mean = 0.0
+st_sq = 0.0
+for m0 in range(2):
+    for o0 in range(2):
+        p0 = 0.5 * (RHO if o0 == m0 else 1 - RHO)
+        st_mean += p0 * k0[0][(X * 2 + m0) * 2 + o0]
+        st_sq += p0 * k0[1][(X * 2 + m0) * 2 + o0]
+fresh_sf = -(d0[0][X * 2] + d0[0][X * 2 + 1]) / 2
+twap_sf = -(t0[0][X * 2] + t0[0][X * 2 + 1]) / 2
+stale_sf = -st_mean
+stale_sd = sqrt(st_sq - st_mean * st_mean)
+print("Fresh feed: drift signalled by the last move:", round(2 * RHO - 1, 4))
+print("Stale feed: drift signalled by the move before last:", round((2 * RHO - 1) ** 2, 4))
+print("Stale feed: exact expected shortfall of the DP policy:", round(stale_sf, 4))
+print("Stale feed: rise in expected shortfall:", round(stale_sf - fresh_sf, 4))
+print("Stale feed: gain over TWAP:", round(twap_sf - stale_sf, 4))
+print("Fresh feed: gain over TWAP:", round(twap_sf - fresh_sf, 4))
+if twap_sf - fresh_sf > 1e-9:
+    print("Stale feed: share of the gain that survives:", round((twap_sf - stale_sf) / (twap_sf - fresh_sf), 4))
+print("Stale feed: standard deviation of shortfall:", round(stale_sd, 4))
+if stale_sf - fresh_sf > 1e-9:
+    print("Stale feed: orders to see the rise at two standard errors:", round((2 * stale_sd / (stale_sf - fresh_sf)) ** 2))""",
         "expected": None,
         "task": r"""**Part 1: the worksheet.** Set `RHO = 0.5`, so the simulated bid moves are independent, and keep everything else. Report the exact values of the optimum, TWAP and the learned policy, the optimum's first actions, the three policies' mean shortfalls with standard deviations and standard errors on the 200 held-out episodes, the paired differences against TWAP with their standard errors, and the learner's completion count. Explain what the optimum's gain over TWAP becomes and why, and why the optimum's standard deviation is now so much larger than TWAP's.
 

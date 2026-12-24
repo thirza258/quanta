@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, use, useEffect, useState } from "react";
 import MarkdownRenderer from "@/shared/components/MarkdownRenderer";
+import { hasBlocks } from "@/features/learning/model/markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 const Sandbox = lazy(() => import("@/features/research/components/Sandbox"));
 const LocalCodeLab = lazy(
@@ -276,9 +277,15 @@ function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
             >
               <span className="eyebrow">APPLY THE METHOD</span>
               <h2 id="assignment-title">Research assignment</h2>
-              <p>
-                <MarkdownRenderer content={lesson.assignment.prompt} inline />
-              </p>
+              {hasBlocks(lesson.assignment.prompt) ? (
+                <div className="lesson-assignment-body">
+                  <MarkdownRenderer content={lesson.assignment.prompt} />
+                </div>
+              ) : (
+                <p>
+                  <MarkdownRenderer content={lesson.assignment.prompt} inline />
+                </p>
+              )}
               <button
                 className="button secondary small"
                 onClick={() => {
@@ -292,12 +299,18 @@ function Reader({ lesson, track }: { lesson: Lesson; track: Track }) {
               </button>
               <details>
                 <summary>Review the worked solution</summary>
-                <p>
-                  <MarkdownRenderer
-                    content={lesson.assignment.solution}
-                    inline
-                  />
-                </p>
+                {hasBlocks(lesson.assignment.solution) ? (
+                  <div className="lesson-assignment-body">
+                    <MarkdownRenderer content={lesson.assignment.solution} />
+                  </div>
+                ) : (
+                  <p>
+                    <MarkdownRenderer
+                      content={lesson.assignment.solution}
+                      inline
+                    />
+                  </p>
+                )}
               </details>
             </section>
           ) : null}

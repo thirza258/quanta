@@ -2,7 +2,7 @@
 
 The trading simulator's computation, in C++17: the generated market and the original six-path generator, the execution engine with its exact decimal ledger, and the per-bar desk analytics. The API loads it in-process as a shared library through `backend/quanta/engine` (ctypes, so no Python build dependency). It replaced Python and numpy implementations, and it reproduces them to the cent and the character: runs stored before the port replay against the same bars and settle to the same balances, reasons and identifiers.
 
-It also holds a limit order book and matching engine (`src/orderbook.cpp`, the `qs_book_*` functions), separate from the paper-trading engine and specified in [docs/ORDER_BOOK.md](../../docs/ORDER_BOOK.md).
+It also holds a limit order book and matching engine (`src/orderbook.cpp`, the `qs_book_*` functions), separate from the paper-trading engine and specified in [docs/ORDER_BOOK.md](../../docs/ORDER_BOOK.md). The market simulator's call-auction uncross is here too (`src/auction.cpp`, `qs_auction_uncross`).
 
 ## Build and test
 
@@ -38,8 +38,10 @@ make replay CORPUS=/tmp/engine.corpus   # byte-identical responses, under ASan +
 | `src/numeric.cpp`, `libm.cpp` | numpy's summation orders, CPython's `round(x, 2)`, and run-time C library calls. |
 | `src/parallel.hpp` | Deterministic `parallel_for` over independent tasks. |
 | `src/orderbook.cpp` | The limit order book: price-time or pro-rata matching, market, limit, IOC, FOK, post-only, stop, stop-limit, iceberg, hidden, primary-peg and midpoint-peg orders, per-participant cash and inventory, a cap of 10 000 fills per event, and a replayable binary event log. A book is a handle its caller owns; one handle must not be used on two threads at once. |
+| `src/auction.cpp` | Call-auction uncrossing: the clearing price by volume, imbalance, pressure and reference, price-time allocation, prints and residual (`qs_auction_uncross`). Python's `quanta/domain/marketsim/auction.py` keeps the reference implementation it is tested against. |
 | `tests/test_main.cpp` | Hand-calculated fixtures, invalid-input refusals, serial/parallel equality for 1-32 workers. |
 | `tests/test_orderbook.cpp` | The order book: every order type and lifecycle path, each rejection reason, the L1/L2/L3 views, hand-worked pro-rata allocations, the fill cap, pegged orders and their re-pricing, the event log and the C interface's buffer rules. |
+| `tests/test_auction.cpp` | The uncross: the hand-worked books of each rule, market orders, empty and one-sided books, the largest inputs, refusals and the C interface. |
 | `tests/replay.cpp` | Replays a recorded corpus of engine calls. |
 | `bench/bench.cpp` | Paired benchmark. |
 

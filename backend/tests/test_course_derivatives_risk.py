@@ -1,4 +1,4 @@
-# ruff: noqa: E731, F841 - reference computations are copied verbatim from the reviewed drafts
+# ruff: noqa: E702, E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
 """Independent recomputation of the derivatives-risk lessons (28.1-28.9).
 
 Each expected figure is computed from its definition with numpy or scipy, not copied from the
@@ -40,7 +40,34 @@ def _independent_28_1():
     theta_p = -S * norm.pdf(d1) * vol / (2 * np.sqrt(T)) + r * K * np.exp(-r * T) * norm.cdf(-d2)
     iv = brentq(lambda v: call(S, v) - 5.0, 1e-4, 4.0, xtol=1e-14)
     n = -10000
+
+    # Fat-tailed market: a 0.75/0.25 mixture of lognormal terminal laws with variances 0.02 and 0.10.
+    def euro(k, v, kind):
+        a = (np.log(S / k) + (r - q + 0.5 * v * v) * T) / (v * np.sqrt(T))
+        b = a - v * np.sqrt(T)
+        if kind == "call":
+            return S * np.exp(-q * T) * norm.cdf(a) - k * np.exp(-r * T) * norm.cdf(b)
+        return k * np.exp(-r * T) * norm.cdf(-b) - S * np.exp(-q * T) * norm.cdf(-a)
+
+    weights, variances = np.array([0.75, 0.25]), np.array([0.02, 0.10])
+
+    def mixed(k, kind):
+        return float(sum(w * euro(k, np.sqrt(s2), kind) for w, s2 in zip(weights, variances)))
+
+    def iv_of(price, k, kind):
+        return brentq(lambda v: euro(k, v, kind) - price, 1e-4, 3.0, xtol=1e-14)
+
+    m105, m80, m125, m100 = mixed(105.0, "call"), mixed(80.0, "put"), mixed(125.0, "call"), mixed(100.0, "call")
     return {
+        "Fat tails: 105 call worth:": m105,
+        "Fat tails: BSM 105 call at 20% minus true value:": c - m105,
+        "Fat tails: 80 put worth:": m80,
+        "Fat tails: BSM 80 put at 20%:": euro(80.0, vol, "put"),
+        "Fat tails: 125 call worth:": m125,
+        "Fat tails: BSM 125 call at 20%:": euro(125.0, vol, "call"),
+        "Fat tails: implied vol K=80 percent:": iv_of(m80, 80.0, "put") * 100,
+        "Fat tails: implied vol K=100 percent:": iv_of(m100, 100.0, "call") * 100,
+        "Fat tails: implied vol K=125 percent:": iv_of(m125, 125.0, "call") * 100,
         "d1:": d1,
         "d2:": d2,
         "Call price:": c,
@@ -106,6 +133,32 @@ def _independent_28_2():
                 values = np.maximum(values, K - S * np.exp(np.arange(-i, i + 1) * dx))
         return values[0], pu, pm, pd
 
+    def stretched(N, lam, american):
+        # The same moment-matched trinomial lattice with spacing lam * vol * sqrt(dt), any lam.
+        dt = T / N
+        dx = lam * vol * np.sqrt(dt)
+        nu = r - 0.5 * vol**2
+        m2 = (vol**2 * dt + (nu * dt) ** 2) / dx**2
+        pu, pd, pm = 0.5 * (m2 + nu * dt / dx), 0.5 * (m2 - nu * dt / dx), 1 - m2
+        values = np.maximum(K - S * np.exp(np.arange(-N, N + 1) * dx), 0.0)
+        for i in range(N - 1, -1, -1):
+            values = np.exp(-r * dt) * (pu * values[2:] + pm * values[1:-1] + pd * values[:-2])
+            if american:
+                values = np.maximum(values, K - S * np.exp(np.arange(-i, i + 1) * dx))
+        return values[0], pm
+
+    bad30, pm_bad = stretched(30, 0.9, False)
+    factor = np.exp(-r * T / 30) * (2 * pm_bad - 1)
+    failure = {
+        "Unstable tree European put N=30:": bad30,
+        "Unstable tree European put N=31:": stretched(31, 0.9, False)[0],
+        "Unstable tree European put N=60:": stretched(60, 0.9, False)[0],
+        "Unstable tree American put N=30:": stretched(30, 0.9, True)[0],
+        "Unstable tree American put N=31:": stretched(31, 0.9, True)[0],
+        "Alternating-pattern factor per step:": factor,
+        "Alternating-pattern growth over 30 steps:": abs(factor) ** 30,
+    }
+
     e50, info_e = tree(50, False)
     e49, _ = tree(49, False)
     e24, _ = tree(24, False)
@@ -134,6 +187,7 @@ def _independent_28_2():
         "Trinomial p_mid:": t30[2],
         "Trinomial European put N=30:": t30[0],
         "Trinomial American put N=30:": trinomial(30, True)[0],
+        **failure,
     }
 
 
@@ -237,6 +291,23 @@ def _independent_28_3():
     for k in (90.0, 100.0, 110.0):
         out[f"Semi-analytic implied vol K={k:.0f} percent:"] = implied(heston(k), k) * 100
     out["MC minus reference at K=100 in standard errors:"] = (atm.mean() - heston(100.0)) / se
+
+    # Quote error at K = 100: only the middle price of the strike stencil carries it.
+    def dupire(err, step):
+        ct = (price(100.0, 0.51) - price(100.0, 0.49)) / 0.02
+        ck = (price(100.0 + step, 0.5) - price(100.0 - step, 0.5)) / (2 * step)
+        stencil = np.array([price(100.0 - step, 0.5), price(100.0, 0.5) + err, price(100.0 + step, 0.5)])
+        ckk = float(np.dot(stencil, [1.0, -2.0, 1.0])) / step**2
+        return ckk, (np.sqrt((ct + r * 100.0 * ck) / (0.5 * 100.0**2 * ckk)) if ckk > 0 else float("nan"))
+
+    vega_atm = S * norm.pdf(d1) * np.sqrt(0.5)
+    out["Quote error 0.01 in vol points:"] = 0.01 / (vega_atm / 100)
+    out["Error +0.01: d2C/dK2:"] = dupire(0.01, 1.0)[0]
+    out["Error +0.01: local vol percent:"] = dupire(0.01, 1.0)[1] * 100
+    out["Error -0.01: local vol percent:"] = dupire(-0.01, 1.0)[1] * 100
+    out["Error +0.014: d2C/dK2:"] = dupire(0.014, 1.0)[0]
+    out["Strike step 5, no error: local vol percent:"] = dupire(0.0, 5.0)[1] * 100
+    out["Strike step 5, error +0.01: local vol percent:"] = dupire(0.01, 5.0)[1] * 100
     return out
 
 
@@ -313,6 +384,50 @@ def _independent_28_4():
     out["Butterfly K=130, good slice:"] = svi_fly(130.0, good)
     out["Total variance k=-0.4, T=0.5:"] = svi(-0.4, *short)
     out["Total variance k=-0.4, T=1:"] = svi(-0.4, *good)
+
+    # Beta = 1 refit of the same smile: root-find alpha on the at-the-money vol, rho on the skew.
+    from scipy.optimize import brentq
+
+    def vol_at(f, k, a, b, rh):
+        x = np.log(f / k)
+        fk = (f * k) ** ((1 - b) / 2)
+        z = 0.4 / a * fk * x
+        ratio = 1.0 if abs(z) < 1e-12 else z / np.log((np.sqrt(1 - 2 * rh * z + z * z) + z - rh) / (1 - rh))
+        head = a / (fk * (1 + (1 - b) ** 2 * x**2 / 24 + (1 - b) ** 4 * x**4 / 1920))
+        tail = (1 - b) ** 2 * a**2 / (24 * fk**2) + rh * b * 0.4 * a / (4 * fk) + (2 - 3 * rh**2) * 0.16 / 24
+        return head * ratio * (1 + tail * T)
+
+    atm = vol_at(F, F, 2.0, 0.5, -0.3)
+    skew = vol_at(F, 90.0, 2.0, 0.5, -0.3) - vol_at(F, 110.0, 2.0, 0.5, -0.3)
+
+    def alpha_for(rh):
+        return brentq(lambda a: vol_at(F, F, a, 1.0, rh) - atm, 1e-4, 5.0, xtol=1e-15)
+
+    rho1 = brentq(lambda rh: vol_at(F, 90.0, alpha_for(rh), 1.0, rh) - vol_at(F, 110.0, alpha_for(rh), 1.0, rh) - skew, -0.99, 0.5, xtol=1e-15)
+    alpha1 = alpha_for(rho1)
+    strikes = np.array([80.0, 90.0, 100.0, 110.0, 120.0])
+
+    def delta(a, b, rh, comove):
+        da = rh * 0.4 * 0.5 / F**b if comove else 0.0
+        up, dn = vol_at(F + 0.5, 100.0, a + da, b, rh), vol_at(F - 0.5, 100.0, a - da, b, rh)
+
+        def price(f, v):
+            # Undiscounted Black call at T = 1, where the total standard deviation is v.
+            return f * norm.cdf(np.log(f / 100.0) / v + v / 2) - 100.0 * norm.cdf(np.log(f / 100.0) / v - v / 2)
+
+        return price(F + 0.5, up) - price(F - 0.5, dn)
+
+    out["Beta 1 refit rho:"] = rho1
+    out["Beta 1 refit alpha:"] = alpha1
+    out["Largest vol gap K=80 to 120, points:"] = 100 * max(abs(vol_at(F, k, alpha1, 1.0, rho1) - vol_at(F, k, 2.0, 0.5, -0.3)) for k in strikes)
+    out["Fixed-alpha delta K=100, beta 0.5:"] = delta(2.0, 0.5, -0.3, False)
+    out["Fixed-alpha delta K=100, beta 1:"] = delta(alpha1, 1.0, rho1, False)
+    out["Co-moved delta K=100, beta 0.5:"] = delta(2.0, 0.5, -0.3, True)
+    out["Co-moved delta K=100, beta 1:"] = delta(alpha1, 1.0, rho1, True)
+    out["ATM vol at F=90, alpha fixed, beta 0.5:"] = 100 * vol_at(90.0, 90.0, 2.0, 0.5, -0.3)
+    out["ATM vol at F=90, alpha fixed, beta 1:"] = 100 * vol_at(90.0, 90.0, alpha1, 1.0, rho1)
+    out["ATM vol at F=90, alpha co-moved, beta 0.5:"] = 100 * vol_at(90.0, 90.0, 2.0 + (-0.3) * 0.4 * (-10.0) / F**0.5, 0.5, -0.3)
+    out["ATM vol at F=90, alpha co-moved, beta 1:"] = 100 * vol_at(90.0, 90.0, alpha1 + rho1 * 0.4 * (-10.0) / F, 1.0, rho1)
     return out
 
 
@@ -347,7 +462,15 @@ def _independent_28_5():
         d2 = (np.log(S / K) + (r - 0.5 * vol**2) * tau) / (vol * np.sqrt(tau))
         return np.exp(-r * tau) * norm.cdf(d2), np.exp(-r * tau) * norm.pdf(d2) / (S * vol * np.sqrt(tau))
 
+    v92 = knock_out(92.0, H)
+    d92 = knock_out(92.5, H) - knock_out(91.5, H)
     return {
+        "Gap scenario: knock-out at S = H + 2:": v92,
+        "Gap scenario: delta at S = H + 2:": d92,
+        "Gap scenario: unwind at the barrier, P&L per option:": v92 - (92.0 - 90.0) * d92,
+        "Gap scenario: gap to S = H - 5, P&L per option:": v92 - (92.0 - 85.0) * d92,
+        "Gap scenario: gap loss over the option's value:": ((92.0 - 85.0) * d92 - v92) / v92,
+        "Gap scenario: one-day move in standard deviations:": np.log(85.0 / 92.0) * np.sqrt(252) / vol,
         "Vanilla call:": call(S, K, T, vol),
         "Down-and-in call:": knock_in(S, H),
         "Down-and-out call:": knock_out(S, H),
@@ -403,7 +526,39 @@ def _independent_28_6():
     euler = disc * np.maximum(S * np.prod(1 + r * dt + vol * np.sqrt(dt) * z, axis=1) - K, 0.0)
     pw = disc * (st > K) * st / S
     lr = eu * np.sqrt(dt) * z.sum(axis=1) / (S * vol * T)
+
+    # Down-and-out call, barrier 90: checked at the 12 fixings, and with the Brownian-bridge factor.
+    H = 90.0
+    logs = np.c_[np.full(npath, np.log(S)), x] - np.log(H)
+    above = (logs[:, 1:] > 0).all(axis=1)
+    crossing = np.exp(-2 * logs[:, :-1] * logs[:, 1:] / (vol**2 * dt))
+    bridge_surv = np.where(above, np.prod(1 - np.where(above[:, None], crossing, 0.0), axis=1), 0.0)
+    naive, bridged = eu * above, eu * bridge_surv
+    diff = naive - bridged
+    lam = (r + 0.5 * vol**2) / vol**2
+
+    def knock_in(h):
+        y = np.log(h * h / (S * K)) / (vol * np.sqrt(T)) + lam * vol * np.sqrt(T)
+        return S * (h / S) ** (2 * lam) * norm.cdf(y) - K * disc * (h / S) ** (2 * lam - 2) * norm.cdf(y - vol * np.sqrt(T))
+
+    call = S * norm.cdf(d1) - K * disc * norm.cdf(d1 - vol * np.sqrt(T))
+    closed = call - knock_in(H)
+
+    def se(a):
+        return a.std(ddof=1) / np.sqrt(npath)
+
     return {
+        "Down-and-out, barrier checked at 12 fixings:": naive.mean(),
+        "Down-and-out, 12 fixings, standard error:": se(naive),
+        "Down-and-out, Brownian-bridge correction:": bridged.mean(),
+        "Down-and-out, bridge, standard error:": se(bridged),
+        "Down-and-out, closed form, continuous:": closed,
+        "Fixings estimate minus closed form, in standard errors:": (naive.mean() - closed) / se(naive),
+        "Bridge estimate minus closed form, in standard errors:": (bridged.mean() - closed) / se(bridged),
+        "Fixings minus bridge, same paths:": diff.mean(),
+        "Fixings minus bridge, standard error:": se(diff),
+        "Fixings minus bridge, in standard errors:": diff.mean() / se(diff),
+        "Closed form at the monthly shifted barrier:": call - knock_in(H * np.exp(-0.5826 * vol * np.sqrt(dt))),
         "Black-Scholes call:": S * norm.cdf(d1) - K * disc * norm.cdf(d1 - vol * np.sqrt(T)),
         "Geometric Asian, exact:": geo,
         "Arithmetic Asian, plain estimate:": y.mean(),
@@ -449,8 +604,21 @@ def _independent_28_7():
     A = tau * P[1:].sum()
     S = (P[0] - P[-1]) / A
     payer = N * A * black(S, K, 1.0, 0.25, 1)
-    vn = brentq(lambda x: bach(S, K, 1.0, x, 1) - payer / (N * A), 1e-5, 0.05)
+    vn = brentq(lambda x: bach(S, K, 1.0, x, 1) - payer / (N * A), 1e-5, 0.05, xtol=1e-16)
+    low = S - 0.01
+    held_normal = N * A * bach(low, K, 1.0, vn, 1)
+    held_black = N * A * black(low, K, 1.0, 0.25, 1)
+    d_black = norm.cdf((np.log(S / K) + 0.5 * 0.25**2) / 0.25)
+    d_normal = norm.cdf((S - K) / vn)
     return {
+        "Forward swap rate after the fall, percent:": 100 * low,
+        "Payer after the fall, normal vol held:": held_normal,
+        "Payer after the fall, Black vol held at 25%:": held_black,
+        "Black mark too low by, percent:": 100 * (held_normal - held_black) / held_normal,
+        "Black vol that matches, percent:": 100 * brentq(lambda v: N * A * black(low, K, 1.0, v, 1) - held_normal, 0.01, 1.0, xtol=1e-14),
+        "Black delta of the payer:": d_black,
+        "Bachelier delta of the payer:": d_normal,
+        "Hedge gap per basis point:": N * A * (d_black - d_normal) * 1e-4,
         "Discount factor 2y:": P[1],
         "Discount factor 3y:": P[2],
         "Discount factor 4y:": P[3],
@@ -525,7 +693,21 @@ def _independent_28_8():
     stock = book * d0 - n2 * dd2
     up_h = -book * (call(S0 + move, t1, vol, K)[0] - prem) + n2 * (call(S0 + move, 0.5 - 1 / 252, vol, 105.0)[0] - c2) + stock * move
     gap = call(108.0, t1, vol, K)
+
+    # Student t(4) daily returns with the same variance: quantile and tail from scipy.stats.t.
+    from scipy.stats import t as student
+
+    q995 = student.ppf(0.995, 4)
+    move_t = q995 / np.sqrt(2.0) * vol * S0 / np.sqrt(252)
+    tail = 2 * student.sf(norm.ppf(0.995) * np.sqrt(2.0), 4)
     return {
+        "t(4) 99.5% quantile:": q995,
+        "One-day 99% move under t(4):": move_t,
+        "Delta-gamma loss under t(4):": 0.5 * book * g0 * move_t**2,
+        "Full revaluation P&L under t(4), up:": -book * (call(S0 + move_t, t1, vol, K)[0] - prem) + book * d0 * move_t,
+        "Full revaluation P&L under t(4), down:": -book * (call(S0 - move_t, t1, vol, K)[0] - prem) - book * d0 * move_t,
+        "Chance a t(4) day exceeds the normal 99% move, percent:": 100 * tail,
+        "Expected exceedances per 252 days, t(4):": 252 * tail,
         "Call premium:": prem,
         "Delta:": d0,
         "Gamma:": g0,
@@ -615,7 +797,14 @@ def _independent_28_9():
     cost = 0.0025 * (np.abs(trades) * path[:, 1:nh] * tt[1:nh]).sum(axis=1)
     pnl = g[0] + (D * (np.exp(q * dth) * path[:, 1:] * tt[1:] - path[:, :-1] * tt[:-1])).sum(axis=1) - np.maximum(path[:, -1] - K, 0) * tt[-1]
     vol_l = vol * np.sqrt(1 + np.sqrt(2 / np.pi) * 0.005 / (vol * np.sqrt(dth)))
+    # Expected hedged P&L of the short call if the paths realize 30%: E[discounted payoff] = BSM(30%).
+    c30 = bsm(S, K, T, 0.30)[0]
     return {
+        "BSM call at 30%:": c30,
+        "Expected hedged P&L at 30% realized:": g[0] - c30,
+        "Expected loss over the premium, percent:": 100 * (c30 - g[0]) / g[0],
+        "Expected loss over the N=50 tree error:": (c30 - g[0]) / abs(c50 - g[0]),
+        "Expected loss in MC standard errors:": (c30 - g[0]) / se,
         "BSM call:": g[0],
         "BSM put:": g[1],
         "Analytic delta:": g[2],

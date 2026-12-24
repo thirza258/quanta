@@ -36,7 +36,9 @@ These are derivatives per unit of $S$, per 1.00 of volatility, per year and per 
 
 **Theta pays for gamma.** Substitute the Greeks into the pricing equation: $\Theta+\tfrac12\sigma^2S^2\Gamma+(r-q)S\Delta-rV=0$ holds for every European option and every portfolio of them. With $r=q=0$ it reads $\Theta=-\tfrac12\sigma^2S^2\Gamma$. Over a short interval, a delta-hedged option earns about $\tfrac12\Gamma S^2\big[(\delta S/S)^2-\sigma^2\delta t\big]$, where $\delta S$ is the stock's move. A short-option book collects theta and wins when realized moves are smaller than $\sigma$ implies. When they are larger, it loses, and the loss grows with the square of the move. Lesson 28.8 adds this term up over a hedging horizon.
 
-**Implied volatility.** Every input except $\sigma$ is observable, and the price rises strictly with $\sigma$ because vega is positive. A call quote strictly inside the no-arbitrage bounds $\max(Se^{-qT}-Ke^{-rT},0)<C<Se^{-qT}$ therefore maps to exactly one implied volatility $\sigma_{\text{imp}}$. Newton's update $\sigma_{n+1}=\sigma_n-\big(C(\sigma_n)-C_{\text{mkt}}\big)/\nu(\sigma_n)$ converges quadratically near the root. It fails where vega is tiny, deep in or out of the money or close to expiry, because a small price error then demands a huge step. Bisection on a bracket cannot fail; it is only slower. When implied volatility differs across strikes, the constant-$\sigma$ assumption is wrong somewhere; Lessons 28.3 and 28.4 model that smile.""",
+**Implied volatility.** Every input except $\sigma$ is observable, and the price rises strictly with $\sigma$ because vega is positive. A call quote strictly inside the no-arbitrage bounds $\max(Se^{-qT}-Ke^{-rT},0)<C<Se^{-qT}$ therefore maps to exactly one implied volatility $\sigma_{\text{imp}}$. Newton's update $\sigma_{n+1}=\sigma_n-\big(C(\sigma_n)-C_{\text{mkt}}\big)/\nu(\sigma_n)$ converges quadratically near the root. It fails where vega is tiny, deep in or out of the money or close to expiry, because a small price error then demands a huge step. Bisection on a bracket cannot fail; it is only slower. When implied volatility differs across strikes, the constant-$\sigma$ assumption is wrong somewhere; Lessons 28.3 and 28.4 model that smile.
+
+**Evidence.** Theoretical model: every figure in the worked example is the Black–Scholes–Merton formula evaluated at fictional inputs, and the fat-tailed market in the workflow is a synthetic example constructed for illustration. Nothing here is estimated from market data.""",
         "case": r"""Cedar Capital's options desk marks a European call and put on its running underlying: $S=100$, strike $K=105$, $T=0.5$ years, $\sigma=20\%$, $r=3\%$ continuously compounded and no dividend yield.
 
 **Step 1: the two standardized distances.** The log-moneyness is $\ln(100/105)=-0.048790$ and the drift term is $(0.03+0.02)\times0.5=0.025$. The volatility over the life is $\sigma\sqrt{T}=0.141421$, so $d_1=(-0.048790+0.025)/0.141421=-0.1682$ and $d_2=-0.1682-0.1414=-0.3096$. The normal probabilities are $N(d_1)=0.4332$ and $N(d_2)=0.3784$.
@@ -108,6 +110,8 @@ print(option.impliedVolatility(5.00, process))
 - **Discrete dividends.** A single stock pays discrete dividends, not a yield. A yield is a reasonable approximation for an index, but a single stock needs its dividends modeled explicitly, and early exercise matters for American calls just before an ex-date.
 - **Local Greeks.** Delta and gamma describe small moves at a fixed volatility. Step 6 showed the error for a 10-point move, and a crash usually brings a volatility jump as well.
 - **Constant $\sigma$.** Real smiles make Greeks depend on how volatility moves with spot: sticky strike or sticky delta (Lesson 28.3).
+
+**When the model fails.** The formula assumes one lognormal distribution with a known $\sigma$. Construct a market with fatter tails: the volatility for the next six months is drawn once, at the start, and is 14.14% with risk-neutral probability 0.75 or 31.62% with probability 0.25, so the average variance is still 0.04, the square of 20%. Each price in this market is the probability-weighted average of two Black–Scholes–Merton prices. The 105 call is worth 3.7852, so the case's 4.178 at 20% overstates it by 0.3931. The wings go the other way: the 80 put is worth 0.3824 against a formula price of 0.2383 at 20%, and the 125 call 0.6429 against 0.4894. A desk that sells those wings at the formula price sells them too cheaply. The diagnostic is the one that ends the Principle: solve for implied volatility strike by strike. This market quotes 22.08% at 80, 18.52% at 100 and 21.35% at 125, a smile that no single $\sigma$ can produce. A risk report built on one $\sigma$ inherits the error, because it computes the Greeks of the wings at the wrong volatility. Lessons 28.3 and 28.4 model the smile instead.
 
 **What to report.** Report each price with all of its inputs: spot, strike, $T$ with its day count, $r$ with its compounding, $q$, and the source of $\sigma$. Give the Greeks in named units, and give position totals beside full-revaluation scenarios. Show implied volatility with the quote and the bracket it was solved on.""",
         "formula": 'C=Se^{-qT}N(d_1)-Ke^{-rT}N(d_2),\\quad d_{1,2}=\\frac{\\ln(S/K)+(r-q\\pm\\frac12\\sigma^2)T}{\\sigma\\sqrt{T}},\\quad C-P=Se^{-qT}-Ke^{-rT},\\quad \\Theta+\\tfrac12\\sigma^2S^2\\Gamma+(r-q)S\\Delta-rV=0',
@@ -212,7 +216,44 @@ for move in [-10.0, 10.0]:
     full = n * (call_price(S + move, K, T, vol, r, q) - c)
     approx = n * (delta_c * move + 0.5 * gamma * move * move)
     print(f"Full repricing P&L for {move:+.0f}:", f"{full:.0f}")
-    print(f"Delta-gamma P&L for {move:+.0f}:", f"{approx:.0f}")""",
+    print(f"Delta-gamma P&L for {move:+.0f}:", f"{approx:.0f}")
+
+# When the model fails: a fat-tailed market. The volatility for the six months is drawn once, at the
+# start: sqrt(0.02) with probability 0.75 or sqrt(0.10) with probability 0.25 (average variance 0.04).
+def mix_price(k, cp):
+    lo = sqrt(0.02)
+    hi = sqrt(0.10)
+    if cp > 0:
+        return 0.75 * call_price(S, k, T, lo, r, q) + 0.25 * call_price(S, k, T, hi, r, q)
+    return 0.75 * put_price(S, k, T, lo, r, q) + 0.25 * put_price(S, k, T, hi, r, q)
+
+# Black-Scholes implied volatility of a call (cp = 1) or put (cp = -1) price, by bisection.
+def implied(price, k, cp):
+    lo = 0.01
+    hi = 1.0
+    for i in range(50):
+        mid = 0.5 * (lo + hi)
+        model = call_price(S, k, T, mid, r, q)
+        if cp < 0:
+            model = put_price(S, k, T, mid, r, q)
+        if model > price:
+            hi = mid
+        else:
+            lo = mid
+    return 0.5 * (lo + hi)
+
+c105 = mix_price(105.0, 1)
+p80 = mix_price(80.0, -1)
+c125 = mix_price(125.0, 1)
+print("Fat tails: 105 call worth:", f"{c105:.4f}")
+print("Fat tails: BSM 105 call at 20% minus true value:", f"{call_price(S, 105.0, T, 0.20, r, q) - c105:.4f}")
+print("Fat tails: 80 put worth:", f"{p80:.4f}")
+print("Fat tails: BSM 80 put at 20%:", f"{put_price(S, 80.0, T, 0.20, r, q):.4f}")
+print("Fat tails: 125 call worth:", f"{c125:.4f}")
+print("Fat tails: BSM 125 call at 20%:", f"{call_price(S, 125.0, T, 0.20, r, q):.4f}")
+print("Fat tails: implied vol K=80 percent:", f"{implied(p80, 80.0, -1) * 100:.2f}")
+print("Fat tails: implied vol K=100 percent:", f"{implied(mix_price(100.0, 1), 100.0, 1) * 100:.2f}")
+print("Fat tails: implied vol K=125 percent:", f"{implied(c125, 125.0, 1) * 100:.2f}")""",
         "expected": None,
         "task": "Cedar's desk now marks an index option with a dividend yield: S = 100, K = 95, T = 0.75 years, σ = 25%, r = 3% and q = 2%, both continuously compounded. Compute d1, d2, the call and put prices, and check put–call parity. Compute the call and put deltas, gamma, vega per volatility point, call theta per year and per calendar day, and call rho per 1%. Verify that Θ + ½σ²S²Γ + (r − q)SΔ − rV = 0 term by term. Then recover the implied volatility from a call quote of 12.00. Finally, explain why the call delta minus the put delta is no longer 1, and what the theta–gamma identity says a delta-hedged long call position must earn to break even.",
         "solution": "d1 = [ln(100/95) + (0.03 − 0.02 + 0.03125) × 0.75]/(0.25√0.75) = (0.051293 + 0.030938)/0.216506 = 0.3798, and d2 = 0.3798 − 0.2165 = 0.1633. The call is 100e^(−0.015)N(0.3798) − 95e^(−0.0225)N(0.1633) = 11.3632, and the put is 5.7383. Parity: C − P = 5.6248 = 100e^(−0.015) − 95e^(−0.0225) = 98.5112 − 92.8864. Greeks: call delta e^(−0.015)N(d1) = 0.6383, put delta −0.3468, gamma 0.01689, vega 0.3167 per volatility point, call theta −5.5752 per year (−0.0153 per calendar day), call rho 0.3935 per 1%. Pricing equation: −5.5752 + ½(0.0625)(10,000)(0.01689) + (0.01)(100)(0.6383) − 0.03(11.3632) = −5.5752 + 5.2778 + 0.6383 − 0.3409 = 0.0000. Bisection or Newton on a quote of 12.00 gives an implied volatility of 27.0065%. The deltas differ by e^(−qT) = 0.9851, not 1: the call-minus-put position is a forward on a dividend-paying stock, and it replicates with e^(−qT) shares because reinvested dividends grow that holding to one share by expiry. The identity says that theta, net of the drift and financing terms, is −5.5752 + 0.6383 − 0.3409 = −5.2778 a year at the current spot, so the hedged long call loses 5.2778 a year, exactly ½σ²S²Γ. It breaks even only if the realized variance of the stock's returns matches the 25% volatility it was priced at, since the gamma term ½σ²S²Γ is what moves of that size pay back.",
@@ -255,7 +296,9 @@ The assumption carries all the weight. Extrapolating between an even and an odd 
 
 **Trinomial trees.** Let the log price move by $+\Delta x$, $0$ or $-\Delta x$ in each step, with probabilities chosen so that the step's mean is $\nu\Delta t$ and its second moment is $\sigma^2\Delta t+\nu^2\Delta t^2$, where $\nu=r-q-\tfrac12\sigma^2$:
 $$p_u=\tfrac12\Big[\tfrac{\sigma^2\Delta t+\nu^2\Delta t^2}{\Delta x^2}+\tfrac{\nu\Delta t}{\Delta x}\Big],\quad p_d=\tfrac12\Big[\tfrac{\sigma^2\Delta t+\nu^2\Delta t^2}{\Delta x^2}-\tfrac{\nu\Delta t}{\Delta x}\Big],\quad p_m=1-\tfrac{\sigma^2\Delta t+\nu^2\Delta t^2}{\Delta x^2}.$$
-Write $\Delta x=\lambda\sigma\sqrt{\Delta t}$. Boyle (1988) used a three-jump lattice with a stretch parameter of this kind and extended it to two state variables. The usual choice $\lambda=\sqrt3$ gives $p_m\approx\tfrac23$. All three probabilities must be non-negative. In particular $p_m\ge0$ needs $\Delta x^2\ge\sigma^2\Delta t+\nu^2\Delta t^2$, so $\lambda$ must be at least about 1. A trinomial tree is an explicit finite-difference scheme written as a lattice. A negative probability is that scheme's instability, and errors are then amplified rather than damped. The extra branch adds freedom rather than raw accuracy: you can place nodes on a barrier or strike, and mean-revert a short rate. Hull and White (1994) built their single-factor short-rate trees this way, which is the subject of Lesson 30.5.""",
+Write $\Delta x=\lambda\sigma\sqrt{\Delta t}$. Boyle (1988) used a three-jump lattice with a stretch parameter of this kind and extended it to two state variables. The usual choice $\lambda=\sqrt3$ gives $p_m\approx\tfrac23$. All three probabilities must be non-negative. In particular $p_m\ge0$ needs $\Delta x^2\ge\sigma^2\Delta t+\nu^2\Delta t^2$, so $\lambda$ must be at least about 1. A trinomial tree is an explicit finite-difference scheme written as a lattice. A negative probability is that scheme's instability, and errors are then amplified rather than damped. The extra branch adds freedom rather than raw accuracy: you can place nodes on a barrier or strike, and mean-revert a short rate. Hull and White (1994) built their single-factor short-rate trees this way, which is the subject of Lesson 30.5.
+
+**Evidence.** Theoretical model: the trees are numerical approximations to the Black–Scholes–Merton model, evaluated at fictional inputs and checked against its closed form and against finer trees, and the unstable tree in the workflow is a synthetic numerical experiment. No figure comes from market data.""",
         "case": r"""Cedar Capital's options desk prices a one-year at-the-money put: $S=K=100$, $T=1$, $\sigma=25\%$, $r=3\%$ continuously compounded and no dividends. The closed-form European value from Lesson 28.1 is 8.3930.
 
 **Step 1: tree parameters.** With $N=50$, $\Delta t=0.02$, so $u=e^{0.25\sqrt{0.02}}=1.035988$ and $d=0.965262$. Then $p=(e^{0.0006}-d)/(u-d)=0.499648$. It sits just below one half because the log drift $r-\tfrac12\sigma^2=-0.00125$ is slightly negative.
@@ -304,6 +347,8 @@ The 20,000-step value agrees with the Step 4 extrapolation to 0.0001. In QuantLi
 - **Discrete cash dividends.** Subtracting the dividend from every node after the ex-date stops the tree recombining. The usual fix is to build the tree on the stock price minus the present value of the dividends, or to accept a non-recombining step.
 - **Barriers between nodes.** A barrier that does not lie on a node gives large, erratic errors; Lesson 28.5 corrects for discrete monitoring.
 - **Cost.** A tree costs $O(N^2)$. For American options on many strikes, a finite-difference solver or a vectorized tree is cheaper than refining a loop.
+
+**When the model fails.** Step 6 rejected the $\lambda=0.9$ tree before it priced anything. Price it anyway. With 30 steps the European put comes out at −8,146.71, with 31 steps at 11,602.16, and with 60 steps at −418,625,770. The negative middle probability is the cause. One backward step multiplies a pattern that alternates up and down from node to node by $e^{-r\Delta t}(2p_m-1)$, here −1.4677, so over 30 steps the jagged part of the put's payoff grows by a factor of 99,735 instead of being damped. Refining the grid makes the answer worse, which is the signature of instability; discretization error shrinks as $N$ grows. The American version hides the failure. Its max with the exercise value floors the 30-step price at 0.0000, which passes the checks that an American put is worth at least the European and at least its intrinsic value, and the 31-step price is 669.65. The probability check catches the failure before any pricing. So do a refinement sequence, whose prices should settle toward one value, and the European closed form, which the tree should approach.
 
 **What to report.** Give the tree type, $N$, the probabilities and the convergence evidence: two or three step counts of one parity and the extrapolated value. Give the early-exercise premium against the closed-form European, and the delta and gamma read from the tree.""",
         "formula": 'u=e^{\\sigma\\sqrt{\\Delta t}},\\quad d=\\frac1u,\\quad p=\\frac{e^{(r-q)\\Delta t}-d}{u-d},\\quad V_{i,j}=\\max\\Big\\{h(S_{i,j}),\\,e^{-r\\Delta t}\\big[pV_{i+1,j+1}+(1-p)V_{i+1,j}\\big]\\Big\\},\\quad P_{\\text{R}}=2P(2N)-P(N)',
@@ -439,7 +484,21 @@ print("Trinomial error N=30:", f"{tri[0] - bs:.4f}")
 print("Trinomial American put N=30:", f"{tri_am[0]:.4f}")
 dtt = T / 30
 nu = r - 0.5 * vol * vol
-print("p_mid with lambda 0.9:", f"{1 - (vol * vol * dtt + nu * nu * dtt * dtt) / (0.81 * vol * vol * dtt):.4f}")""",
+print("p_mid with lambda 0.9:", f"{1 - (vol * vol * dtt + nu * nu * dtt * dtt) / (0.81 * vol * vol * dtt):.4f}")
+
+# When the model fails: price the lambda = 0.9 tree anyway, and refine it.
+bad30 = tri_put(S, K, T, vol, r, 30, 0.9, False)
+bad31 = tri_put(S, K, T, vol, r, 31, 0.9, False)
+bad60 = tri_put(S, K, T, vol, r, 60, 0.9, False)
+print("Unstable tree European put N=30:", f"{bad30[0]:.2f}")
+print("Unstable tree European put N=31:", f"{bad31[0]:.2f}")
+print("Unstable tree European put N=60:", f"{bad60[0]:.0f}")
+print("Unstable tree American put N=30:", f"{tri_put(S, K, T, vol, r, 30, 0.9, True)[0]:.4f}")
+print("Unstable tree American put N=31:", f"{tri_put(S, K, T, vol, r, 31, 0.9, True)[0]:.2f}")
+# One backward step maps the alternating pattern (-1)^j to exp(-r dt) (2 p_mid - 1) (-1)^j.
+amp = exp(-r * dtt) * (2 * bad30[2] - 1)
+print("Alternating-pattern factor per step:", f"{amp:.4f}")
+print("Alternating-pattern growth over 30 steps:", f"{abs(amp) ** 30:.0f}")""",
         "expected": None,
         "task": 'Reprice with a shorter, more volatile and higher-rate setting: S = K = 100, T = 0.5 years, σ = 30%, r = 5% continuously compounded, no dividends. Report u, d and p for N = 50; the European put at N = 49 and N = 50 against Black–Scholes; the Richardson value from N = 24 and N = 48; the American put at N = 50, its Richardson value and the early-exercise premium against the closed-form European; the exercise boundary at t = 0.25; and the trinomial European and American puts at N = 30 with λ = √3. Then explain why the premium depends on r, and why an American call on this stock would carry no premium at all.',
         "solution": 'Δt = 0.01, so u = e^(0.03) = 1.030455, d = 0.970446 and p = (e^(0.0005) − d)/(u − d) = 0.500835. The Black–Scholes put is 7.1659. The CRR European put is 7.1240 at N = 50 (error −0.0419) and 7.2073 at N = 49 (error +0.0414); their average is 7.1657. Within the even parity, N = 24 gives 7.0789 and N = 48 gives 7.1222, so Richardson gives 2(7.1222) − 7.0789 = 7.1656. The American put is 7.3710 at N = 50; N = 24 gives 7.3464 and N = 48 gives 7.3701, so Richardson gives 7.3938, an early-exercise premium of 7.3938 − 7.1659 = 0.2280 against the closed form (0.2471 against the N = 50 European tree). At t = 0.25 the tree exercises at nodes at or below 76.34. The trinomial tree gives 7.0965 for the European and 7.3271 for the American put. The premium depends on r because exercising a put early delivers the strike sooner: the holder gains interest on K and gives up the remaining time value of the put, so higher rates push the boundary up and enlarge the premium. For a call on a stock with no dividends the comparison runs the other way: exercising pays K early and forfeits interest on it, and C ≥ S − Ke^(−rT) > S − K, so the call is always worth more alive and its American and European prices coincide.',
@@ -487,7 +546,9 @@ The **Feller condition** $2\kappa\theta\ge\xi^2$ keeps $v_t$ strictly positive. 
 - **Sticky strike.** Each strike keeps its implied volatility, and delta is the Black–Scholes delta at that volatility.
 - **Sticky moneyness**, often called sticky delta. The smile moves with spot, so the volatility at a fixed $K/F$ is fixed. Delta becomes $\Delta_{\text{BS}}+\nu\,\partial\sigma/\partial S$.
 
-The model decides which rule applies. A critique by Hagan and coauthors, discussed in Gatheral (2006), is that a local-volatility model predicts the smile shifts in the opposite direction to the underlying, which makes its hedges unstable; that argument motivates SABR in Lesson 28.4. In Heston the skew comes from the variance process, so the smile travels with spot, much as under sticky moneyness. The two models can match today's vanilla prices and still disagree about the **forward smile**. A local-volatility smile flattens as time passes, while a stochastic-volatility smile keeps regenerating its skew. They therefore price forward-starting options and barriers (Lesson 28.5) differently and give different deltas. Fitting today's vanillas does not identify the dynamics.""",
+The model decides which rule applies. A critique by Hagan and coauthors, discussed in Gatheral (2006), is that a local-volatility model predicts the smile shifts in the opposite direction to the underlying, which makes its hedges unstable; that argument motivates SABR in Lesson 28.4. In Heston the skew comes from the variance process, so the smile travels with spot, much as under sticky moneyness. The two models can match today's vanilla prices and still disagree about the **forward smile**. A local-volatility smile flattens as time passes, while a stochastic-volatility smile keeps regenerating its skew. They therefore price forward-starting options and barriers (Lesson 28.5) differently and give different deltas. Fitting today's vanillas does not identify the dynamics.
+
+**Evidence.** Mixed. The statement that out-of-the-money index puts trade at higher implied volatilities than out-of-the-money calls is a historical observation. The smile in Steps 1 to 3 of the example is synthetic, built from a chosen function. The Heston prices come from a synthetic experiment, a seeded Monte Carlo run, compared with the theoretical model's semi-analytic prices recorded from QuantLib, and the quote errors in the workflow are synthetic too. No parameter is calibrated to market data.""",
         "case": r"""Cedar Capital's options desk keeps the running underlying, $S=100$ and $r=3\%$ continuously compounded with no dividends, and studies two smiles: a fitted one, and one generated by a model.
 
 **Step 1: a known smile.** The desk's fitted surface is $\sigma(y)=0.20-0.10\,y+0.10\,y^2$, where $y=\ln(K/F_T)$ and $F_T=Se^{rT}$. At $T=0.5$ it gives implied volatilities of 21.35%, 20.15% and 19.26% at strikes 90, 100 and 110. Call prices on a grid come from Black–Scholes at these volatilities, so they are free of arbitrage by construction.
@@ -536,6 +597,8 @@ To calibrate, build one `ql.HestonModelHelper` per quoted option and call `model
 - **Extrapolating the surface** beyond the last liquid strike, where the formula is driven by an assumption rather than by data.
 - **Treating a vanilla fit as a model of dynamics.** Exotic prices and deltas inherit the forward smile, which today's vanilla prices do not pin down.
 - **Reading a few hundred paths as a smile.** As Step 5 showed, the implied volatility of a simulated price carries an error of about the standard error divided by vega.
+
+**When the model fails.** Dupire's formula assumes the call prices are exact and smooth. Change one input: let the six-month 100-strike price be 0.01 too high, an error of 0.036 volatility points. The second difference at $K=100$ falls from 0.0277 to 0.0077, and the local volatility there jumps from 20.1% to about 38%. An error of 0.01 the other way gives 15.3%. An error of 0.014 turns the second difference negative, −0.0003, which is a butterfly arbitrage, and no local volatility exists at that strike. A strike step of $\Delta K=5$ divides the effect of the same 0.01 error by 25, so the local volatility moves only from 20.2% to 20.5%. The coarser step has a cost of its own: it moves the error-free value from 20.1% to 20.2%. The positivity check on the denominator catches the 0.014 error but misses the 0.01 one, whose convexity is distorted but still positive. Comparing each strike with its neighbours catches both: one bad quote makes the local volatility zigzag from strike to strike, which a smooth smile never does. The cure is the Principle's: fit a smooth, arbitrage-free surface first, then differentiate it.
 
 **What to report.** State the surface source and smoothing method, the local-volatility grid and any clipping, and the Heston parameters with the calibration error and Feller check. For simulations, give the paths, steps, scheme, seed, standard error and the bias measured against the semi-analytic price.""",
         "formula": '\\sigma_{\\text{loc}}^2(K,T)=\\frac{\\partial_TC+(r-q)K\\,\\partial_KC+qC}{\\tfrac12K^2\\,\\partial_{KK}C},\\qquad dv_t=\\kappa(\\theta-v_t)\\,dt+\\xi\\sqrt{v_t}\\,dW^2_t,\\quad dW^1_t\\,dW^2_t=\\rho\\,dt,\\quad 2\\kappa\\theta\\ge\\xi^2',
@@ -688,7 +751,33 @@ ref110 = 3.9785
 print("Semi-analytic implied vol K=90 percent:", f"{implied_vol(ref90, S, 90.0, T, r) * 100:.2f}")
 print("Semi-analytic implied vol K=100 percent:", f"{implied_vol(ref100, S, 100.0, T, r) * 100:.2f}")
 print("Semi-analytic implied vol K=110 percent:", f"{implied_vol(ref110, S, 110.0, T, r) * 100:.2f}")
-print("MC minus reference at K=100 in standard errors:", f"{(price100 - ref100) / se100:.2f}")""",
+print("MC minus reference at K=100 in standard errors:", f"{(price100 - ref100) / se100:.2f}")
+
+# When the model fails: one quote error at K = 100 (T = 0.5), and a wider strike step.
+def dupire_err(k, err, step):
+    c_t = (grid_call(k, t0 + ht) - grid_call(k, t0 - ht)) / (2 * ht)
+    c_k = (grid_call(k + step, t0) - grid_call(k - step, t0)) / (2 * step)
+    c_kk = (grid_call(k + step, t0) - 2 * (grid_call(k, t0) + err) + grid_call(k - step, t0)) / (step * step)
+    num = c_t + r * k * c_k
+    vol_loc = -1.0
+    if c_kk > 0:
+        if num > 0:
+            vol_loc = sqrt(num / (0.5 * k * k * c_kk))
+    return [c_kk, vol_loc]
+
+up1 = dupire_err(100.0, 0.01, 1.0)
+dn1 = dupire_err(100.0, -0.01, 1.0)
+up14 = dupire_err(100.0, 0.014, 1.0)
+wide0 = dupire_err(100.0, 0.0, 5.0)
+wide1 = dupire_err(100.0, 0.01, 5.0)
+print("Quote error 0.01 in vol points:", f"{0.01 / (vega / 100):.3f}")
+print("Error +0.01: d2C/dK2:", f"{up1[0]:.4f}")
+# A second difference of 0.0077 magnifies the normal-CDF approximation's error, so print whole percent.
+print("Error +0.01: local vol percent:", f"{up1[1] * 100:.0f}")
+print("Error -0.01: local vol percent:", f"{dn1[1] * 100:.1f}")
+print("Error +0.014: d2C/dK2:", f"{up14[0]:.4f}")
+print("Strike step 5, no error: local vol percent:", f"{wide0[1] * 100:.1f}")
+print("Strike step 5, error +0.01: local vol percent:", f"{wide1[1] * 100:.1f}")""",
         "expected": None,
         "task": "Change two inputs and rerun the worksheet with the same seed. The desk's fitted smile becomes σ(y) = 0.25 − 0.20y + 0.10y² (still with y = ln(K/F_T) and T = 0.5), and the Heston volatility of variance falls to ξ = 0.3, with every other input unchanged. Report the implied and local volatilities at K = 90, 100 and 110 and the local-to-implied skew ratio; the sticky-strike and sticky-moneyness deltas at K = 100; the Feller check and the number of negative variance steps; and the Monte Carlo prices, their implied volatilities and the at-the-money standard error. The semi-analytic Heston references for ξ = 0.3 are 15.7504, 9.2425 and 4.5840. Then explain what lowering ξ did to the Heston smile, and why the negative-variance count fell but did not reach zero.",
         "solution": "Implied volatilities are 27.55%, 25.30% and 23.46%; Dupire gives local volatilities of 30.0%, 25.3% and 21.8%, and the skew ratio is 2.00. At K = 100 the sticky-strike delta is 0.5688 and the sticky-moneyness delta is 0.6252, because the steeper smile makes ∂σ/∂S = 0.00203 per point, twice the case's. Feller now holds: 2κθ = 0.16 is above ξ² = 0.09. The negative variance steps fall from 694 to 83. The simulated calls are 16.20, 9.51 (standard error 0.39) and 4.85, with implied volatilities of 22.55%, 20.25% and 18.85%. The references imply 21.08%, 19.56% and 18.17%, so the simulated at-the-money price is 0.68 standard errors above its reference. Lowering ξ makes variance less random. The skew from 90 to 110 shrinks from 4.56 to 2.91 volatility points in the references, and the at-the-money volatility rises from 18.75% toward √θ = 20%, because less randomness in variance means less gap between average volatility and the square root of average variance. The negative steps do not vanish: the Feller condition is a statement about the continuous process, while an Euler step adds a finite Gaussian shock that can overshoot zero whenever v is small.",
@@ -738,7 +827,9 @@ $$g(k)=\Big(1-\frac{k\,w'}{2w}\Big)^2-\frac{w'^2}{4}\Big(\frac1w+\frac14\Big)+\f
 The density of $k$ is $g(k)\,e^{-d_-^2/2}/\sqrt{2\pi w}$, with $d_-=-k/\sqrt{w}-\sqrt{w}/2$. So $g$ is the density up to a positive factor, and it can be computed from the fitted parameters without pricing a single option.
 - **Calendar arbitrage** across expiries: at each fixed forward moneyness $k$, total variance must not decrease with maturity, so $\partial_Tw(k,T)\ge0$. Otherwise a longer-dated option would be worth less than a shorter one on the same terms.
 
-Gatheral and Jacquier also give a surface parameterization (SSVI), with explicit conditions on its parameters that rule out both kinds of arbitrage.""",
+Gatheral and Jacquier also give a surface parameterization (SSVI), with explicit conditions on its parameters that rule out both kinds of arbitrage.
+
+**Evidence.** Theoretical models: Hagan's expansion and SVI are evaluated at fictional parameters, not calibrated to market quotes, and the arbitrage checks are exact consequences of the theory. The comparison of two SABR fits in the workflow is a synthetic experiment.""",
         "case": r"""Cedar Capital's options desk marks a one-year smile on a forward of $F=100$ and checks every slice before risk systems may use it. Prices below are undiscounted forward prices, per 100 of forward.
 
 **Step 1: a SABR smile.** With $T=1$, $\beta=0.5$, $\alpha=2.0$, $\rho=-0.3$ and $\nu=0.4$, Hagan's formula gives 23.13%, 21.47%, 20.18%, 19.24% and 18.62% at strikes 80, 90, 100, 110 and 120. At the money, the leading term is $\alpha/F^{0.5}=20\%$. The time correction multiplies it by $1+0.00895$: three terms, 0.00042 from the backbone, −0.00300 from $\rho\nu$ and 0.01153 from $\nu^2$.
@@ -779,6 +870,8 @@ Fit SVI with `scipy.optimize.least_squares` on total variance, not on volatility
 - **Checking slices but not the surface.** Step 7's arbitrage is invisible to any single-slice check.
 - **Low or negative rates.** Lognormal SABR cannot price strikes at or below zero. Shifted or normal SABR variants exist for that case (Lesson 28.7 meets normal volatility quotes).
 - **Treating an arbitrage-free fit as a model.** SABR and SVI describe today's surface. How it moves when spot moves is the question of Lesson 28.3.
+
+**When the model fails.** The case fixed $\beta=0.5$ by convention, and one smile cannot test that choice. Refit the same smile with $\beta=1$. Matching the at-the-money volatility and the 90–110 skew exactly, with $\nu$ unchanged, gives $\rho=-0.5590$ and $\alpha=0.2026$, and at the five strikes from 80 to 120 the two smiles differ by at most 0.22 volatility points. The risk numbers still differ. Bumping the forward with $\alpha$ held fixed gives the 100-strike option a delta of 0.5442 under $\beta=0.5$ and 0.5843 under $\beta=1$. With $\alpha$ fixed, a fall of the forward to 90 moves the at-the-money volatility to 21.27% under one fit and leaves it at 20.18% under the other. The model itself says $\alpha$ should move too: its shocks are correlated with the forward's, so when the forward moves by $\delta F$, $\alpha$ is expected to move by about $\rho\nu\,\delta F/F^{\beta}$. Moving $\alpha$ that way brings the two deltas to 0.4963 and 0.4970, and the two volatilities at 90 to 22.54% and 22.38%. A fixed-$\alpha$ delta therefore reports the $\beta$ convention as much as the market. The diagnostic is to compute delta both ways, and under more than one $\beta$. A hedge that changes with $\beta$ while the smile does not is resting on a parameter that today's quotes cannot identify.
 
 **What to report.** Give the parameters per expiry, the fitting weights, the worst repricing error, the minimum of $g(k)$ and the grid it was taken on, the calendar check across expiries, and any strikes where an expansion was overridden or clipped.""",
         "formula": '\\sigma_B=\\frac{\\alpha}{(FK)^{\\frac{1-\\beta}{2}}\\big[1+\\frac{(1-\\beta)^2}{24}x^2+\\frac{(1-\\beta)^4}{1920}x^4\\big]}\\,\\frac{z}{\\chi(z)}\\Big[1+\\Big(\\tfrac{(1-\\beta)^2\\alpha^2}{24(FK)^{1-\\beta}}+\\tfrac{\\rho\\beta\\nu\\alpha}{4(FK)^{\\frac{1-\\beta}{2}}}+\\tfrac{2-3\\rho^2}{24}\\nu^2\\Big)T\\Big],\\quad w(k)=a+b\\big\\{\\rho(k-m)+\\sqrt{(k-m)^2+\\sigma^2}\\big\\},\\quad g(k)\\ge0,\\quad \\partial_Tw\\ge0',
@@ -904,7 +997,54 @@ for kk in [120.0, 130.0, 140.0, 150.0]:
 short = [0.01, 0.15, -0.9, 0.0, 0.1]
 for k in [-0.4, 0.0, 0.4]:
     print(f"Total variance k={k:.1f}, T=0.5:", f"{svi(k, short):.4f}")
-    print(f"Total variance k={k:.1f}, T=1:", f"{svi(k, good):.4f}")""",
+    print(f"Total variance k={k:.1f}, T=1:", f"{svi(k, good):.4f}")
+
+# When the model fails: refit the same smile with beta = 1, matching the at-the-money vol and the
+# 90-110 skew with nu unchanged. At beta = 1 the at-the-money equation is quadratic in alpha.
+atm0 = sabr_hagan(F, F, T, alpha, beta, rho, nu)
+skew0 = sabr_hagan(F, 90.0, T, alpha, beta, rho, nu) - sabr_hagan(F, 110.0, T, alpha, beta, rho, nu)
+
+def alpha_beta1(rh):
+    qa = 0.25 * rh * nu * T
+    qb = 1 + (2 - 3 * rh * rh) / 24 * nu * nu * T
+    return 2 * atm0 / (qb + sqrt(qb * qb + 4 * qa * atm0))
+
+lo = -0.99
+hi = 0.5
+for i in range(50):
+    mid = 0.5 * (lo + hi)
+    a_mid = alpha_beta1(mid)
+    if sabr_hagan(F, 90.0, T, a_mid, 1.0, mid, nu) - sabr_hagan(F, 110.0, T, a_mid, 1.0, mid, nu) > skew0:
+        lo = mid
+    else:
+        hi = mid
+rho1 = 0.5 * (lo + hi)
+alpha1 = alpha_beta1(rho1)
+gap_max = 0.0
+for k in [80.0, 90.0, 100.0, 110.0, 120.0]:
+    gap_max = max(gap_max, abs(sabr_hagan(F, k, T, alpha1, 1.0, rho1, nu) - sabr_hagan(F, k, T, alpha, beta, rho, nu)))
+print("Beta 1 refit rho:", f"{rho1:.4f}")
+print("Beta 1 refit alpha:", f"{alpha1:.4f}")
+print("Largest vol gap K=80 to 120, points:", f"{gap_max * 100:.2f}")
+
+# Delta of the undiscounted 100-strike call by central bumps of the forward (h = 0.5, so 2h = 1).
+# Fixed alpha, or alpha moved by rho nu dF / F^beta, its expected change given the move in F.
+def sabr_delta(a, b, rh, comove):
+    da = 0.0
+    if comove:
+        da = rh * nu * 0.5 / F ** b
+    v_up = sabr_hagan(F + 0.5, 100.0, T, a + da, b, rh, nu)
+    v_dn = sabr_hagan(F - 0.5, 100.0, T, a - da, b, rh, nu)
+    return black_w(F + 0.5, 100.0, v_up * v_up * T) - black_w(F - 0.5, 100.0, v_dn * v_dn * T)
+
+print("Fixed-alpha delta K=100, beta 0.5:", f"{sabr_delta(alpha, beta, rho, False):.4f}")
+print("Fixed-alpha delta K=100, beta 1:", f"{sabr_delta(alpha1, 1.0, rho1, False):.4f}")
+print("Co-moved delta K=100, beta 0.5:", f"{sabr_delta(alpha, beta, rho, True):.4f}")
+print("Co-moved delta K=100, beta 1:", f"{sabr_delta(alpha1, 1.0, rho1, True):.4f}")
+print("ATM vol at F=90, alpha fixed, beta 0.5:", f"{sabr_hagan(90.0, 90.0, T, alpha, beta, rho, nu) * 100:.2f}")
+print("ATM vol at F=90, alpha fixed, beta 1:", f"{sabr_hagan(90.0, 90.0, T, alpha1, 1.0, rho1, nu) * 100:.2f}")
+print("ATM vol at F=90, alpha co-moved, beta 0.5:", f"{sabr_hagan(90.0, 90.0, T, alpha - rho * nu * 10.0 / F ** beta, beta, rho, nu) * 100:.2f}")
+print("ATM vol at F=90, alpha co-moved, beta 1:", f"{sabr_hagan(90.0, 90.0, T, alpha1 - rho1 * nu * 10.0 / F, 1.0, rho1, nu) * 100:.2f}")""",
         "expected": None,
         "task": "The desk refits after a sell-off. SABR becomes α = 2.0, β = 0.5, ρ = −0.5 and ν = 0.6 on F = 100 and T = 1. Report Hagan's volatilities at strikes 80 to 120, the corrected volatility at 80, the skew and curvature, and the T = 10 butterflies at K = 15 and K = 30 under both formulas. The one-year SVI slice becomes a = 0.02, b = 0.15, ρ = −0.6, m = 0 and σ = 0.15. Report its minimum total variance, its total variances and volatilities at k = −0.4, 0 and 0.4, and the smallest g(k) on the same grid. Then repeat the calendar check against the unchanged six-month slice. Explain why the long-dated SABR wing got worse, and say what you would change to remove the calendar arbitrage.",
         "solution": "SABR gives 25.33%, 22.53%, 20.23%, 18.53% and 17.49% at strikes 80 to 120. The corrected volatility at 80 is 25.3322% against Hagan's 25.3299%, still only 0.002 points apart. Skew is 4.00 and curvature 0.59 volatility points, both larger than in the case, because ρ is more negative and ν larger. At T = 10 the butterfly at K = 15 costs −0.2056 under Hagan's formula and −0.2137 under the corrected one, and at K = 30 it is still negative: −0.0760 and −0.0719. The SVI slice has minimum total variance 0.02 + 0.15 × 0.15 × √(1 − 0.36) = 0.0380. Its total variances are 0.1201, 0.0425 and 0.0481 at k = −0.4, 0 and 0.4, which are volatilities of 34.65%, 20.62% and 21.93%. Its smallest g on the grid is 0.2404, so it is free of butterfly arbitrage there. Against the six-month slice, total variance still falls at k = −0.4, from 0.1258 to 0.1201, while it rises at k = 0 (0.0250 to 0.0425) and at k = 0.4 (0.0178 to 0.0481), so the left-wing calendar arbitrage remains, though smaller. The long-dated SABR wing got worse because a larger ν and a more negative ρ make the expansion's error grow faster with ν²T and with distance from the money. The negative-density region therefore spreads to higher strikes, out to K = 30. To remove the calendar arbitrage, fit the two slices jointly with the constraint w(k, 1) ≥ w(k, 0.5) at every k, for example with an SSVI surface. Alternatively, lower the six-month slice's left wing (b or ρ) until its total variance at k = −0.4 is below the one-year value.",
@@ -949,7 +1089,9 @@ and the call is $e^{-rT}\big[e^{\mu_G+\sigma_G^2/2}N(d_1)-KN(d_1-\sigma_G)\big]$
 
 **Digitals and pin risk.** A cash-or-nothing call pays 1 if $S_T>K$. Its price is $e^{-rT}N(d_2)$ and its delta is $e^{-rT}n(d_2)/(S\sigma\sqrt T)$. At the strike, delta grows like $1/\sqrt{T-t}$ as expiry approaches. The hedge swings between almost nothing and a large position each time spot crosses the strike. That is **pin risk**, and it cannot be hedged in size. The standard response is to price and hedge a tight call spread in place of the jump, which caps delta at the inverse of the spread's width.
 
-**Barrier Greeks.** For a regular knock-out, value falls continuously to zero at the barrier. Delta stays bounded, though it is larger than the vanilla's, and gamma turns negative near the barrier. For a reverse barrier the payoff is discontinuous at the barrier. Close to expiry and near the barrier, its delta and gamma behave like a digital's: unbounded, and impossible to execute. Barrier risk is therefore reported with the distance to the barrier in volatility units, $\ln(S/H)/(\sigma\sqrt{T-t})$, and with gap scenarios that jump through the barrier.""",
+**Barrier Greeks.** For a regular knock-out, value falls continuously to zero at the barrier. Delta stays bounded, though it is larger than the vanilla's, and gamma turns negative near the barrier. For a reverse barrier the payoff is discontinuous at the barrier. Close to expiry and near the barrier, its delta and gamma behave like a digital's: unbounded, and impossible to execute. Barrier risk is therefore reported with the distance to the barrier in volatility units, $\ln(S/H)/(\sigma\sqrt{T-t})$, and with gap scenarios that jump through the barrier.
+
+**Evidence.** Theoretical model: the closed forms and the monitoring shift are results under Black–Scholes–Merton dynamics, evaluated at fictional inputs, and the shift is an asymptotic approximation that the workflow checks against a synthetic simulation. The gap scenario in the workflow is hypothetical.""",
         "case": r"""Cedar Capital's options desk is asked to quote a one-year down-and-out call: $S=K=100$, barrier $H=90$, $T=1$, $\sigma=25\%$, $r=3\%$ continuously compounded and no dividends.
 
 **Step 1: the vanilla and $\lambda$.** The vanilla call is 11.3485. Here $\lambda=(0.03+0.03125)/0.0625=0.9800$, so the image weight's exponent is $2\lambda-2=-0.04$.
@@ -1003,6 +1145,8 @@ The second argument is the barrier and the third the rebate. For Asian options, 
 - **Ignoring the smile.** A barrier depends on the forward smile and the dynamics, not only today's vanillas (Lesson 28.3). A flat-volatility barrier price is a benchmark, not a mark.
 - **Hedging a digital or reverse barrier with its own delta into expiry** instead of overhedging with a call spread or a shifted barrier.
 - **Gaps.** Prices can jump through a barrier with no trade at the level, and a stop placed at the barrier then fills worse.
+
+**When the model fails.** The images formula prices a hedge that can trade at every price on the way to the barrier. Shortly after the trade the index stands at 92, where the continuously monitored knock-out of Step 2 is worth 1.6978 and has a delta of 0.8415. The desk has sold it and holds 0.8415 shares per option. If the index drifts down and the desk unwinds at the barrier, its liability of 1.6978 disappears while the shares lose 2 × 0.8415, and the position nets 0.0148, almost nothing, as the model promises. Now let the index close at 92 and open at 85 after overnight news. The option is knocked out, the shares lose 7 × 0.8415, and each option costs the desk 4.1927 net, 2.47 times its value the evening before. At the model's 25% volatility, a one-day fall of that size is a move of −5.03 standard deviations. Even a fall that large would, in the model, pass through every price in between, where the hedge can be cut. Delta gave no warning, because it is bounded and smooth near this regular barrier. The diagnostic is the gap scenario the Principle recommends: revalue the book at a price through the barrier, and size the position so that the gap loss stays within its limit.
 
 **What to report.** Give the contract's monitoring definition and data source, the continuous and corrected prices, parity checks, the distance to the barrier in volatility units, and the worst one-day hedge size under a gap through the barrier.""",
         "formula": 'C_{\\text{do}}(S)=C(S)-\\Big(\\frac HS\\Big)^{2\\lambda-2}C\\Big(\\frac{H^2}{S}\\Big),\\quad \\lambda=\\frac{r-q+\\frac12\\sigma^2}{\\sigma^2},\\qquad H_{\\text{adj}}=He^{\\pm0.5826\\,\\sigma\\sqrt{\\Delta t}},\\qquad \\sigma_G^2=\\sigma^2T\\frac{(n+1)(2n+1)}{6n^2}',
@@ -1096,7 +1240,20 @@ d1 = (mu_g - log(K) + var_g) / sd_g
 geo = exp(-r * T) * (exp(mu_g + 0.5 * var_g) * phi(d1) - K * phi(d1 - sd_g))
 print("Geometric average log mean:", f"{mu_g:.6f}")
 print("Geometric average volatility:", f"{sd_g:.6f}")
-print("Geometric Asian call, 12 fixings:", f"{geo:.4f}")""",
+print("Geometric Asian call, 12 fixings:", f"{geo:.4f}")
+
+# When the model fails: the desk is short the continuous knock-out two points above the barrier
+# (S = 92 for H = 90), delta-hedged, and the price gaps to five points below the barrier (85).
+s_up = H + 2.0
+s_gap = H - 5.0
+v_up = down_out_call(s_up, K, H, T, vol, r)
+d_up = (down_out_call(s_up + 0.5, K, H, T, vol, r) - down_out_call(s_up - 0.5, K, H, T, vol, r)) / 1.0
+print("Gap scenario: knock-out at S = H + 2:", f"{v_up:.4f}")
+print("Gap scenario: delta at S = H + 2:", f"{d_up:.4f}")
+print("Gap scenario: unwind at the barrier, P&L per option:", f"{v_up - (s_up - H) * d_up:.4f}")
+print("Gap scenario: gap to S = H - 5, P&L per option:", f"{v_up - (s_up - s_gap) * d_up:.4f}")
+print("Gap scenario: gap loss over the option's value:", f"{((s_up - s_gap) * d_up - v_up) / v_up:.2f}")
+print("Gap scenario: one-day move in standard deviations:", f"{log(s_gap / s_up) / (vol / sqrt(252)):.2f}")""",
         "expected": None,
         "task": "Quote a tighter, lower-volatility structure: S = K = 100, H = 95, T = 1, σ = 20%, r = 3% continuously compounded, no dividends. Compute λ, the vanilla call, the down-and-in and down-and-out calls under continuous monitoring, the adjusted barrier and both prices under daily monitoring (Δt = 1/252), the down-and-out delta at S = 96 with central bumps of 0.5, the digital call's price and delta with one year and with one trading day left, and the geometric Asian call on 12 monthly fixings. Then explain why the daily-monitoring adjustment is worth relatively more here than in the case, and what the delta at S = 96 tells a hedger.",
         "solution": "λ = (0.03 + 0.02)/0.04 = 1.2500. The vanilla call is 9.4134. The down-and-in call is 4.4312, so the down-and-out call is 9.4134 − 4.4312 = 4.9822. With daily monitoring the barrier moves to 95e^(−0.5826 × 0.2/√252) = 94.3052. The down-and-out call becomes 5.4867, and the down-and-in call 9.4134 − 5.4867 = 3.9267. The down-and-out delta at S = 96 is 1.015, above 1: one point further from the barrier adds more than a point of value, because it raises the survival probability as well as the payoff. The digital costs 0.5046 with delta 0.0193 with a year to go, and 0.5012 with delta 0.3166 with one trading day left. The geometric Asian call is 5.4353; the log-average has standard deviation 0.122663. The monitoring adjustment adds 0.50, or 10% of the continuous knock-out price, against 0.39 (5%) in the case. With the barrier only 5% below spot and a lower volatility, many paths spend time near the barrier, and those are exactly the paths that discrete monitoring lets survive. For a hedger, a delta above 1 means the position is long more shares' worth of exposure than a share. Near the barrier, both delta and gamma change fast, and a gap through 95 would lose the whole option value at once, which no delta hedge covers.",
@@ -1143,7 +1300,9 @@ Multiplying each path's payoff by $\prod_i(1-p_i)$ prices continuous monitoring 
 
 Adjoint (reverse-mode) differentiation of the whole simulation applies the pathwise method to every input at once.
 
-**American exercise: Longstaff–Schwartz.** A simulation runs forward in time, but exercise decisions are made backward. Longstaff and Schwartz (2001) bridged the two with regression. At each exercise date, starting from the last, take the paths that are in the money. Regress the discounted cash flows those paths actually realize later on a few basis functions of the current state, such as $1$, $S$ and $S^2$. The fitted value estimates the continuation value. Exercise where the immediate payoff exceeds it, and replace that path's future cash flows with the exercise value. Any exercise rule is feasible but suboptimal, so valuing the rule on fresh paths gives a **low-biased** estimate. Fitting and valuing on the same paths lets the regression peek at the future and can push the estimate up. Duality methods turn a rule into a **high-biased** estimate, and the two bounds together bracket the price (Glasserman 2003). The basis, the number of exercise dates and the in-sample choice all move the answer, so report them.""",
+**American exercise: Longstaff–Schwartz.** A simulation runs forward in time, but exercise decisions are made backward. Longstaff and Schwartz (2001) bridged the two with regression. At each exercise date, starting from the last, take the paths that are in the money. Regress the discounted cash flows those paths actually realize later on a few basis functions of the current state, such as $1$, $S$ and $S^2$. The fitted value estimates the continuation value. Exercise where the immediate payoff exceeds it, and replace that path's future cash flows with the exercise value. Any exercise rule is feasible but suboptimal, so valuing the rule on fresh paths gives a **low-biased** estimate. Fitting and valuing on the same paths lets the regression peek at the future and can push the estimate up. Duality methods turn a rule into a **high-biased** estimate, and the two bounds together bracket the price (Glasserman 2003). The basis, the number of exercise dates and the in-sample choice all move the answer, so report them.
+
+**Evidence.** Synthetic experiment: every simulated figure in the worksheet comes from a seeded run of the guided runtime's generator, benchmarked against the theoretical model's closed forms from Lessons 28.1 and 28.5, and the long runs quoted in the workflow are larger synthetic experiments. Nothing is estimated from market data.""",
         "case": r"""Cedar Capital's options desk is asked for a one-year arithmetic-average Asian call: $S=K=100$, $\sigma=25\%$, $r=3\%$ continuously compounded, no dividends, with 12 monthly fixings. The guided runtime allows 500 paths with 12 exact log steps. The draws come from the runtime's LCG with seed 28, through Box–Muller, each pair feeding two consecutive months.
 
 **Step 1: what is known exactly.** The European call is 11.3485, with delta 0.5968. The geometric Asian call on the same 12 fixings is 6.5194 (Lesson 28.5).
@@ -1185,7 +1344,7 @@ Over five seeds this averages about 8.63, below the 8.6748 tree value of Lesson 
 - **Check against a long run.** A 4,000,000-path numpy run of the same controlled estimator gives 6.8182, so the case's 6.8225 sits 0.3 standard errors from it.
 - **Price a payoff with a known answer** in the same engine, such as the European and the geometric Asian, every time the engine runs.
 - **Separate bias from variance.** Halve the step and double the paths independently. A change larger than the standard errors is bias. Bias can hide below the noise. A 20,000,000-path numpy run, outside the sandbox, puts the 12-step Euler bias for the case's European call at +0.0087 with a standard error of 0.0002. That is real, but a fifth of the 0.0409 standard error of the case's 500-path gap, and of the opposite sign to it.
-- **Check the control variate.** Report its correlation, coefficient and variance reduction factor. A factor near one means the control is not doing its job, or the code is using the wrong control mean.
+- **Check the control variate.** Report its correlation, coefficient and variance reduction factor. A factor near one means the control is barely correlated with the payoff, because the factor depends only on that correlation. A wrong control mean does not show up in the factor: it shifts the estimate by the coefficient times the error in the mean, so check the control's simulated average against its closed-form value.
 - **For Longstaff–Schwartz,** vary the basis and the number of paths. Report in-sample and out-of-sample values, and an upper bound if one is available.
 
 **Failure modes.**
@@ -1193,6 +1352,8 @@ Over five seeds this averages about 8.63, below the 8.6748 tree value of Lesson 
 - **Pathwise Greeks on discontinuous payoffs.** The pathwise delta of a digital is zero, and for a barrier it misses the change in the knock-out probability. Pathwise gamma fails even for a vanilla call, whose delta jumps at the strike.
 - **Reporting a standard error for a biased scheme** as if it measured total error.
 - **Too few paths per regression.** Deep in-the-money and far out-of-the-money exercise dates have few relevant paths, and their regressions are noisy.
+
+**When the model fails.** The exact scheme is exact only at the dates it simulates. Use the case's 500 paths to price a one-year down-and-out call with strike 100 and a continuously monitored barrier at 90, checking the barrier only at the 12 monthly fixings. The estimate is 9.8047 with a standard error of 0.8347, 1.80 standard errors above the closed form of 8.3032 from Lesson 28.5, so a three-standard-error test passes. The estimate is still biased: a path can cross 90 and come back between two fixings, and the grid counts it as alive. Weighting each path by the Brownian-bridge survival factor of the Principle gives 8.5889, with a standard error of 0.8053, 0.35 standard errors from the closed form. On the same paths the two estimates differ by 1.2158 with a standard error of only 0.2029, or 5.99 standard errors, because common paths cancel most of the noise. The grid has in effect priced a monthly barrier, for which Lesson 28.5's shift gives 9.7674. More paths would shrink every standard error and leave the gap. A paired comparison on common paths catches the bias at once. A known answer in the same engine catches it once enough paths shrink the standard error well below the gap, and the standard error on its own never does.
 
 **What to report.** Give the estimate with its standard error and 95% interval, the number of paths and steps, the scheme, the generator and seed, the variance reduction used and its factor, and a benchmark priced in the same run.""",
         "formula": '\\hat V=\\frac{e^{-rT}}{N}\\sum_{j=1}^{N}f\\big(S^{(j)}\\big)\\pm1.96\\,\\frac{s}{\\sqrt N},\\qquad \\hat V_{\\text{cv}}=\\bar Y+c^*(\\bar X-\\mu_X),\\qquad \\widehat{\\Delta}_{\\text{pw}}=e^{-rT}\\,\\mathbf 1\\{S_T>K\\}\\frac{S_T}{S_0},\\qquad \\widehat{\\Delta}_{\\text{lr}}=e^{-rT}f(S_T)\\frac{W_T}{S_0\\sigma T}',
@@ -1252,12 +1413,25 @@ pw_sum = 0.0
 pw_sq = 0.0
 lr_sum = 0.0
 lr_sq = 0.0
+# When the model fails (see the end): a down-and-out call, barrier 90, on the same paths.
+H = 90.0
+lnH = log(H)
+cb = -2.0 / (vol * vol * dt)
+kn_sum = 0.0
+kn_sq = 0.0
+kb_sum = 0.0
+kb_sq = 0.0
+kd_sum = 0.0
+kd_sq = 0.0
 for p in range(npath):
     x = log(S)
     s_euler = S
     a_sum = 0.0
     g_sum = 0.0
     w = 0.0
+    alive = 1.0
+    surv = 1.0
+    e0 = x - lnH
     for i in range(n // 2):
         state = (1103515245 * state + 12345) % 2147483648
         u1 = (state + 0.5) / 2147483648
@@ -1272,6 +1446,21 @@ for p in range(npath):
         g_sum += x1 + x
         w += z1 + z2
         s_euler = s_euler * (growth + step_sd * z1) * (growth + step_sd * z2)
+        # Barrier at the two fixings, and the bridge probability of no crossing in between:
+        # e0, e1, e2 are the log distances above the barrier at the three dates.
+        if alive > 0:
+            e1 = x1 - lnH
+            e2 = x - lnH
+            if e1 > 0:
+                if e2 > 0:
+                    surv = surv * (1 - exp(cb * e0 * e1)) * (1 - exp(cb * e1 * e2))
+                    e0 = e2
+                else:
+                    alive = 0.0
+                    surv = 0.0
+            else:
+                alive = 0.0
+                surv = 0.0
     st = exp(x)
     y = disc * max(a_sum / n - K, 0.0)
     xg = disc * max(exp(g_sum / n) - K, 0.0)
@@ -1295,6 +1484,14 @@ for p in range(npath):
     lr = eu * w * sqrt(dt) / (S * vol * T)
     lr_sum += lr
     lr_sq += lr * lr
+    kn = eu * alive
+    kb = eu * surv
+    kn_sum += kn
+    kn_sq += kn * kn
+    kb_sum += kb
+    kb_sq += kb * kb
+    kd_sum += kn - kb
+    kd_sq += (kn - kb) * (kn - kb)
 
 m = npath
 mean_y = sy / m
@@ -1328,7 +1525,32 @@ lr_mean = lr_sum / m
 print("Pathwise delta:", f"{pw_mean:.3f}")
 print("Pathwise delta standard error:", f"{sqrt((pw_sq - m * pw_mean * pw_mean) / (m - 1) / m):.4f}")
 print("Likelihood-ratio delta:", f"{lr_mean:.4f}")
-print("Likelihood-ratio delta standard error:", f"{sqrt((lr_sq - m * lr_mean * lr_mean) / (m - 1) / m):.4f}")""",
+print("Likelihood-ratio delta standard error:", f"{sqrt((lr_sq - m * lr_mean * lr_mean) / (m - 1) / m):.4f}")
+
+# When the model fails: the continuous barrier checked only at the 12 fixings, against the bridge.
+def down_in(s, k, h):
+    lam = (r + 0.5 * vol * vol) / (vol * vol)
+    y = log(h * h / (s * k)) / (vol * sqrt(T)) + lam * vol * sqrt(T)
+    return s * exp(2 * lam * log(h / s)) * phi(y) - k * disc * exp((2 * lam - 2) * log(h / s)) * phi(y - vol * sqrt(T))
+
+ko_closed = bs - down_in(S, K, H)
+kn_mean = kn_sum / m
+kb_mean = kb_sum / m
+kd_mean = kd_sum / m
+se_kn = sqrt((kn_sq - m * kn_mean * kn_mean) / (m - 1) / m)
+se_kb = sqrt((kb_sq - m * kb_mean * kb_mean) / (m - 1) / m)
+se_kd = sqrt((kd_sq - m * kd_mean * kd_mean) / (m - 1) / m)
+print("Down-and-out, barrier checked at 12 fixings:", f"{kn_mean:.4f}")
+print("Down-and-out, 12 fixings, standard error:", f"{se_kn:.4f}")
+print("Down-and-out, Brownian-bridge correction:", f"{kb_mean:.4f}")
+print("Down-and-out, bridge, standard error:", f"{se_kb:.4f}")
+print("Down-and-out, closed form, continuous:", f"{ko_closed:.4f}")
+print("Fixings estimate minus closed form, in standard errors:", f"{(kn_mean - ko_closed) / se_kn:.2f}")
+print("Bridge estimate minus closed form, in standard errors:", f"{(kb_mean - ko_closed) / se_kb:.2f}")
+print("Fixings minus bridge, same paths:", f"{kd_mean:.4f}")
+print("Fixings minus bridge, standard error:", f"{se_kd:.4f}")
+print("Fixings minus bridge, in standard errors:", f"{kd_mean / se_kd:.2f}")
+print("Closed form at the monthly shifted barrier:", f"{bs - down_in(S, K, H * exp(-0.5826 * vol * sqrt(dt))):.4f}")""",
         "expected": None,
         "task": 'Rerun the worksheet for an out-of-the-money, higher-volatility Asian: K = 105 and σ = 30%, with S = 100, T = 1, r = 3% continuously compounded, 12 monthly fixings, 500 paths and the same seed 28. Report the Black–Scholes call and delta, the exact geometric Asian, the plain arithmetic estimate with its standard error, the controlled estimate with its standard error, the correlation and variance reduction factor, the European call under the exact and Euler schemes with the standard error of their difference, and both delta estimates with their standard errors. A 4,000,000-path controlled run outside the sandbox gives 5.8705 for this contract. Is your controlled estimate consistent with it? Explain why the variance reduction factor changed, and say which delta estimator you would report.',
         "solution": 'The Black–Scholes call is 11.1117 with delta 0.5348, and the exact geometric Asian is 5.4973. The plain estimate is 5.6628 with a standard error of 0.4991. The simulated geometric Asian is 5.3010, so this sample is again low, and the control coefficient is −1.0600. The controlled estimate is 5.8709 with a standard error of 0.0191, 0.02 standard errors from the 5.8705 reference, so it is consistent. The correlation is 0.9993 and the variance reduction factor is 685, against 1,102 in the case. The reduction factor is 1/(1 − ρ²), so a small fall in ρ near 1 costs a lot. Higher volatility widens the gap between the arithmetic and geometric averages, and an out-of-the-money strike adds paths where one payoff is positive and the other zero. The European call is 11.1431 under the exact scheme and 11.1094 under Euler, from the same draws, and the standard error of 0.9564 covers both against 11.1117. Euler minus exact is −0.0337 with a standard error of 0.0553, so 500 paths cannot separate it from noise; a 20,000,000-path run outside the sandbox puts the Euler bias for this contract at +0.0003 with a standard error of 0.0003, too small to matter here. The pathwise delta is 0.499 with a standard error of 0.0294, 1.2 standard errors from 0.5348. The likelihood-ratio delta is 0.5640 with a standard error of 0.0695. Report the pathwise estimate: the payoff is continuous, and its variance is about 5.6 times smaller.',
@@ -1380,7 +1602,9 @@ where $n$ is the normal density. $\sigma_N$ is in rate units per $\sqrt{\text{ye
 
 **Backward-looking rates.** A SOFR swap's floating payment uses the overnight rate compounded over the period:
 $$R=\Big[\prod_k\big(1+r_k\delta_k/360\big)-1\Big]\frac{360}{D},$$
-where $r_k$ is the rate for business day $k$, $\delta_k$ the calendar days it applies (three over a weekend), and $D$ the days in the period. $R$ is known only when the period ends. A caplet on it is therefore exposed to rate moves during the accrual period as well as before it. How much variance that adds depends on the model for the overnight rate, and this lesson does not price it. Step 7 only shows how sensitive the value is to the time over which variance accrues.""",
+where $r_k$ is the rate for business day $k$, $\delta_k$ the calendar days it applies (three over a weekend), and $D$ the days in the period. $R$ is known only when the period ends. A caplet on it is therefore exposed to rate moves during the accrual period as well as before it. How much variance that adds depends on the model for the overnight rate, and this lesson does not price it. Step 7 only shows how sensitive the value is to the time over which variance accrues.
+
+**Evidence.** Theoretical models: Black-76 and Bachelier are evaluated on a fictional curve with fictional volatilities, and nothing is calibrated to market quotes. The rate fall in the workflow is a hypothetical scenario.""",
         "case": r"""Cedar Capital's rates desk prices a cap and a swaption for a client hedging a four-year floating-rate exposure. The notional is USD 10,000,000. Zero rates are continuously compounded on ACT/365 year fractions: 3.00% at one year, 3.40% at two, 3.70% at three and 3.90% at four. Both the caplets and the swap accrue on ACT/360 over annual periods, so each period's $\tau$ is $365/360=1.013889$; leap years and business-day adjustments are ignored. Option expiries are measured in ACT/365 years.
 
 **Step 1: discount factors and forwards.** The discount factors are 0.970446, 0.934260, 0.894939 and 0.855559. The forward rates for the periods from one to two, two to three and three to four years are 3.8201%, 4.3336% and 4.5397%.
@@ -1430,6 +1654,8 @@ The fourth argument of `blackFormula` is the standard deviation $\sigma\sqrt T$,
 - **A lognormal model at low or negative rates,** or reading a normal-vol quote as lognormal.
 - **Dual curves:** projecting a rate on one curve while discounting on another without saying so.
 - **Pricing a compounded-in-arrears caplet as if its rate fixed at the start,** which ignores the rate moves during the accrual period.
+
+**When the model fails.** Black-76 assumes the forward's percentage volatility stays fixed when the rate level moves. Suppose instead the market holds the normal volatility at the matched 102.47 basis points, and soon after the trade the forward swap rate falls 100 basis points to 3.2206%, with the annuity held fixed for simplicity. The payer swaption is then worth 35,915.74. A desk that keeps its Black volatility at 25% marks it at 25,930.20, 27.8% too low, and only a Black volatility of 28.59% reproduces the market price. The hedge was off before the move. The Black delta, $N(d_1)$, is 0.6330 and the Bachelier delta, $N(d)$, is 0.5852. Multiplied by the notional and the annuity, the two hedges differ by 129.95 per basis point of the forward swap rate. Both models reproduce today's premium, so the disagreement is about dynamics, and today's price cannot settle it. The diagnostic is the history of quotes: track both volatility types as rates move. A Black volatility that climbs as rates fall while the normal volatility stays roughly flat says the market is behaving more like Bachelier, and the marks and hedges should follow it.
 
 **What to report.** Give the curve source and date, compounding and day counts, each leg's schedule, the volatility type, units and source, the price with its parity checks, and the rate and volatility sensitivities.""",
         "formula": '\\text{Caplet}=N\\tau P(0,T_i)\\big[FN(d_1)-KN(d_2)\\big],\\ d_{1,2}=\\frac{\\ln\\frac FK\\pm\\frac12\\sigma^2T_{i-1}}{\\sigma\\sqrt{T_{i-1}}};\\quad A=\\sum_j\\tau_jP(0,T_j),\\ S=\\frac{P(0,T_0)-P(0,T_n)}{A};\\quad \\text{Payer}_{\\text{N}}=NA\\big[(S-K)N(d)+\\sigma_N\\sqrt{T_0}\\,n(d)\\big]',
@@ -1536,7 +1762,32 @@ print("ATM at 1%, Black 25%, bp:", f"{10000 * black(0.01, 0.01, 1.0, 0.25, 1):.2
 print("ATM at 1%, Bachelier matched, bp:", f"{10000 * bachelier(0.01, 0.01, 1.0, vn, 1):.2f}")
 
 # A negative forward: Black cannot take log(F/K); Bachelier can. Floorlet, F = -0.20%, K = 0, 80 bp vol.
-print("Floorlet at F=-0.20%, Bachelier, bp:", f"{10000 * bachelier(-0.002, 0.0, 1.0, 0.008, -1):.2f}")""",
+print("Floorlet at F=-0.20%, Bachelier, bp:", f"{10000 * bachelier(-0.002, 0.0, 1.0, 0.008, -1):.2f}")
+
+# When the model fails: the market holds the normal vol at vn while the forward swap rate falls
+# 100 bp soon after the trade (annuity held fixed). Black's mark at 25%, and the Black vol that matches.
+S_low = S - 0.01
+payer_n = notional * A * bachelier(S_low, K, 1.0, vn, 1)
+payer_b = notional * A * black(S_low, K, 1.0, 0.25, 1)
+lo = 0.01
+hi = 1.0
+for i in range(40):
+    mid = 0.5 * (lo + hi)
+    if notional * A * black(S_low, K, 1.0, mid, 1) > payer_n:
+        hi = mid
+    else:
+        lo = mid
+print("Forward swap rate after the fall, percent:", f"{100 * S_low:.4f}")
+print("Payer after the fall, normal vol held:", f"{payer_n:.2f}")
+print("Payer after the fall, Black vol held at 25%:", f"{payer_b:.2f}")
+print("Black mark too low by, percent:", f"{100 * (payer_n - payer_b) / payer_n:.1f}")
+print("Black vol that matches, percent:", f"{50 * (lo + hi):.2f}")
+# Deltas per unit of forward swap rate: N(d1) under Black, N(d) under Bachelier.
+delta_b = phi((log(S / K) + 0.5 * 0.25 * 0.25) / 0.25)
+delta_n = phi((S - K) / vn)
+print("Black delta of the payer:", f"{delta_b:.4f}")
+print("Bachelier delta of the payer:", f"{delta_n:.4f}")
+print("Hedge gap per basis point:", f"{notional * A * (delta_b - delta_n) * 0.0001:.2f}")""",
         "expected": None,
         "task": 'Reprice the case at a 4.50% strike, keeping the curve, the ACT/360 accruals, the caplet volatilities of 26%, 25% and 24%, and the 25% swaption volatility. Report the three caplets, the cap and floor, and the forward payer swap at 4.50%, and check cap–floor parity. Then report the payer and receiver swaptions and check their parity, the matching normal volatility, both quick conversion rules, and the Bachelier price at σ_B·F. Finally give the last caplet with its variance run to four years. Explain why the σ_B·F rule now errs in the opposite direction from the case, and why the cap still exceeds the payer swaption although the swap is out of the money.',
         "solution": "The forwards are unchanged at 3.8201%, 4.3336% and 4.5397%, so only the third caplet is in the money at 4.50%. The caplets are 16,321.94, 49,000.44 and 66,292.61, and the cap is 131,614.99. The floor is 207,672.59. The forward payer swap at 4.50% is worth −76,057.59, and cap minus floor gives the same −76,057.59. The swaption's annuity and forward swap rate do not depend on the strike: 2.722047 and 4.2206%. The payer swaption is 83,877.53 and the receiver 159,935.13, and payer minus receiver is again −76,057.59. The matching normal volatility is 108.69 basis points. The rule σ_B√(FK) gives 108.95, while σ_B·F gives 105.51, and at that volatility the Bachelier payer is 80,547.95, 3,329.58 too low. In the case the strike was below the forward and σ_B·F overstated the normal volatility. Here the strike is above it, √(FK) exceeds F, and σ_B·F understates it. Run to four years, the last caplet's variance raises it from 66,292.61 to 76,099.83. The cap, at 131,614.99, still exceeds the payer swaption, at 83,877.53. A swap that is out of the money today can end in the money, and each caplet pays whenever its own period's rate ends above 4.50%, even if the swap as a whole does not.",
@@ -1580,7 +1831,9 @@ A hedger with a long option position uses the minus sign, since costs then reduc
 $$\Delta V\approx\Delta\,\delta S+\tfrac12\Gamma\,\delta S^2+\Theta\,\delta t+\mathcal V\,\delta\sigma.$$
 A delta-normal VaR keeps only the first term. It reports zero risk for a delta-hedged short-gamma book, whose loss is $\tfrac12|\Gamma|\delta S^2$ whichever way the price moves. For a pure quadratic loss, the 99% quantile of $|\delta S|$ is two-sided: $2.576\,\sigma_{\text{day}}S$, not $2.326$. Books with both delta and gamma need simulation or a moment-based approximation, and full revaluation is the check on all of them. Stress scenarios (Lesson 2.26) cover the large moves where the quadratic is wrong.
 
-**Better deltas.** The model delta assumes volatility stays put when the price moves. Hull and White (2017) note that, because price and volatility moves are correlated, the usual delta does not minimize the variance of the hedged position. They determine a model for this minimum-variance delta empirically, test it on S&P 500 options and report that it improves on stochastic-volatility models, with further results for the S&P 100, the Dow Jones, individual stocks, and commodity and interest-rate ETFs. Deep hedging (Buehler, Gonon, Teichmann and Wood 2019) goes further. It learns a hedging strategy under frictions such as transaction costs, market impact, liquidity constraints and risk limits, optimizing a convex risk measure, in a structure that does not depend on specific market dynamics. Its illustrations use a simulated Heston market with transaction costs.""",
+**Better deltas.** The model delta assumes volatility stays put when the price moves. Hull and White (2017) note that, because price and volatility moves are correlated, the usual delta does not minimize the variance of the hedged position. They determine a model for this minimum-variance delta empirically, test it on S&P 500 options and report that it improves on stochastic-volatility models, with further results for the S&P 100, the Dow Jones, individual stocks, and commodity and interest-rate ETFs. Deep hedging (Buehler, Gonon, Teichmann and Wood 2019) goes further. It learns a hedging strategy under frictions such as transaction costs, market impact, liquidity constraints and risk limits, optimizing a convex risk measure, in a structure that does not depend on specific market dynamics. Its illustrations use a simulated Heston market with transaction costs.
+
+**Evidence.** Mixed. The hedging results come from a synthetic experiment, 100 seeded paths simulated at the implied volatility, and the Leland and delta–gamma figures are theoretical formulas evaluated at fictional inputs. The fat-tailed returns in the workflow are a synthetic assumption. Hull and White's results rest on historical observations of option prices, as reported in their study.""",
         "case": r"""Cedar Capital's desk is short a three-month at-the-money call: $S=K=100$, $T=0.25$, implied volatility 20%, $r=3\%$ continuously compounded, and no dividends. It delta-hedges with the stock at 20 equal intervals, $\Delta t=0.0125$ years or about every three trading days. All P&L figures are present values per option at the start. Paths are simulated at the implied volatility with the runtime's LCG, seed 219.
 
 **Step 1: the starting position.** The call sells for 4.3576. Its delta is 0.5497, its gamma 0.039584, and its vega 0.1979 per volatility point.
@@ -1610,6 +1863,8 @@ A delta-normal VaR keeps only the first term. It reports zero risk for a delta-h
 - **Gamma-neutral books with large vega or skew exposure,** as in Step 6.
 - **Ignoring liquidity.** A hedge that is cheap for one desk can move the market when many hedgers run the same rule.
 - **Delta-normal VaR on option books,** and delta–gamma VaR for moves where the quadratic fails.
+
+**When the model fails.** Step 5 took the one-day move to be normal. Suppose instead that daily returns follow a Student t distribution with 4 degrees of freedom, scaled to the same 20% volatility. This is an assumption for illustration, not a claim about any market. The t's 99.5% quantile is 4.6041 and its standard deviation is $\sqrt2$, so the 99% two-sided move becomes 4.1017 points instead of 3.2452. The delta–gamma loss rises from 2,084.40 to 3,329.70, and full revaluation gives −2,821.57 for the rise and −3,053.21 for the fall, against −1,645.66 and −1,771.28 under the normal. The normal 99% move is also exceeded more often than the model promises: with probability 2.19% under the t, about 5.5 days in 252 instead of 2.5. The diagnostic is a backtest that counts the days on which the underlying moves by more than that day's 99% move and compares the count with 1% of the days tested. Counting the book's losses against the 2,084.40 VaR would understate the problem, because full revaluation at the normal 99% move loses less than that. The gap between 5.5 and 2.5 a year is small enough that several years of data are needed to tell them apart reliably, so stress scenarios (Lesson 2.26) have to cover the tail in the meantime.
 
 **What to report.** Give the hedging rule and frequency, the realized and implied volatility, the P&L attribution with its residual, trading costs against the Leland estimate, delta–gamma and full-revaluation VaR, and the vega and gap exposure left after hedging.""",
         "formula": '\\delta\\text{P\\&L}_i\\approx\\tfrac12\\Gamma_iS_i^2\\big(\\sigma_{\\text{imp}}^2\\Delta t-R_i^2\\big)\\ \\text{(short option)},\\qquad \\sigma_L^2=\\sigma^2\\Big(1+\\sqrt{\\tfrac2\\pi}\\frac{k}{\\sigma\\sqrt{\\Delta t}}\\Big),\\qquad \\Delta V\\approx\\Delta\\,\\delta S+\\tfrac12\\Gamma\\,\\delta S^2+\\Theta\\,\\delta t',
@@ -1797,7 +2052,35 @@ print("Gap: new delta:", f"{gap[1]:.4f}")
 print("Gap: shares to buy:", f"{book * (gap[1] - g0[1]):.0f}")
 print("Gap: gamma estimate of shares:", f"{book * g0[2] * 8.0:.0f}")
 print("Gap: full revaluation P&L:", f"{-book * (gap[0] - premium) + book * g0[1] * 8.0:.2f}")
-print("Gap: delta-gamma P&L:", f"{-0.5 * book * g0[2] * 64.0:.2f}")""",
+print("Gap: delta-gamma P&L:", f"{-0.5 * book * g0[2] * 64.0:.2f}")
+
+# When the model fails: daily returns are Student t with 4 degrees of freedom, scaled to the same
+# 20% volatility. Its CDF is closed-form: F(t) = 1/2 + t / (2 sqrt(4 + t^2)) (1 + 2 / (4 + t^2)).
+def t4_cdf(tv):
+    return 0.5 + tv / (2 * sqrt(4 + tv * tv)) * (1 + 2 / (4 + tv * tv))
+
+lo = 0.0
+hi = 20.0
+for i in range(60):
+    mid = 0.5 * (lo + hi)
+    if t4_cdf(mid) > 0.995:
+        hi = mid
+    else:
+        lo = mid
+q995 = 0.5 * (lo + hi)
+scale = sqrt(2.0 / 4.0)          # a t(4) variable has variance 4 / (4 - 2) = 2
+move_t = q995 * scale * vol * S0 / sqrt(252)
+up_t = -book * (call(S0 + move_t, t1, vol, K)[0] - premium) + book * g0[1] * move_t
+down_t = -book * (call(S0 - move_t, t1, vol, K)[0] - premium) - book * g0[1] * move_t
+p_exceed = 2 * (1 - t4_cdf(2.5758293035489 / scale))
+print("t(4) 99.5% quantile:", f"{q995:.4f}")
+print("One-day 99% move under t(4):", f"{move_t:.4f}")
+print("Delta-gamma loss under t(4):", f"{0.5 * book * g0[2] * move_t * move_t:.2f}")
+print("Full revaluation P&L under t(4), up:", f"{up_t:.2f}")
+print("Full revaluation P&L under t(4), down:", f"{down_t:.2f}")
+print("Chance a t(4) day exceeds the normal 99% move, percent:", f"{100 * p_exceed:.2f}")
+print("Expected exceedances per 252 days, t(4):", f"{252 * p_exceed:.1f}")
+print("Expected exceedances per 252 days, normal:", f"{252 * 0.01:.1f}")""",
         "expected": None,
         "task": "Rerun the worksheet with the implied volatility, and the volatility used to simulate the paths, both raised to 25%, keeping everything else: S = K = 100, T = 0.25, r = 3% continuously compounded, 20 and 5 rebalances, seed 219, 100 paths, a 0.5% round-trip cost, and the six-month 105 call as the gamma hedge. Report the premium and Greeks; path 1's final price, realized volatility, hedged P&L and attribution; the mean and standard deviation of the hedged P&L at both frequencies; the mean costs and the Leland volatilities and add-ons; the delta-gamma loss and both full revaluations; the gamma hedge and the vega before and after it; and the gap to 108. Explain why the trading cost barely changes while the delta-gamma loss rises by a quarter.",
         "solution": "The call costs 5.3474, with delta 0.5487, gamma 0.031677 and vega 0.1980 per point. Path 1 is driven by the same draws, so it ends higher, at 116.7504, with realized volatility 30.25%. The 20-rebalance hedge loses 1.7748 against an attribution of −1.7944, and the 5-rebalance hedge loses 0.9408. Across the 100 paths the P&L has mean 0.0495 and standard deviation 0.9835 at 20 rebalances, and mean 0.2000 and standard deviation 1.7605 at 5, a ratio of 1.790. The mean costs are 0.3551 and 0.1511, almost the same as at 20%. Leland's volatility is 26.72% and 25.88%, adding 0.3414 and 0.1736 to the price. The one-day 99% move is 4.0565, the delta-gamma loss 2,606.30, and full revaluation gives −2,068.61 up and −2,237.45 down. The gamma hedge takes 14,111 of the 105 calls and a short stock position of 990, and moves vega from −1,979.8 to +1,979.8 per point. After it, the P&L for the 99% move is +20.36 up and −39.18 down. On the gap to 108 the delta rises to 0.7710, so the desk must buy 2,223 shares against a gamma estimate of 2,534, and it loses 8,928.43 against a delta-gamma estimate of 10,136.58. The trading cost barely changes because each rebalance trades about ΓSσ√Δt shares, and gamma falls in proportion as volatility rises. The delta-gamma loss is ½Γ(2.576σS√(1/252))², which grows like Γσ², so it rises by the factor 25/20 = 1.25.",
@@ -1833,7 +2116,9 @@ print("Gap: delta-gamma P&L:", f"{-0.5 * book * g0[2] * 64.0:.2f}")""",
 
 **Price and hedge are separate questions.** Methods that agree on the price can still leave a large hedging error. With discrete rebalancing, the spread of the hedged P&L, from Lesson 28.8, is often larger than any difference between pricing methods. A report states both, and the costs of the hedge with them.
 
-**Independent valuation and limits.** An engine is a control as much as a calculator. An independent price verification reprices each position with market data the trader does not choose, compares the trader's mark, and translates any gap into the units the market quotes. For options that unit is implied volatility, because a price gap within Monte Carlo noise can still be a gap of half a volatility point. Limits on delta, gamma, vega and stress loss, and the reconciliation of positions with the exchange and the custodian, complete the control. The verification is useful only if it is independent of the desk whose book it checks.""",
+**Independent valuation and limits.** An engine is a control as much as a calculator. An independent price verification reprices each position with market data the trader does not choose, compares the trader's mark, and translates any gap into the units the market quotes. For options that unit is implied volatility, because a price gap within Monte Carlo noise can still be a gap of half a volatility point. Limits on delta, gamma, vega and stress loss, and the reconciliation of positions with the exchange and the custodian, complete the control. The verification is useful only if it is independent of the desk whose book it checks.
+
+**Evidence.** Theoretical model and synthetic experiments: the closed form and the tree evaluate the Black–Scholes–Merton model at fictional inputs, and the simulation and the hedge are seeded synthetic experiments. The realized-volatility failure in the workflow is a theoretical calculation under an assumed volatility.""",
         "case": r"""Cedar Capital's independent price verification team checks a desk's mark on a six-month at-the-money index call: $S=K=100$, $T=0.5$, $\sigma=25\%$ from the team's own volatility source, $r=3\%$ and a dividend yield of $q=1\%$, both continuously compounded. The worksheet prices the call three ways, checks the Greeks two ways and summarizes a hedge.
 
 **Step 1: the closed form and its invariants.** The BSM call is 7.479356 and the put 6.489302. Put–call parity, $C-P=100e^{-0.005}-100e^{-0.015}$, holds with a printed gap of 0.000 in units of $10^{-12}$. The analytic delta is 0.554846, gamma 0.022220, and vega 0.277754 per volatility point.
@@ -1883,6 +2168,8 @@ QuantLib's `"crr"` tree gives 7.444482, not the worksheet's 7.444525. It sets th
 - **Trusting one method:** a tree that is wrong near a barrier, or a simulation with a biased scheme (Lesson 28.6).
 - **Reporting the price without the hedging error and its cost.**
 - **An independent check that uses the desk's own data,** which verifies only the arithmetic.
+
+**When the model fails.** The case's methods agree because they share one model and one input: the closed form, the tree and the simulation all price at 25%. Suppose the index then realizes 30% over the six months. The desk sold the call for 7.4794 and hedges at 25%, but at 30% the call is worth 8.8673. On paths with the risk-neutral drift $r-q$, the discounted gains from any hedge average zero, so the expected hedged P&L is exactly the difference, −1.3880 per option, whatever the rebalancing schedule; the hedge changes only the spread around it. That loss is 18.6% of the premium, 39.8 times the tree's error at $N=50$ and 11.5 Monte Carlo standard errors. Every pricing test in Steps 1 to 4 still passes, from parity and the bumped Greeks to the tree against the closed form and the simulation within three standard errors, because each compares one model with itself at the same volatility. The diagnostics that catch the failure work on the input. Track realized against implied volatility over each option's life, and read the daily P&L explain of Lesson 28.8, whose gamma term shows the loss building as realized moves outrun the volatility the hedge assumes.
 
 **What to report.** Give the inputs with sources and conventions, the prices from each method with their error estimates, the invariant tests and their tolerances, the Greeks two ways, the mark difference in price and in volatility points, the hedging error distribution and costs, and the limitations.""",
         "formula": 'C-P=Se^{-qT}-Ke^{-rT},\\qquad p=\\frac{e^{(r-q)\\Delta t}-d}{u-d},\\ u=e^{\\sigma\\sqrt{\\Delta t}},\\ d=u^{-1},\\qquad \\frac{C(S+h)-C(S-h)}{2h}=\\Delta+\\frac{h^2}{6}\\frac{\\partial^3C}{\\partial S^3}+O(h^4),\\qquad \\hat C\\pm3\\,\\frac{s}{\\sqrt N}',
@@ -2077,7 +2364,18 @@ print("Hedged P&L SD, 10 rebalances:", f"{sqrt((p2 - npath * hmean * hmean) / (n
 print("Mean trading cost:", f"{csum / npath:.4f}")
 vol_l = vol * sqrt(1 + sqrt(2 / pi) * 0.005 / (vol * sqrt(dth)))
 print("Leland vol, percent:", f"{100 * vol_l:.4f}")
-print("Leland add-on:", f"{bsm(S, K, T, vol_l)[0] - g[0]:.4f}")""",
+print("Leland add-on:", f"{bsm(S, K, T, vol_l)[0] - g[0]:.4f}")
+
+# When the model fails: the index realizes 30% while the engine priced and hedged at 25%. On paths
+# with the risk-neutral drift r - q, discounted hedge gains average zero for any hedge, so the
+# expected hedged P&L of the short call is exactly the price at 25% minus the price at 30%.
+c30 = bsm(S, K, T, 0.30)[0]
+loss = c30 - g[0]
+print("BSM call at 30%:", f"{c30:.4f}")
+print("Expected hedged P&L at 30% realized:", f"{-loss:.4f}")
+print("Expected loss over the premium, percent:", f"{100 * loss / g[0]:.1f}")
+print("Expected loss over the N=50 tree error:", f"{loss / abs(t50[0] - g[0]):.1f}")
+print("Expected loss in MC standard errors:", f"{loss / se:.1f}")""",
         "expected": None,
         "task": r"""Build the engine in Python on your own computer (numpy and scipy, optionally QuantLib). Start by changing the worksheet's strike from 100 to 110 and rerunning it. Report the BSM call and put, the analytic and bumped Greeks, the CRR prices for N = 50 and 51 and their average, the volatility the N = 50 price implies, the Monte Carlo price and its standard error, and the hedging summary. Check put–call parity by hand, and explain why the average of N = 50 and 51 is less accurate than at the money. Then build the full engine and score it against this rubric. Each criterion earns full marks only when its evidence is in your notebook or test output.
 

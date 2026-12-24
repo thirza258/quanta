@@ -196,7 +196,7 @@ def test_a_simulation_stored_under_the_previous_engine_abi_still_replays_identic
         db.commit()
     replayed = client.post(f"/api/v1/simulator/markets/{made['id']}/replay").json()
     assert replayed["identical"] is True
-    assert replayed["engine_abi"] == {"recorded": 3, "replayed": 4}
+    assert replayed["engine_abi"] == {"recorded": 3, "replayed": 5}
     # A real difference is still reported.
     with DB(engine) as db:
         row = db.get(Artifact, made["id"])

@@ -183,6 +183,11 @@ def _web_routes() -> list[str]:
     for prefix, name in (("/data-lab", "dataLabSections"), ("/risk", "riskSections")):
         for sub in _sections(text, name):
             paths.append(prefix + (f"/{sub}" if sub else ""))
+    # Routes nested inside a lab's own router (`simulator/markets/*`).
+    nested = {"/simulator/markets": "frontend/src/features/marketsim/pages/MarketSimLab.tsx"}
+    for prefix, source in nested.items():
+        for sub in re.findall(r'path="([^"]+)"', (PROJECT_ROOT / source).read_text()):
+            paths.append(f"{prefix}/{sub}")
     return paths
 
 

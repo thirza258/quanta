@@ -157,6 +157,9 @@ export default function SimulationsPage() {
           <div className="lab-head-actions">
             <LabSessionActions />
             <LabExercisesLink lab="market-simulator" />
+            <Link className="text-link" to="/simulator/markets/compare">
+              Compare two simulations
+            </Link>
           </div>
         }
       />

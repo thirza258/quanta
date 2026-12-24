@@ -93,6 +93,22 @@ literal: the generated file holds every source string (about 5,000), and the
 page waits for the message chunk before its first render. Lab resources are
 not loaded yet.
 
+
+### After an English edit to a translated course
+
+The app overlays `courses.json` onto the English catalog by position and keeps every number, such as a question's `answer`, from English (`frontend/vite-plugins/curriculum.ts`, `withTranslatedText`). An English change that reorders a question's options would therefore show one option's translation against another option's key, and a changed English string would keep its stale translation. Run:
+
+```sh
+python3 content/scripts/realign_locales.py HEAD --write
+```
+
+after any such change, with `HEAD` being the revision whose English catalog the translations still match. The script:
+- reorders each translated option list exactly as English moved;
+- drops the translations of English strings that changed, so the corrected English shows until the next translation run;
+- checks that every translated key option is the translation of the English key.
+
+It reads the translations from that revision, so it is idempotent. On 2026-12-25 it realigned 291 option lists per locale after the advanced courses' answer keys were rebalanced, and dropped 25 changed strings per locale.
+
 ## Translated courses
 
 When `locales/<locale>/courses.json` exists at build time, the curriculum

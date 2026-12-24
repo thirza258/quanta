@@ -1,4 +1,4 @@
-# Advanced quantitative courses (28.x–35.x)
+# Advanced quantitative courses (28.x–35.x) and specialist courses (36.x–43.x)
 
 Eight advanced courses joined the catalogue on 2026-12-10. They cover derivatives, market microstructure, fixed income, portfolio optimization, deep learning, reinforcement learning, alternative data and trading-system engineering. This document lists what each course teaches, what it builds on, what it cites and what it leaves out. It then describes how every course was built and checked.
 
@@ -24,9 +24,19 @@ Course numbers are lesson namespaces, not teaching order. The catalogue places e
 - Nine 45-minute lessons in three units: four topic lessons, four topic lessons, then a capstone lesson. The catalogue estimates 405 minutes (6.8 hours) per course, plus exam and capstone time.
 - Each lesson has an objective, a derivation or model, a worked example, a worksheet that reproduces the example, an assignment with a worked solution, key terms, a real-world application and two to twelve references.
 - Each lesson has two practice questions. Each course has two four-question checkpoints and a nine-question final.
-- The builder places each answer key by a hash of the question's prompt, so the key's position carries no information.
+- The builder places answer keys by a balanced, course-level assignment (`advanced_quant_common.balanced_positions`, 2026-12-25). Practice, final and checkpoint keys are each spread evenly over the three positions, in a seeded order, so always choosing one letter earns no more than a third of the marks. `backend/tests/test_answer_positions.py` checks every course. The change moved option orders, so the advanced exams are version 2. Before it, a hash of each prompt placed the key, which left some courses with up to 67% of keys in one position.
 - The capstone is self-assessed. Its brief and rubric download from `/course-assets/<course-id>/capstone-brief.md`. Each rubric has eight criteria. A criterion earns full marks only when its evidence is in the learner's notebook, repository or test output.
 - Worksheets use fictional data unless a source is cited. No result is a performance claim or investment advice.
+- **Depth standard (since 2026-12-25, every advanced course 28.x–43.x).** Each lesson has two parts:
+  - a **When the model fails.** paragraph that works one concrete failure of the lesson's own model with numbers, printed by the worksheet and recomputed in `independent()`;
+  - an **Evidence.** line saying whether it rests on a theoretical model, a calibrated model, a synthetic experiment or historical observations.
+
+  The lesson validator enforces both. For 28.x–35.x they were added without changing any question, key or worked-example figure, so those exams stayed at version 2.
+
+  Three earlier errors found along the way were corrected:
+  - 29.3: a misclassified trade sign affects only the sign-based estimators, not Roll's.
+  - 35.2: the wire's FNV-1a hash is 9746762965791181075, as the worksheet prints.
+  - 28.6: a wrong control mean biases the estimate; it does not move the variance-reduction factor.
 
 ### Worksheets
 
@@ -315,6 +325,52 @@ Course id `hpc-trading-systems`. Design low-latency, event-driven trading infras
 
 - Timings depend on the learner's machine. Only the printed counts and checksums are fixed.
 - The capstone README must state what the core does not model: queue position, partial fills, exchange behaviour and the hardware the numbers came from.
+
+## Specialist courses (36.x–43.x)
+
+Eight specialist courses joined the catalogue on 2026-12-25, after a curriculum review that asked for Bayesian, time-series, causal, risk-engineering, FX, commodity, statistical-arbitrage and reproducibility courses. They have the same shape and builder as 28.x–35.x. The catalogue now holds 44 courses and 615 lessons.
+
+| No. | Course id | Title | Academic track |
+| --- | --- | --- | --- |
+| 36 | `bayesian-quant-finance` | Bayesian quantitative finance | Quantitative Finance & Econometrics |
+| 37 | `advanced-time-series` | Advanced time-series forecasting | Quantitative Finance & Econometrics |
+| 38 | `causal-inference-finance` | Causal inference for finance | Quantitative Finance & Econometrics |
+| 39 | `financial-risk-engineering` | Financial risk engineering | Portfolio & Risk Engineering |
+| 40 | `fx-international` | FX & international finance | Portfolio & Risk Engineering |
+| 41 | `commodity-quant` | Commodity quantitative finance | Portfolio & Risk Engineering |
+| 42 | `stat-arb-ii` | Statistical arbitrage II | Quantitative Research & Machine Learning |
+| 43 | `research-reproducibility` | Quantitative research reproducibility | Quantitative Research Practicum |
+
+**The academic standard.** Every lesson meets the review's depth standard:
+- mathematical foundations, with derivations and stated assumptions;
+- verified references;
+- a worksheet that reproduces the worked example;
+- independent recomputation of every printed figure;
+- a documented real-world case where one applies;
+- a capstone with an eight-criterion rubric.
+
+Two rules are enforced by the lesson validator for these courses:
+- **Failure analysis.** WORKFLOW contains a `**When the model fails.**` paragraph that works a failure example with numbers.
+- **Evidence label.** The body contains an `**Evidence.**` line saying whether the lesson rests on a theoretical model, a calibrated model, a synthetic experiment or historical observations.
+
+**How they were checked.** Each course went through these steps:
+1. **Plan.** Verified references and a nine-lesson plan, with every DOI checked through Crossref or OpenAlex.
+2. **Draft.** Drafted by one author agent, with every lesson passing the validator. The validator builds the lesson through the real builder, runs the worksheet in the guided sandbox, renders the markdown through the lesson page's KaTeX pipeline, and checks `independent()`.
+3. **Independent review.** The reviewer first answered the course's 36 questions blind, without the key, then checked formulas, conventions, sources and paper claims against their abstracts.
+   - Blind scores: 36/36 for seven courses and 35/36 for one, where the miss was a guess and the key was confirmed against SR 26-2.
+   - No answer key was wrong.
+   - In total the reviews found 21 errors, 112 should-fix items and 166 nits.
+4. **Fixes.** The authors applied the findings; rejections are listed below. The course was then spliced, and its generated test (`backend/tests/test_course_<slug>.py`) recomputes every worksheet figure independently.
+
+**Partial rejections and open items:**
+- 40.1 no longer states which rate the offshore IDR NDF fixes on, because no verified source was in the refs.
+- 42 omits Petajisto's 100/200 bp figures, which could not be verified. Its restricted-constant Johansen values are checked by simulation only.
+- 43.4 does not cite Mertens 2002, which is not in the verified refs.
+- 38.5 does not state the IDR 10 tick band.
+- 39.1's SA-CCR add-on statement rests on the reviewer's reading of CRE52.
+- 37.2's Hannan condition matches the standard statement but was not checked against Lütkepohl's text.
+
+**Real-world cases added:** `wti_april_2020` (CFTC interim staff report: the May contract opened at USD 17.73 after closing at USD 18.27 on 17 April and settled at minus USD 37.63), `fx_fixing_2014` and `snb_floor_2015`.
 
 ## How the courses were built and checked
 

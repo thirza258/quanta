@@ -401,7 +401,7 @@ class Simulation:
                 "mid": mid or self.last or self.static_ref,
             }
         view = self._view(index)
-        actions = agent.decide(view)
+        actions = agent.act(view)
         delay = agent.spec.reaction_delay_ms
         if self.trace is not None:
             self.trace.append((index, self.now, view, tuple(actions)))
@@ -1118,6 +1118,13 @@ class Simulation:
                     "equity": agent.capital + pnl,
                     "pnl_currency": pnl / scale,
                 }
+                # Only an agent with a loss limit reports one, so results without
+                # limits keep their digests.
+                | (
+                    {"max_loss": agent.spec.max_loss, "stopped_out_ms": agent.stopped_at}
+                    if getattr(agent.spec, "max_loss", None) is not None
+                    else {}
+                )
             )
         return out
 

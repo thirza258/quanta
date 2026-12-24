@@ -12,6 +12,7 @@ import {
 } from "@/features/labs/api/jobs";
 import { refusalText } from "@/features/marketsim/model/codes";
 import type {
+  AgentConfig,
   Analytics,
   Defaults,
   L3View,
@@ -154,6 +155,21 @@ export const marketApi = {
   /** The resting orders of the top levels at a snapshot, rebuilt from the stored log. */
   l3: (simulationId: string, index: number, levels: number) =>
     request<L3View>(`/${id(simulationId)}/l3?index=${index}&levels=${levels}`),
+  /** A `signal` agent replaying a Staging (or Production-ready) model version's
+   * positions; it stores nothing. 404 for another owner's version, 409 for a
+   * version not available for simulation. */
+  signalAgent: (body: {
+    model_version_id: string;
+    quantity: number;
+    bar_ms: number;
+    start_ms: number;
+    bars: number;
+  }) =>
+    request<{ agent: AgentConfig; schedule_end_ms: number; evidence: string }>(
+      "/signal-agent",
+      { method: "POST", body: JSON.stringify(body) },
+      RUN_TIMEOUT_MS,
+    ),
   /** Run the stored configuration and seed again and compare the digests. */
   replay: (simulationId: string) =>
     request<Replayed>(

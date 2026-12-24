@@ -69,6 +69,16 @@ export default function TrackDetail() {
             {track.stage_name ? (
               <span className="level-badge">{track.stage_name}</span>
             ) : null}
+            {track.academic_track_title ? (
+              <Link
+                className="level-badge"
+                to={`/specializations#${track.academic_track}`}
+              >
+                Track{" "}
+                {String(track.academic_track_number ?? "").padStart(2, "0")} ·{" "}
+                {track.academic_track_title}
+              </Link>
+            ) : null}
             {typeof track.difficulty === "number" ? (
               <span className="level-badge">L{track.difficulty}</span>
             ) : null}

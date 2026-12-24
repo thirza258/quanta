@@ -31,7 +31,9 @@ Idf is not the only weighting: weights can also be estimated from the market's r
 
 **Evaluation against labels.** With true positives $TP$, false positives $FP$ and false negatives $FN$ (here "positive" means "labeled negative-tone"), precision and recall are as in Lesson 2.20, and
 $$F_1=\frac{2\,\text{Prec}\cdot\text{Rec}}{\text{Prec}+\text{Rec}},$$
-their harmonic mean. A proportion estimated on $n$ items has standard error $\sqrt{p(1-p)/n}$, so ten labeled sentences cannot separate two classifiers whose precision differs by 0.1. Report the base rate and a trivial baseline beside every score.""",
+their harmonic mean. A proportion estimated on $n$ items has standard error $\sqrt{p(1-p)/n}$, so ten labeled sentences cannot separate two classifiers whose precision differs by 0.1. Report the base rate and a trivial baseline beside every score.
+
+**Evidence.** Synthetic: every sentence, count, document frequency and label in the worked example is invented, and the six-word lists are illustrative, not the master dictionary's flags. The findings about general-purpose word lists and about media pessimism are historical observations reported by Loughran and McDonald (2011) and Tetlock (2007), and FinBERT's gains are the results its author reports on two financial sentiment datasets.""",
         "case": r"""Cedar Capital's text desk scores synthetic sentences about a fictional issuer, Cedar Semiconductor Inc. None of the text below is quoted from a real filing, and the six-word lists are illustrative assignments for the exercise, not the master dictionary's flags.
 
 **Step 1: one paragraph, two dictionaries.** The synthetic paragraph has $W=40$ words: "Cedar Semiconductor reported improved revenue and strong demand for its sensors. A distributor filed a claim that may delay two shipments. Tax and liability costs of the new plant remain uncertain, and inventory losses could rise if prices decline further." The exercise list finds $P=2$ (improved, strong), $N=3$ (delay, losses, decline), 3 uncertainty words (may, uncertain, could) and 1 litigious word (claim). A general-purpose list also counts tax, liability and costs as negative, so $N=6$.
@@ -108,6 +110,8 @@ scikit-learn's `TfidfVectorizer` adds 1 to the idf, smooths it by default and sc
 - Choosing the threshold on the evaluation set, then reporting the same set's $F_1$.
 - Reading Tetlock's price-pressure result as evidence that tone is information: a reversal is the opposite of slow incorporation of news.
 - Reporting a transformer's accuracy from its paper as if it held on your text, your labels and your period.
+
+**When the model fails.** A word list assumes that every hit carries the tone of its category, and tf-idf weighting magnifies the error when the misread word is rare, because rare words weigh most. Suppose both of Doc B's impairment hits in Step 2 come from one accounting-policy sentence: "goodwill is tested for impairment each year, and no impairment was recorded." The first use describes a routine test and the second reports good news, yet both count as negative, and the negation rule leaves negated negatives alone by design. Those two tokens out of 400 supply 89.03% of Doc B's weighted negative mass, and they alone make its tone negative. Without them, Doc B scores +0.6091% under tf-idf and +1.00% as net tone, and the tf-idf ranking becomes C, B, A instead of C, A, B: Doc B's fall to last place came from one boilerplate sentence. A contribution table would have caught it: list each document's largest weighted terms with the sentences they came from, and read every case in which one term supplies most of a score. Boilerplate such as accounting-policy notes can also be removed before scoring, by a rule fixed in advance.
 
 **What to report.** The word-list file and version, the weighting and its reference corpus with dates, the negation rule, the denominator, the hit rate, the label source and period, and precision, recall and $F_1$ with standard errors beside a baseline.""",
         "formula": '\\text{net tone}=\\frac{P-N}{W},\\qquad T_{\\text{idf}}=\\frac{\\sum_{w\\in\\mathcal P}\\text{tf}_w\\ln(D/\\text{df}_w)-\\sum_{w\\in\\mathcal N}\\text{tf}_w\\ln(D/\\text{df}_w)}{W},\\qquad F_1=\\frac{2\\,\\text{Prec}\\cdot\\text{Rec}}{\\text{Prec}+\\text{Rec}}',
@@ -188,7 +192,14 @@ def evaluate(name, cut):
     print(name, "SE of recall:", f"{sqrt(rec * (1 - rec) / (tp + fn)):.3f}")
 
 evaluate("Threshold -5%", -0.05)
-evaluate("Flag-everything baseline", 1.0)""",
+evaluate("Flag-everything baseline", 1.0)
+
+# When the model fails: both impairment hits in Doc B come from an accounting-policy sentence.
+neg_b = 1 * idf[4] + 2 * idf[5]
+pos_b = 3 * idf[0] + 2 * idf[1]
+print("Impairment share of Doc B negative weight percent:", f"{2 * idf[5] / neg_b * 100:.2f}")
+print("Boilerplate removed, Doc B tf-idf tone percent:", f"{(pos_b - idf[4]) / 400 * 100:.4f}")
+print("Boilerplate removed, Doc B net tone percent:", f"{(5 - 1) / 400 * 100:.2f}")""",
         "expected": None,
         "task": "Cedar's desk later rebuilds the reference corpus, replacing part of its 200 filings with filings written after the scoring date, during a wave of write-downs; impairment now appears in 60 of the 200, and the other document frequencies are unchanged. Recompute the tf-idf tone of Docs A, B and C and their ranking. Then evaluate the classifier of Step 4 with a threshold of −3% instead of −5%: report true positives, false positives, false negatives, precision, recall, F1 and the standard error of precision. Explain why the −3% threshold's higher F1 on these ten sentences is not evidence that it is the better threshold, and what the change in impairment's document frequency says about fitting idf point in time.",
         "solution": "The idf of impairment falls from ln(200/12) = 2.8134 to ln(200/60) = 1.2040. Doc A has no impairment and stays at +0.4379%; Doc C stays at +1.0122%. Doc B's negatives now weigh 0.6931 + 2(1.2040) = 3.1011 against positives of 3.1295, so its tf-idf tone rises from −0.7976% to (3.1295 − 3.1011)/400 = +0.0071%. The ranking is still C, A, B, but B moves from clearly negative to essentially neutral. With the −3% threshold the classifier flags 6 sentences (scores −12, −8, −10, −6, −15 and −4 percent): 5 true positives, 1 false positive (the −10% sentence labeled 0) and 1 false negative (the −2% sentence). Precision = 5/6 = 0.833, recall = 5/6 = 0.833 and F1 = 0.833, with a standard error of precision of √(0.833 × 0.167/6) = 0.152. The higher F1 is not evidence because the threshold was chosen by looking at the same ten labels it is scored on; one sentence moved from false negative to true positive, a change well inside one standard error. The threshold must be fixed on one labeled sample and scored on another, later one. The idf change shows that document frequencies depend on when the reference corpus was built: a corpus that includes filings written after the scoring date can give impairment a lower weight than a researcher at the scoring date could have computed. Idf must be refitted at each scoring date on documents available then.",
@@ -238,7 +249,9 @@ A z-score built on few peers is itself uncertain. For roughly normal data, the s
 - the **transcript availability time**, when the text reached you, which for a vendor transcript can be hours later;
 - the **decision time**, when a trade could be placed.
 
-A signal computed from a transcript is available only after the transcript is. Stamping it with the call time borrows the reaction of the people who listened live, which is look-ahead even though every word is genuine. When the call falls after the close, the first session that can reflect it is the next one, and the overnight gap belongs to the listeners, not to the transcript reader. Record every timestamp with its time zone, in one zone per market.""",
+A signal computed from a transcript is available only after the transcript is. Stamping it with the call time borrows the reaction of the people who listened live, which is look-ahead even though every word is genuine. When the call falls after the close, the first session that can reflect it is the next one, and the overnight gap belongs to the listeners, not to the transcript reader. Record every timestamp with its time zone, in one zone per market.
+
+**Evidence.** Synthetic: every count, peer value, time and price in the worked example is invented. The findings about the two sections of a call and about deception cues are historical observations reported by Matsumoto, Pronk and Roelofsen (2011) and Larcker and Zakolyukina (2012), and the relative standard error of a sample standard deviation is a theoretical approximation for roughly normal data.""",
         "case": r"""Cedar Capital follows a fictional issuer, Cedar Semiconductor Inc. Every count below is synthetic; no real transcript is quoted.
 
 **Step 1: tone by section.**
@@ -310,6 +323,8 @@ For calls you transcribe yourself, open-source speech-to-text and diarisation mo
 - Using a transcript-based signal from the call time, as in Step 5.
 - Training a deception model on restatement labels that were announced after the training date.
 - Comparing tone across firms whose calls differ in length and format without normalizing; a short Q&A gives few hits and a noisy tone.
+
+**When the model fails.** The role split of Step 2 is only as good as the speaker labels. Suppose the desk had diarised the Q2 audio itself and attributed two analyst questions, 300 words with 1 positive and 12 negative words, to the chief financial officer. Measured management tone would fall to −0.9130% and analyst tone would rise to −1.2222%, so the Q2 gap would read 0.3092 points instead of 1.3333. Against Q1's 1.0478, the desk would report that the gap between management and analysts narrowed, when it widened, and that management's own tone fell by 1.5973 points rather than 1.1842: negative questions would be booked as negative answers. Nothing at the section level would warn, because the Q&A tone is still −1.00% and the peer z-score still −1.97; neither depends on roles. Only the attribution audit catches it: a hand check of the speaker labels on this call would find 9.4% of the Q&A words on the wrong side. Report that share with every role-based measure, and treat a gap measured on audio you diarised yourself as no better than the audit behind it.
 
 **What to report.** For each call: the call time, the transcript source and its availability time, the section and role counts, each measure with the hit counts behind it, the peer set and its size, and the standard errors, plus the misattribution rate from your audit.""",
         "formula": 'T^{s}_q=\\frac{P^{s}_q-N^{s}_q}{W^{s}_q},\\qquad \\Delta T^{\\text{QA}}_q=T^{\\text{QA}}_q-T^{\\text{QA}}_{q-1},\\qquad z=\\frac{x-\\bar x_{\\text{peer}}}{s_{\\text{peer}}},\\qquad \\frac{\\text{SE}(s)}{s}\\approx\\frac{1}{\\sqrt{2(n-1)}}',
@@ -393,13 +408,23 @@ at_avail = 47.00
 close_t1 = 46.80
 print("Close-to-close return percent:", f"{(close_t1 / close_t - 1) * 100:.2f}")
 print("Overnight gap percent:", f"{(open_t1 / close_t - 1) * 100:.2f}")
-print("Return from transcript availability percent:", f"{(close_t1 / at_avail - 1) * 100:.2f}")""",
+print("Return from transcript availability percent:", f"{(close_t1 / at_avail - 1) * 100:.2f}")
+
+# When the model fails: 300 analyst words (1 positive, 12 negative) labelled as management in Q2.
+mg2_bad = tone(24 + 1, 34 + 12, 2000 + 300)
+an2_bad = tone(8 - 1, 30 - 12, 1200 - 300)
+print("Diarisation error, Q2 management tone percent:", f"{mg2_bad:.4f}")
+print("Diarisation error, Q2 analyst tone percent:", f"{an2_bad:.4f}")
+print("Diarisation error, Q2 tone gap, points:", f"{mg2_bad - an2_bad:.4f}")
+print("Diarisation error, change in management tone, points:", f"{mg2_bad - mg1:.4f}")
+print("True change in management tone, points:", f"{mg2 - mg1:.4f}")
+print("Diarisation error, misattributed Q&A words percent:", f"{300 / 3200 * 100:.1f}")""",
         "expected": None,
         "task": "In Q3, Cedar Semiconductor's Q&A has 3,400 words with 51 positive and 34 negative words, and 6 of 24 management answers contain no number. The twelve peers' Q&A tone changes this quarter, in reporting order, are −0.40, 0.20, 0.10, −0.15, 0.30, −0.05, 0.45, −0.25, 0.15, 0.05, −0.30 and 0.10 points; only the first eight had transcripts available when Cedar's transcript arrived. The Q3 call starts at 08:00, before the 09:30 open; the open is 51.00, the vendor transcript arrives at 13:20 when the price is 52.10, and the close is 52.40, against 50.00 at the previous close. Compute the Q3 Q&A tone and its change from Q2, the change in evasiveness and its standard error, the mean, sample standard deviation and z-score against the peers available at the decision time, and the z-score a backtest using all twelve would report, and the three returns of Step 5 (previous close to close, previous close to open, transcript arrival to close). Interpret: which part of the day's move could a transcript-based signal have earned, and how much weight does the z-score deserve?",
         "solution": "Q3 Q&A tone = (51 − 34)/3,400 = +0.50%, a change of +1.50 points from Q2's −1.00%. Evasiveness falls from 9/18 = 50.0% to 6/24 = 25.0%, a change of −25.0 points with standard error √(0.5 × 0.5/18 + 0.25 × 0.75/24) = 0.147, so about −1.7 standard errors, before allowing for dependence between answers. The eight peers available at 13:20 have a mean change of 0.025 points and a sample standard deviation of 0.2891, so z = (1.50 − 0.025)/0.2891 = 5.10; using all twelve, which a decision at 13:20 could not have done, gives mean 0.0167, standard deviation 0.2544 and z = 5.83. With 8 peers the standard deviation has a relative standard error of about 27%, which still leaves z above 4.0, so the rebound is large relative to the peers known at the time; but it follows the Q2 fall of 1.30 points, and part of it may be a return to normal rather than news. The day's close-to-close return is 52.40/50.00 − 1 = +4.80%, of which the move to the open was 51.00/50.00 − 1 = +2.00%, already earned by listeners before the transcript existed. From the transcript's arrival at 13:20 to the close, the return was 52.40/52.10 − 1 = +0.58%. A transcript-based signal could have earned at most that +0.58%, before costs; stamping it at 08:00 would credit it with the full +4.80%.",
         "questions": [
             ("A call's Q&A section has 2,800 words, 42 of them positive and 56 negative. Last quarter's Q&A net tone was +0.25%. By how much did the Q&A net tone change?", '−0.75 points', '−0.50 points', '−0.25 points', "This quarter's Q&A net tone is (42 − 56)/2,800 = −0.50%, so the change is −0.50 − 0.25 = −0.75 points. The figure −0.50 points reports this quarter's level, not the change. The figure −0.25 points adds last quarter's tone instead of subtracting it."),
-            ('Which finding about the two parts of an earnings call do Matsumoto, Pronk and Roelofsen (2011) report?', 'The discussion was relatively more informative, especially when performance was poor', 'The presentation was relatively more informative, as managers disclosed more when it was poor', 'The presentation added information beyond the press release, while the discussion added little', 'In more than 10,000 transcripts, both segments added information beyond the press release, and discussion periods were relatively more informative than presentations. Managers did increase presentation disclosures when performance was poor, which makes the second option tempting, but relatively more information still came out in the discussion in those quarters. The third option reverses the finding: both segments added information, the discussion relatively more.'),
+            ('Which finding about the two parts of an earnings call do Matsumoto, Pronk and Roelofsen (2011) report?', 'The discussion was relatively more informative, especially when performance was poor', 'The presentation was relatively more informative, as managers disclosed more when it was poor', 'The presentation added information beyond the press release, while the discussion added little', 'In more than 10,000 transcripts, both segments added information beyond the press release, and discussion periods were relatively more informative than presentations. Managers did increase presentation disclosures when performance was poor, which makes the answer crediting the presentation tempting, but relatively more information still came out in the discussion in those quarters. The answer saying the discussion added little reverses the finding: both segments added information, the discussion relatively more.'),
             ("A call ends at 17:30, after the exchange's 16:00 close. A vendor transcript reaches the desk at 10:15 the next day, after the 09:30 open. From when can a signal computed from that transcript earn a return?", 'From the first trade the desk can make after 10:15 the next day', 'From the 09:30 open the next day, the first session after the call', 'From the 16:00 close on the call day, the last price before the call', "The signal exists only once the transcript has arrived, so the first usable price is after 10:15 the next day. The 09:30 open is the first price that can reflect the call, but it reflects the listeners' reaction, which the transcript reader could not use. The 16:00 close on the call day is before the call happened."),
             ("A firm's change in Q&A tone is −0.9 points. Sixteen peers' changes have a mean of −0.1 points and a sample standard deviation of 0.4 points. What is the firm's peer z-score?", '−2.0', '−2.25', '−8.0', 'z = (−0.9 − (−0.1))/0.4 = −0.8/0.4 = −2.0. The figure −2.25 divides −0.9 by 0.4 without subtracting the peer mean. The figure −8.0 divides by the standard error of the peer mean, 0.4/√16 = 0.1, which measures how precisely the mean is known, not how spread out the peers are.'),
         ],
@@ -440,7 +465,9 @@ where $U$ is the number of sentences that appear unchanged in both years. The ch
 
 **Text against XBRL.** XBRL tags give a value with its unit, period and filing; the SEC page says XBRL was first required in 2009 and is now often embedded in the HTML report as inline XBRL. Text extraction is still needed for everything not tagged in a standard taxonomy, for history before XBRL, and for the narrative itself. Its usual tripwires are section boundaries found by regular expressions, tables parsed as text, exhibits and boilerplate.
 
-**Indonesia.** The Indonesia Stock Exchange's XBRL page says that submitting financial reports in XBRL has been mandatory since 2 November 2015, under the IDX Taxonomy 2014, and that the submission level for third-quarter 2019 reports reached 95% against 78% when it was first mandated. A panel built from IDX XBRL data therefore changes coverage over time; a backtest must know which issuers had XBRL data at each date.""",
+**Indonesia.** The Indonesia Stock Exchange's XBRL page says that submitting financial reports in XBRL has been mandatory since 2 November 2015, under the IDX Taxonomy 2014, and that the submission level for third-quarter 2019 reports reached 95% against 78% when it was first mandated. A panel built from IDX XBRL data therefore changes coverage over time; a backtest must know which issuers had XBRL data at each date.
+
+**Evidence.** Synthetic: the risk-factor sections, term counts, sentence diffs, accession numbers and fact rows of the worked example are invented, so its numbers illustrate the method and measure nothing about real filers. The Lazy Prices findings on returns and future operations are historical observations reported by Cohen, Malloy and Nguyen (2020), and the descriptions of the EDGAR APIs, Form 10-K and IDX XBRL reporting come from the primary documents cited.""",
         "case": r"""Cedar Capital tracks a fictional U.S. filer, Cedar Semiconductor Inc. Its sections and facts below are synthetic, and the accession numbers are labelled fictional.
 
 **Step 1: two risk-factor sections as term counts.** Over eight terms (supply, customer, tariff, litigation, cyber, liquidity, competition, regulation), last year's section has counts $a=(12, 8, 0, 3, 2, 4, 6, 5)$ and this year's $b=(10, 8, 6, 3, 5, 9, 6, 5)$.
@@ -519,6 +546,8 @@ The recipe keys on acceptance time by default, so the 10-K accepted at 16:42 is 
 - Comparing a 10-K/A with its 10-K, or a 10-Q with the previous quarter's 10-Q, as if either were a year-over-year change.
 - Reading only the first submissions object and concluding that an older filing does not exist.
 - Treating a date-only `filed` field as if it said the filing came before the open.
+
+**When the model fails.** The changer flag of Step 3 is only as good as the section the parser hands it. Suppose this year's new risk language sits in one final paragraph under its own sub-heading, which the extractor mistakes for the start of the next item, so it stops there. If that paragraph held only the tariff terms, the extracted counts would be (10, 8, 0, 3, 5, 9, 6, 5), the cosine 0.9425, and the flag would survive. If it also held the added cyber and liquidity language, the counts would be (10, 8, 0, 3, 2, 4, 6, 5): the cosine rises from 0.8962 to 0.9959, Jaccard rises to 1.000, and Cedar Semiconductor becomes a non-changer in the year its risk factors changed. A length check would not catch this: the truncated section has 38 term hits against last year's 40, while the full section has 52. What catches it is the hand-labelled sample of extracted sections in the diagnostics above, together with a rule that every extracted section must end at the next item heading of the form; a section that ends at any other heading was cut short.
 
 **What to report.** For every extracted value: CIK, form, accession number, acceptance time with its zone, period start and end, unit, and the rule that selected it. For every similarity score: the two accession numbers, the section extractor's version and the measure.""",
         "formula": '\\cos(a,b)=\\frac{a^\\top b}{\\|a\\|\\,\\|b\\|},\\qquad J(A,B)=\\frac{|A\\cap B|}{|A\\cup B|},\\qquad 1-S=1-\\frac{2U}{n_{\\text{old}}+n_{\\text{new}}},\\qquad v(t)=v_{i^*},\\ \\ i^*=\\arg\\max_{i:\\,a_i\\le t}a_i',
@@ -602,7 +631,20 @@ late = as_of(20231231, 209912312359) / as_of(20221231, 209912312359) - 1
 print("Growth known on decision B percent:", f"{pit * 100:.2f}")
 print("Growth from today's data percent:", f"{late * 100:.2f}")
 print("Look-ahead error, points:", f"{(late - pit) * 100:.2f}")
-print("Amendment change in level percent:", f"{(798.5 / 812.0 - 1) * 100:.2f}")""",
+print("Amendment change in level percent:", f"{(798.5 / 812.0 - 1) * 100:.2f}")
+
+# When the model fails: the extractor stops at a sub-heading inside the section.
+b_tariff = [10, 8, 0, 3, 5, 9, 6, 5]
+b_cut = [10, 8, 0, 3, 2, 4, 6, 5]
+st = similarity(a, b_tariff)
+sc = similarity(a, b_cut)
+print("Truncated, tariff terms lost, cosine:", f"{st[3]:.4f}")
+print("Truncated, whole new paragraph lost, cosine:", f"{sc[3]:.4f}")
+print("Truncated, whole new paragraph lost, Jaccard:", f"{sc[4]:.3f}")
+print("Truncated, changer flag:", sc[3] < 0.95)
+print("Term hits, last year:", sum(a))
+print("Term hits, truncated this year:", sum(b_cut))
+print("Term hits, full this year:", sum(b))""",
         "expected": None,
         "task": "Next year, Cedar Semiconductor's risk-factor section has counts (9, 8, 6, 2, 5, 9, 7, 5) against this year's (10, 8, 6, 3, 5, 9, 6, 5); this year's section has 46 sentences, next year's 47, and 44 are unchanged. Compute the cosine and Jaccard similarities, the changed-sentence share and the flag under the 0.95 rule. Then extend the fact table: the FY2024 10-K is accepted at 17:05 on 18 February 2025 with revenue of 845.0, and the FY2025 10-K, accepted on 17 February 2026, restates FY2024 revenue to 851.0 as a comparative. Find the FY2024 value known at 15:00 on 18 February 2025, at 10:00 on 19 February 2025 and on 1 March 2026, and the FY2024 growth over FY2023 as known on 19 February 2025 and as computed from data on 1 March 2026. Explain why the frames endpoint is the wrong source for the 2025 decision and why the flag for next year differs from this year's.",
         "solution": "Cosine: a = (10, 8, 6, 3, 5, 9, 6, 5) and b = (9, 8, 6, 2, 5, 9, 7, 5) give a·b = 90 + 64 + 36 + 6 + 25 + 81 + 42 + 25 = 369, ‖a‖ = √376 = 19.3907 and ‖b‖ = √365 = 19.1050, so the cosine is 369/(19.3907 × 19.1050) = 0.9961. All eight terms appear in both years, so Jaccard = 8/8 = 1.000. S = 2 × 44/(46 + 47) = 0.9462 and the changed-sentence share is 0.0538. The cosine is above 0.95, so Cedar Semiconductor is a non-changer next year: the section kept this year's new tariff, cyber and liquidity language almost unchanged, whereas this year's flag came from adding it. At 15:00 on 18 February 2025 no FY2024 value exists, because the 10-K was accepted at 17:05, after the close; the latest annual figure is FY2023's 798.5 from the 10-K/A. At 10:00 on 19 February 2025 the value is 845.0, and on 1 March 2026 it is 851.0 from the FY2025 10-K comparative. Growth known on 19 February 2025 is 845.0/798.5 − 1 = 5.82%; growth computed from 1 March 2026 data is 851.0/798.5 − 1 = 6.57%, 0.75 points higher. The frames endpoint returns the last-filed fact, which for FY2024 is the 851.0 comparative filed a year later, so using it for a February 2025 decision is look-ahead; the decision must select by acceptance time from the companyconcept rows.",
@@ -651,7 +693,9 @@ A raw dot product grows with vector length, so a long vector can outrank a bette
 - the **training-data cutoff**: the backtest months on or before it may be contaminated, and their share is the overlap;
 - the **release date**: before it, nobody could have run the model, so a strategy that uses it earlier is not implementable, even if no future text leaked into it.
 
-A clean test needs a model whose cutoff and release both precede the first decision date, or a backtest that starts after both.""",
+A clean test needs a model whose cutoff and release both precede the first decision date, or a backtest that starts after both.
+
+**Evidence.** Synthetic: the token, sentence and query vectors are hand-built three-dimensional stand-ins, so the rankings illustrate the geometry and say nothing about any real model. The speed and accuracy figures quoted for word2vec, Sentence-BERT and FinBERT are the experimental results their authors report, and the checkpoint's token limits come from its configuration and library settings.""",
         "case": r"""Cedar Capital's research team tests a sentence search on synthetic text. The three-dimensional vectors below are hand-built for the exercise; real models use hundreds of dimensions (384 for the small checkpoint in the recipe).
 
 **Step 1: mean pooling.** The sentence "Supplier delays cut chip shipments" is reduced to three content tokens with vectors supplier $(0.9, 0.3, 0.0)$, delays $(0.7, 0.4, 0.2)$ and shipments $(0.2, 0.8, 0.1)$. Their mean is $e_1=(0.6, 0.5, 0.1)$.
@@ -715,6 +759,8 @@ With `normalize_embeddings=True` every vector has unit length, so dot products a
 - Mixing vectors from two model revisions in one index.
 - Using a 2024 model for a 2019 backtest and reading the result as skill.
 - Treating a nearest neighbour as evidence without reading the chunk it points to.
+
+**When the model fails.** An index assumes that the stored vectors and the query come from the same vector space. Suppose the desk loaded the model without pinning its revision, and an update between building the index and running the query changed that space. As a stylised stand-in for such drift, let the update rotate the first two coordinates, with cosine 0.8 and sine 0.6. The query is then encoded as (0.20, 0.90, 0.10), and its cosines with the stored vectors are 0.7943, 0.5631, 0.3372 and 0.9831: the top match becomes e4, "Revenue rose on strong demand", while the supply sentence e1 falls from 0.9997 to 0.7943. Neither revision is wrong on its own. A rotation preserves every angle, so with the query and the index both encoded by the new revision, e1 is back at 0.9997, and each revision passes its own neighbour tests. The failure lies only in mixing them, which is why the re-encoding diagnostic above is the one that catches it: encode stored texts again and compare each new vector with the stored one. Here the same query text gives two vectors with a cosine of 0.8023 instead of 1 to floating-point tolerance, which flags the change before any search result is trusted.
 
 **What to report.** The model id, revision, release date and training-data cutoff; the pooling and normalization; the chunk length, overlap and truncation limit; the overlap share of the backtest; and neighbour accuracy on a labelled sample.""",
         "formula": 'e=\\frac{1}{m}\\sum_{j=1}^{m}h_j,\\qquad \\cos(u,v)=\\frac{u^\\top v}{\\|u\\|\\,\\|v\\|},\\qquad n_{\\text{chunks}}=\\left\\lceil\\frac{n-L}{L-o}\\right\\rceil+1,\\qquad \\text{overlap}=\\frac{\\#\\{\\text{months}\\le\\text{cutoff}\\}}{\\#\\{\\text{months}\\}}',
@@ -791,7 +837,24 @@ def overlap_share(cutoff):
 print("Backtest months:", end - start + 1)
 print("Overlap, model A percent:", f"{overlap_share(2024 * 12 + 6) * 100:.1f}")
 print("Overlap, model B percent:", f"{overlap_share(2018 * 12 + 12) * 100:.1f}")
-print("Overlap, model C percent:", f"{overlap_share(2021 * 12 + 6) * 100:.1f}")""",
+print("Overlap, model C percent:", f"{overlap_share(2021 * 12 + 6) * 100:.1f}")
+
+# When the model fails: an unpinned update rotates the first two coordinates (cos 0.8, sin 0.6).
+c = 0.8
+s = 0.6
+
+def rotate(u):
+    return [c * u[0] - s * u[1], s * u[0] + c * u[1], u[2]]
+
+q2 = rotate(q)
+print("Drifted query vector:", f"{q2[0]:.2f}", f"{q2[1]:.2f}", f"{q2[2]:.2f}")
+print("Drifted query, cosine to stored e1:", f"{cosine(q2, e1):.4f}")
+print("Drifted query, cosine to stored e2:", f"{cosine(q2, e2):.4f}")
+print("Drifted query, cosine to stored e3:", f"{cosine(q2, e3):.4f}")
+print("Drifted query, cosine to stored e4:", f"{cosine(q2, e4):.4f}")
+print("Drifted query, top match: e", best([cosine(q2, e1), cosine(q2, e2), cosine(q2, e3), cosine(q2, e4)]))
+print("Both on the new revision, cosine to e1:", f"{cosine(q2, rotate(e1)):.4f}")
+print("Same query text, cosine between revisions:", f"{cosine(q, q2):.4f}")""",
         "expected": None,
         "task": 'The desk tries a new synthetic query, "Orders rose sharply this quarter", with vector (0.2, 0.9, 0.3). Rank e1 to e4 by dot product and by cosine, and say whether normalization changes the top match. Then a second backtest runs monthly from July 2021 to June 2025 with a model whose training data end in December 2023 and which was released in March 2024: compute the overlap share and the number of clean months, and say from which month the model could actually have been used. Finally, how many 250-token chunks with a 25-token overlap does a 4,200-token section need? Explain what a reviewer should conclude from a strong result in the contaminated months.',
         "solution": 'The query norm is √0.94 = 0.9695. Dot products: e1 0.60, e2 1.02, e3 0.47, e4 0.84, so the dot-product ranking is e2, e4, e1, e3. Cosines: e1 0.60/(0.9695 × 0.7874) = 0.7859, e2 1.02/(0.9695 × 1.7234) = 0.6105, e3 0.47/(0.9695 × 0.9274) = 0.5227 and e4 0.84/(0.9695 × 0.8775) = 0.9873, so the cosine ranking is e4, e1, e2, e3. Normalization changes the top match from e2, which wins only through its length, to e4, the demand sentence. The backtest has 48 months; July 2021 to December 2023 is 30 months inside the training window, an overlap of 30/48 = 62.5%, leaving 18 clean months from January 2024. The model was released in March 2024, so it could not have been run before then: only the 16 months from March 2024 to June 2025 are both clean and implementable. A 4,200-token section needs ⌈(4,200 − 250)/225⌉ + 1 = 18 + 1 = 19 chunks; the last starts at token 4,050 and ends at 4,300. A strong result in the contaminated months may reflect memory of what happened after each decision, so a reviewer should judge the method only on the clean, implementable months, and with 16 months the standard error of any average will be large.',
@@ -838,7 +901,9 @@ which weights every class equally, so a model that never finds the rare classes 
 
 **Duplicates and timestamps.**
 - **Syndication.** One press release can appear as dozens of stories across a feed. Cluster near-duplicates, for example by cosine similarity of tf-idf or embedding vectors above a threshold within a short time window, keep the earliest copy's timestamp, and count one event. Duplicates split across training and test inflate every score (Lesson 8.22).
-- **Precision of the timestamp.** A feed may stamp an item to the second, the minute or only the day. A day-stamped story cannot be placed before or after the close, so treat it as available at the end of that day, or drop it from intraday tests. Store every timestamp with its time zone and its precision.""",
+- **Precision of the timestamp.** A feed may stamp an item to the second, the minute or only the day. A day-stamped story cannot be placed before or after the close, so treat it as available at the end of that day, or drop it from intraday tests. Store every timestamp with its time zone and its precision.
+
+**Evidence.** Synthetic: the headlines, features, weights and labels in the worked example are invented, and six items illustrate the arithmetic, not a model's quality. The volatility shares are historical observations reported by Boudoukh, Feldman, Kogan and Richardson (2019).""",
         "case": r"""Cedar Capital's news desk tests a three-class model (earnings, deal, other) on six synthetic headlines. Each headline is reduced to three features: the count of earnings words (quarterly, profit, guidance), the count of deal words (acquire, merger, stake, acquisition), and a flag for a number in the text. The weights were fixed on earlier data:
 - earnings: $b=-1.0$, $w=(1.5,-0.5,0.8)$;
 - deal: $b=-1.2$, $w=(-0.4,1.8,0.3)$;
@@ -928,6 +993,8 @@ With more than two classes and the default solver, `LogisticRegression` fits the
 - Training a return-labelled model on articles whose return windows end after the training cutoff.
 - Placing a day-stamped story before the close of the same day.
 
+**When the model fails.** Step 3 scores six headlines as six independent events. Suppose the test feed also carries four syndicated copies of H1's press release, worded closely enough to share its features, and nobody clusters them. The model has not changed and no new event has been classified, yet the scores rise: on ten test items, macro-F1 is 0.767 instead of 0.656, accuracy 0.800 instead of 0.667, and coverage at the 0.7 threshold 70.0% instead of 50.0%, all from one easy story counted five times. Duplicates can push the other way too: four copies of the misclassified H4 would cut accuracy to 0.400 and macro-F1 to 0.445. Either way the score measures the feed's syndication pattern, not the model. The near-duplicate screen in the recipe catches it: the ten items form six clusters, and scoring one item per cluster, with the earliest copy's timestamp, restores 0.656. Report the number of items, the number of clusters and the duplicate rule beside every score.
+
 **What to report.** The taxonomy and labelling rules, the label source and agreement rate, the time split, the duplicate rule, the model and its version, per-class and macro scores with uncertainty, the threshold with its coverage and precision, and the timestamp precision of each source.""",
         "formula": 'p_k=\\frac{e^{\\,b_k+w_k^\\top x}}{\\sum_{j=1}^{K}e^{\\,b_j+w_j^\\top x}},\\qquad \\text{macro-}F_1=\\frac{1}{K}\\sum_{k=1}^{K}F_{1,k},\\qquad \\text{coverage}(\\tau)=\\frac{\\#\\{i:\\max_kp_k(x_i)>\\tau\\}}{n}',
         "language": 'python',
@@ -1006,7 +1073,38 @@ def act(tau):
 
 for tau in [0.7, 0.5, 0.4]:
     r = act(tau)
-    print("Threshold", tau, "coverage percent:", f"{r[0] * 100:.1f}", "precision percent:", f"{r[1] * 100:.1f}")""",
+    print("Threshold", tau, "coverage percent:", f"{r[0] * 100:.1f}", "precision percent:", f"{r[1] * 100:.1f}")
+
+# When the model fails: four syndicated copies of one headline counted as separate test items.
+def f1_dup(k, j, dup):
+    tp = cell(k, k)
+    pp = cell(0, k) + cell(1, k) + cell(2, k)
+    ap = cell(k, 0) + cell(k, 1) + cell(k, 2)
+    if truth[j] == k and pred[j] == k:
+        tp += dup
+    if pred[j] == k:
+        pp += dup
+    if truth[j] == k:
+        ap += dup
+    return 2 * tp / (pp + ap)
+
+def dup_report(name, j, dup):
+    right = cell(0, 0) + cell(1, 1) + cell(2, 2)
+    if pred[j] == truth[j]:
+        right += dup
+    covered = 0
+    for i in range(6):
+        if conf[i] > 0.7:
+            covered += 1
+    if conf[j] > 0.7:
+        covered += dup
+    print(name, "test items:", 6 + dup)
+    print(name, "macro-F1:", f"{(f1_dup(0, j, dup) + f1_dup(1, j, dup) + f1_dup(2, j, dup)) / 3:.3f}")
+    print(name, "accuracy:", f"{right / (6 + dup):.3f}")
+    print(name, "coverage at 0.7 percent:", f"{covered / (6 + dup) * 100:.1f}")
+
+dup_report("Four copies of H1,", 0, 4)
+dup_report("Four copies of H4,", 3, 4)""",
         "expected": None,
         "task": 'The desk retrains the model and the deal weights become b = −1.6 and w = (−0.6, 2.2, 0.2); the earnings and other weights are unchanged. Using the same six headlines and labels, recompute the probabilities for H4 and H6, the predicted classes, the confusion matrix, the per-class F1, macro-F1 and accuracy, and the coverage and precision at thresholds 0.7 and 0.5. Then explain why a better macro-F1 on these six headlines would not justify switching models, and what evidence would.',
         "solution": 'With the new deal weights only the deal logits change. H4: z = (0.8, −1.6 − 0.6 + 2.2 + 0.2, 0.5) = (0.8, 0.2, 0.5), so p = (0.4368, 0.2397, 0.3236) and H4 is still predicted earnings. H6: z = (0.0, −1.6 − 0.6 + 2.2, 0.5) = (0.0, 0.0, 0.5), so p = (0.2741, 0.2741, 0.4519) and H6 is still other. H2: z = (−2.0, 2.8, 0.5), so p_deal = 0.9021, a correct and more confident deal call. H1, H3 and H5 keep their classes, with top probabilities 0.9776, 0.7432 and 0.6075. The predictions are unchanged, so the confusion matrix is still earnings (1, 0, 1), deal (1, 1, 0), other (0, 0, 2); per-class F1 is 0.500, 0.667 and 0.800, macro-F1 0.656 and accuracy 0.667. At τ = 0.7 the desk acts on H1, H2 and H3 (coverage 50%, precision 100%); at τ = 0.5 H5 joins (coverage 66.7%, precision 100%). Only the probabilities moved. Even if macro-F1 had improved, six headlines give standard errors near 0.2 on each score, and the weights were changed after seeing these very items, so the test set has been used for selection. Switching needs a comparison on a larger set of later headlines, fixed before either model was tuned, with per-class scores and their uncertainty, ideally with a paired bootstrap over dates.',
@@ -1014,7 +1112,7 @@ for tau in [0.7, 0.5, 0.4]:
             ('A three-class softmax model gives logits (2.0, 0.0, 0.0) for a headline. What probability does it assign to the first class?', '0.787', '0.881', '0.980', 'p₁ = e²/(e² + e⁰ + e⁰) = 7.389/9.389 = 0.787. The figure 0.881 is e²/(e² + 1), the binary logistic value, which leaves out one of the two zero-logit classes. The figure 0.980 uses powers of 10 instead of e: 100/(100 + 1 + 1).'),
             ("In a test set, 90% of headlines belong to the class 'other'. Why does a research team report macro-F1 alongside accuracy?", 'It weights every class equally, so weak results on rare classes stay visible', 'It weights every class by its support, so the common class counts the most', "It drops the 'other' class, so the score reflects the tradable classes alone", "Macro-F1 is the unweighted mean of the per-class F1 scores, so a model that never finds the rare deal or earnings items scores poorly even if it gets 'other' right. Weighting by support describes the weighted average, which is dominated by the common class, much like accuracy. Macro-F1 keeps 'other' as one class among K; dropping it would be a separate, stated choice."),
             ('On 200 later test headlines, the top class probability exceeds 0.7 for 80 of them, and 68 of those 80 are classified correctly. Overall, 140 of the 200 are correct. What are the coverage and the precision on the acted items at a threshold of 0.7?', '40% coverage, 85% precision', '40% coverage, 70% precision', '34% coverage, 85% precision', 'Coverage is the share acted on, 80/200 = 40%, and precision on those items is 68/80 = 85%. The figure 70% is the overall accuracy, 140/200, which includes the items the desk would not act on. The figure 34% divides the 68 correct acted items by all 200 headlines, which mixes the two measures.'),
-            ('Boudoukh, Feldman, Kogan and Richardson (2019) use textual analysis to identify fundamental information in firm-specific news. What do they report about idiosyncratic volatility?', 'It accounts for 49.6% of overnight volatility, against 12.4% during trading hours', 'It accounts for 12.4% of overnight volatility, against 49.6% during trading hours', 'It accounts for little volatility, so private information revealed by trading dominates', 'The authors find that identified fundamental information accounts for 49.6% of overnight idiosyncratic volatility and 12.4% during trading hours, with a considerable fraction due to days with several news types. The second option reverses the two figures. The third is the earlier view that the paper revisits, not its finding.'),
+            ('Boudoukh, Feldman, Kogan and Richardson (2019) use textual analysis to identify fundamental information in firm-specific news. What do they report about idiosyncratic volatility?', 'It accounts for 49.6% of overnight volatility, against 12.4% during trading hours', 'It accounts for 12.4% of overnight volatility, against 49.6% during trading hours', 'It accounts for little volatility, so private information revealed by trading dominates', 'The authors find that identified fundamental information accounts for 49.6% of overnight idiosyncratic volatility and 12.4% during trading hours, with a considerable fraction due to days with several news types. The answer with 12.4% overnight and 49.6% during trading hours reverses the two figures. The answer that private information revealed by trading dominates is the earlier view that the paper revisits, not its finding.'),
         ],
         "references": [
             ('Boudoukh, Feldman, Kogan & Richardson 2019 · Information, Trading, and Volatility: Evidence from Firm-Specific News', 'https://doi.org/10.1093/rfs/hhy083'),
@@ -1053,7 +1151,9 @@ This course uses base-2 logarithms, so each unit of weight doubles the odds. A f
 $$e^{(1)}=As,\qquad e^{(2)}=A^2s,\qquad e^{(1:K)}=\sum_{k=1}^{K}A^ks,$$
 where $A^2s$ is the shock passed through one intermediary. The model is linear and mechanical: it ignores inventories, substitute suppliers and prices, so it ranks exposures rather than forecasting losses.
 
-**Point-in-time graphs.** Every edge has a source and an availability time. A supply relationship first disclosed in a 2025 filing, or added by a vendor in 2025, cannot inform a 2024 decision even if the relationship existed in 2024. Store each edge with the time it became known and rebuild $A$ as of each decision date.""",
+**Point-in-time graphs.** Every edge has a source and an availability time. A supply relationship first disclosed in a 2025 filing, or added by a vendor in 2025, cannot inform a 2024 decision even if the relationship existed in 2024. Store each edge with the time it became known and rebuild $A$ as of each decision date.
+
+**Evidence.** Synthetic: the names, codes, probabilities and input shares in the worked example are invented. The linkage rule is the theoretical model of Fellegi and Sunter (1969), evaluated at fictional parameters; the identifier facts come from the GLEIF and OpenFIGI pages; and the exposure arithmetic is a linear model that ranks exposures rather than forecasting losses.""",
         "case": r"""Cedar Capital links a vendor's company file to its security master. All names, codes and shares are fictional.
 
 **Step 1: normalized names.** After dropping the legal forms pt, tbk, inc and corp:
@@ -1139,6 +1239,8 @@ print(joined[["time", "ticker", "entity_id"]])
 - Applying a split factor before its effective date, or applying it twice.
 - Treating $m$ and $u$ from one market as valid in another, where name conventions differ (PT and Tbk in Indonesia, Inc and Corp in the United States).
 - Building the supply graph from today's disclosures and using it in a backtest.
+
+**When the model fails.** The weights of Step 2 assume that fields agree independently given match status. Suppose instead that most non-matching pairs that share a normalized name are a parent and its same-named subsidiary, so that among them country agrees 90% of the time and industry 80%, independently of each other, rather than 20% and 10%. The field-level rates of Step 2 still hold across all non-matches if the pairs with different names agree on country 19.3% of the time and on industry 9.3%. Yet agreement on all three fields now occurs for 0.72% of non-matching pairs, 36 times the 0.02% that independence implies. P1's pattern then has a true weight of 6.780, not 11.950, and a posterior match probability of 0.6916, not 0.9878: it belongs in the review band, and 30.8% of the pairs that look like P1 are a different entity, most of them a related company in the same group. Linking them would attach a subsidiary's records to its parent's listing. Counting agreement patterns among labelled non-matches, not single fields, would have caught it: compare the observed full-agreement rate with the product of the field rates. Adding a field on which a parent and its subsidiary must differ, such as the LEI, which can only ever represent one entity, separates them.
 
 **What to report.** The identifiers used and their sources with retrieval dates, the normalization rules, blocking keys, $m$, $u$ and thresholds with the labelled sample behind them, link precision and recall, the review rate, and the graph's as-of date for every exposure.""",
         "formula": 'W=\\sum_{k}\\Big[\\gamma_k\\log_2\\frac{m_k}{u_k}+(1-\\gamma_k)\\log_2\\frac{1-m_k}{1-u_k}\\Big],\\qquad \\text{posterior odds}=\\frac{\\pi}{1-\\pi}\\,2^{W},\\qquad e^{(1:K)}=\\sum_{k=1}^{K}A^k s',
@@ -1254,7 +1356,29 @@ def exposure(shock, year, label):
 
 exposure([-0.30, 0.0, 0.0, 0.0, 0.0], 2030, "S1 shock, full graph")
 exposure([0.0, -0.20, 0.0, 0.0, 0.0], 2030, "S2 shock, full graph")
-exposure([0.0, -0.20, 0.0, 0.0, 0.0], 2024, "S2 shock, graph as of 2024")""",
+exposure([0.0, -0.20, 0.0, 0.0, 0.0], 2024, "S2 shock, graph as of 2024")
+
+# When the model fails: non-matches that share a name are mostly a parent and a same-named subsidiary.
+c_dep = 0.9
+i_dep = 0.8
+u_full_ind = u[0] * u[1] * u[2]
+u_full_dep = u[0] * c_dep * i_dep
+w_dep = log(m[0] * m[1] * m[2] / u_full_dep) / ln2
+odds_dep = prior_odds * 2 ** w_dep
+print("Dependent fields, country rate if names differ percent:", f"{(u[1] - u[0] * c_dep) / (1 - u[0]) * 100:.1f}")
+print("Dependent fields, industry rate if names differ percent:", f"{(u[2] - u[0] * i_dep) / (1 - u[0]) * 100:.1f}")
+print("Full agreement among non-matches, independence percent:", f"{u_full_ind * 100:.2f}")
+print("Full agreement among non-matches, dependent fields percent:", f"{u_full_dep * 100:.2f}")
+print("Dependent fields, ratio of full-agreement rates:", f"{u_full_dep / u_full_ind:.0f}")
+print("Dependent fields, P1 weight:", f"{w_dep:.3f}")
+print("Dependent fields, P1 posterior match probability:", f"{odds_dep / (1 + odds_dep):.4f}")
+print("Dependent fields, P1 non-match share percent:", f"{100 / (1 + odds_dep):.1f}")
+band = "review"
+if w_dep >= 8:
+    band = "link"
+if w_dep <= 2:
+    band = "non-link"
+print("Dependent fields, P1 decision:", band)""",
         "expected": None,
         "task": "The vendor corrects Cedar Semiconductor's industry code to 36, and a second labelled sample changes the country probabilities to m = 0.99 and u = 0.30. Recompute the country weights and the scores, decisions and posterior match probabilities of P1 to P4 with the same thresholds and a 2% prior. Then Cedar Wafer (S1) recovers and Cedar Chem (S2) suffers a −30% output shock: compute D's and C's total exposure with the full graph and with the graph as known in 2024. Explain which pair's decision changed and why, and what a 2024 backtest would have overstated.",
         "solution": "Country weights: agree log₂(0.99/0.30) = 1.7225 and disagree log₂(0.01/0.70) = −6.1293. P1: 6.5699 + 1.7225 + 3.0875 = 11.380, a link, posterior 0.9819. P2 now agrees on industry too: 6.5699 + 1.7225 + 3.0875 = 11.380, so it moves from review to link, posterior 0.9819. P3: −4.3074 + 1.7225 + 3.0875 = 0.503, non-link, posterior 0.0281. P4: −4.3074 − 6.1293 + 3.0875 = −7.349, non-link, posterior 0.0001. P2 changed because its only disagreement was a coding error; correcting the data did what the review band was there for. Country agreement is now worth less (1.72 instead of 2.29) because 30% of non-matches share a country, and country disagreement costs more. For the −30% S2 shock with the full graph: M is exposed 0.2 × −30% = −6.0%; D gets 0.1 × −30% = −3.0% directly and 0.5 × −6.0% = −3.0% through M, −6.0% in all; C gets 0.2 × −6.0% = −1.2% through M, 0.3 × −3.0% = −0.9% through D's direct link and 0.3 × −3.0% = −0.9% through M and D, −3.0% in all. With the graph as known in 2024, the D-from-S2 edge is missing: D's exposure is −3.0% and C's is −1.2% − 0.9% = −2.1%. A 2024 backtest on the full graph would have doubled D's exposure and overstated C's by 0.9 points, using a relationship disclosed only in 2025.",
@@ -1303,7 +1427,9 @@ Panels also drift in composition, for example toward younger users or urban stor
 
 **Lead–lag tests.** For a lag of one period, correlate the customer's return at $t-1$ with the supplier's return at $t$. Under no relation, a sample correlation $r$ from $n$ pairs has approximate standard error $\sqrt{(1-r^2)/(n-2)}$ and $t=r\sqrt{(n-2)/(1-r^2)}$, compared with Student's $t$ with $n-2$ degrees of freedom. Overlapping or autocorrelated returns make this too optimistic, and testing many lags and pairs needs the multiple-testing corrections of Lesson 3.28.
 
-**Legality and vendor diligence.** Collecting web data raises questions about a site's terms of use, copyright, database rights (in the EU and UK), personal-data protection law and, in some jurisdictions, computer-misuse law. The list is illustrative and is not legal advice: the rules differ by country and change over time, so get legal review before collecting. For a purchased dataset, ask how it is collected, under what consent, from which panel, since when, and whether any input could be material non-public information (Lesson 2.22). Verify the answers; do not just file them.""",
+**Legality and vendor diligence.** Collecting web data raises questions about a site's terms of use, copyright, database rights (in the EU and UK), personal-data protection law and, in some jurisdictions, computer-misuse law. The list is illustrative and is not legal advice: the rules differ by country and change over time, so get legal review before collecting. For a purchased dataset, ask how it is collected, under what consent, from which panel, since when, and whether any input could be material non-public information (Lesson 2.22). Verify the answers; do not just file them.
+
+**Evidence.** Synthetic: the car counts, revenues, growth estimates and returns in the worked example are invented. The findings on night lights, price informativeness and customer–supplier links are historical observations reported by Henderson, Storeygard and Weil (2012), Zhu (2019) and Cohen and Frazzini (2008); the combination weights come from a theoretical model, evaluated at fictional parameters, that assumes unbiased estimates with uncorrelated errors.""",
         "case": r"""Cedar Capital evaluates a fictional vendor's weekly parking-lot car counts for PT Cedar Retail Tbk, aggregated to quarters. All figures are synthetic.
 
 **Step 1: the data.** Reported revenue over eight quarters is Rp 1,000, 1,020, 1,050, 1,040, 1,070, 1,100, 1,090 and 1,130 billion. The vendor's panel had 40 stores, with quarterly counts of 400, 406, 421, 414, 431, 438, 440 and 449 thousand cars. From the fifth quarter the vendor added 10 stores, which contributed 80, 85, 86 and 90 thousand cars, so the raw totals for quarters 5 to 8 are 511, 523, 526 and 539.
@@ -1358,6 +1484,8 @@ With longer histories, use `fit(cov_type="HAC", cov_kwds={"maxlags": ...})` for 
 - Treating the vendor's correlation charts as evidence: they are usually in sample, on the vendor's chosen period.
 - Searching many supplier–customer pairs and lags and reporting the best.
 - Collecting web data without checking the site's terms and the applicable law.
+
+**When the model fails.** The composite of Step 4 assumes that the two errors are uncorrelated. Suppose instead that the official statistics and the lights both miss the same informal activity, so their errors have correlation 0.5, with the good-data standard deviations of 1 and 3 points. The desk still puts weight 0.1 on the lights and reports 4.70% with an error standard deviation of 0.95 points. The estimate itself is unchanged, but its true error variance is 1.17, not the 0.90 the formula assumes: a standard deviation of 1.08 points, less precise than the official figure alone, which the composite claimed to improve. With these errors the minimum-variance weight on the lights is −0.07, and once the correlation exceeds 0.33, the ratio of the two standard deviations, any positive weight on the lights makes the estimate worse. The diagnostic is the spread of the gap between the two estimates across regions or years: with uncorrelated errors its standard deviation should be 3.16 points, and with correlation 0.5 it is 2.65. A gap that varies less than the stated error variances allow means that the errors move together or that the stated variances are too large; comparing both series with a later, independent benchmark tells the two apart.
 
 **What to report.** The vendor, dataset version and delivery lag; the panel size and composition over time; the same-store construction; the nowcast slope, correlation and out-of-sample error with standard errors; for any combination, the assumed error variances; and the provenance and legal review status.""",
         "formula": 'g^{\\text{same}}_t=\\frac{\\sum_{i\\in S_{t-1}\\cap S_t}x_{i,t}}{\\sum_{i\\in S_{t-1}\\cap S_t}x_{i,t-1}}-1,\\qquad \\lambda=\\frac{\\sigma_o^2}{\\sigma_o^2+\\sigma_a^2},\\qquad \\text{SE}(r)\\approx\\sqrt{\\frac{1-r^2}{n-2}}',
@@ -1446,7 +1574,25 @@ se_rho = sqrt((1 - rho * rho) / 8)
 print("Lead-lag pairs:", 10)
 print("Lead-lag correlation:", f"{rho:.4f}")
 print("Lead-lag SE:", f"{se_rho:.4f}")
-print("Lead-lag t:", f"{rho / se_rho:.2f}")""",
+print("Lead-lag t:", f"{rho / se_rho:.2f}")
+
+# When the model fails: official and lights errors have correlation 0.5 (good-data case).
+rho_e = 0.5
+so = 1.0
+sa = 3.0
+lam = good[0]
+cov = rho_e * so * sa
+var_true = (1 - lam) ** 2 * so * so + lam * lam * sa * sa + 2 * lam * (1 - lam) * cov
+lam_best = (so * so - cov) / (so * so + sa * sa - 2 * cov)
+var_best = so * so * sa * sa * (1 - rho_e * rho_e) / (so * so + sa * sa - 2 * cov)
+print("Composite error variance, uncorrelated assumption:", f"{good[2] ** 2:.2f}")
+print("Correlated errors, true composite error variance:", f"{var_true:.2f}")
+print("Correlated errors, true composite error SD:", f"{sqrt(var_true):.2f}")
+print("Correlated errors, best weight on lights:", f"{lam_best:.2f}")
+print("Correlated errors, best composite error SD:", f"{sqrt(var_best):.2f}")
+print("Correlation above which any lights weight hurts:", f"{so / sa:.2f}")
+print("Gap SD, uncorrelated errors:", f"{sqrt(so * so + sa * sa):.2f}")
+print("Gap SD, correlation 0.5:", f"{sqrt(so * so + sa * sa - 2 * cov):.2f}")""",
         "expected": None,
         "task": "The vendor discloses that two stores in the original panel closed after quarter 6, and that its 40-store counts for quarters 7 and 8 (440 and 449 thousand) include 22 thousand cars a quarter that it imputed for the two closed stores. The 38 continuing stores counted 416 thousand in quarter 6, 418 thousand in quarter 7 and 427 thousand in quarter 8. Recompute same-store growth for quarters 7 and 8 using only the 38 stores, then the same-store correlation, slope and slope standard error over the seven changes (quarters 2 to 6 unchanged). Then redo Step 4 for a region where the official figure's error standard deviation is 2 points and the lights-based error is 4 points, with the same 5.0% and 2.0% estimates. Interpret: what did the closures and the imputation do to the original series, and why does the composite lean toward the official figure?",
         "solution": "Quarter 7 same-store growth over the 38 continuing stores is 418/416 − 1 = 0.48%, and quarter 8 is 427/418 − 1 = 2.15%; the 40-store series had shown 0.46% and 2.05%. The difference is small only because the vendor imputed the two closed stores at 22 thousand a quarter, their quarter-6 count, which is close to the panel average (11.0 thousand per store against 10.95 thousand). The imputation reports cars that were never counted and hides whatever happened at those stores before they closed; a store that closes may be one whose traffic was falling, so imputed values can bias the series, and the same-store index should use only counted stores. With the seven same-store changes 1.50, 3.69, −1.66, 4.11, 1.62, 0.48 and 2.15 percent against revenue growth 2.00, 2.94, −0.95, 2.88, 2.80, −0.91 and 3.67 percent, the correlation is 0.8125, the slope 0.7967 and its standard error 0.2556 (t = 3.12 on 5 degrees of freedom), essentially the earlier fit. For the combination, λ = 2²/(2² + 4²) = 0.2, so the composite is 0.8 × 5.0 + 0.2 × 2.0 = 4.40%, with error standard deviation √(1/(1/4 + 1/16)) = 1.79 points. The composite leans toward the official figure because its error variance (4) is a quarter of the lights' (16), and inverse-variance weights give each estimate weight in proportion to its precision. Both conclusions rest on assumptions: that the error variances are known, and that the two errors are uncorrelated.",
@@ -1505,7 +1651,9 @@ with sample standard deviations. Monthly ICs are noisy, so two years on each sid
 7. backfilled rows flagged;
 8. coverage history, including dropped entities.
 
-Items 3 and 5 are gates: each must score at least 1, whatever the total. The App Annie case shows why consent and MNPI are gates. The SEC found that from late 2014 to mid-2018 App Annie used non-aggregated and non-anonymized confidential company data to alter its model-generated estimates, and misrepresented to trading-firm customers how the estimates were generated. App Annie and its co-founder settled without admitting or denying the findings, with penalties of USD 10 million for the company and USD 300,000 for the co-founder.""",
+Items 3 and 5 are gates: each must score at least 1, whatever the total. The App Annie case shows why consent and MNPI are gates. The SEC found that from late 2014 to mid-2018 App Annie used non-aggregated and non-anonymized confidential company data to alter its model-generated estimates, and misrepresented to trading-firm customers how the estimates were generated. App Annie and its co-founder settled without admitting or denying the findings, with penalties of USD 10 million for the company and USD 300,000 for the co-founder.
+
+**Evidence.** Synthetic: the rows, returns, ICs, lags and checklist scores in the worked example are invented. Lo and MacKinlay (1990) support the data-snooping warning with analytical calculations, simulations and empirical examples; the term-weighting result is a historical observation reported by Jegadeesh and Wu (2013); the App Annie facts come from the SEC's press release; and the late-delivery odds in the workflow follow from a theoretical result about exchangeable lags.""",
         "case": r"""Cedar Capital validates a fictional vendor's monthly retail-traffic dataset before using it. All figures are synthetic.
 
 **Step 1: backfilled rows.** The vendor first delivered data in January 2021. Its first year of history has 1,200 store-month rows, of which 360 were created after the month they describe plus the normal delivery lag, because stores were added to the panel with their past history attached. That is 30% of the first-year rows. An as-first-seen backtest may use each of those 360 rows only from its creation date.
@@ -1571,6 +1719,8 @@ For revised data, store each vintage with its own creation time and select, for 
 - Treating a vendor's charts as an out-of-sample test.
 - Setting the embargo at the typical lag.
 - Summing a checklist so that a strong total hides a failed consent or MNPI review.
+
+**When the model fails.** The 13-day embargo of Step 4 mistimes none of the ten deliveries it was set from, but that is an in-sample statement. If lags are exchangeable, for example independent draws from a stable process, the chance that the next delivery is later than all ten observed is 1/11, or 9.1%, whatever their distribution; rounding lags to whole days can only lower it. Over a year of 52 weekly deliveries the desk should then expect up to 4.7 deliveries later than 12 days, and the chance of at least one is up to 83.9%. Without the actual-arrival rule, each of them would enter a backtest before it arrived. The sample maximum is a weak guard for this reason: to bring the chance down to 1% per delivery, it would need 99 observed lags. The diagnostics above catch the problem only if they keep running: a monthly count of deliveries whose lag exceeded the embargo, beside the lag distribution, shows when the embargo is too short, and the actual-arrival rule makes the late deliveries harmless in the meantime. A vendor system change breaks exchangeability, so restart the count after one.
 
 **What to report.** The dataset's version and first delivery date; the share of backfilled rows; backtest results on as-first-seen data, with the full-history result only as a comparison; decay estimates with standard errors; the embargo and the lag distribution behind it; and the scored checklist with its gates and the evidence for each score.""",
         "formula": 't_{\\text{avail}}=\\max(t_{\\text{delivery}},t_{\\text{ingest}})+\\text{processing},\\qquad \\hat\\Delta=\\overline{IC}_{\\text{pre}}-\\overline{IC}_{\\text{post}},\\qquad \\text{SE}(\\hat\\Delta)=\\sqrt{\\frac{s^2_{\\text{pre}}}{n_{\\text{pre}}}+\\frac{s^2_{\\text{post}}}{n_{\\text{post}}}}',
@@ -1639,7 +1789,14 @@ total = sum(scores)
 gate_ok = scores[2] >= 1 and scores[4] >= 1
 print("Checklist total:", total, "of", 2 * len(scores))
 print("Checklist percent:", f"{total / (2 * len(scores)) * 100:.2f}")
-print("Gates passed:", gate_ok)""",
+print("Gates passed:", gate_ok)
+
+# When the model fails: a future delivery can be later than every lag seen so far.
+n_seen = len(lags)
+print("Chance the next delivery exceeds every observed lag percent:", f"{100 / (n_seen + 1):.1f}")
+print("Expected late deliveries in 52 weeks:", f"{52 / (n_seen + 1):.1f}")
+print("Chance of at least one late delivery in 52 weeks percent:", f"{52 / (n_seen + 52) * 100:.1f}")
+print("Observed lags needed for a 1% chance:", int(1 / 0.01) - 1)""",
         "expected": None,
         "task": "A second fictional vendor's history starts in 2019, but its first delivery was in July 2022; 45% of its first-year rows were backfilled. On as-first-seen data its strategy earns 2.4% a year with 8% volatility over four years; on the full history it earns 6.0% with 8% volatility. Its delivery lags for ten deliveries are 2, 2, 3, 2, 8, 2, 3, 2, 2 and 15 days. Its 12 monthly ICs before a publication date are 0.08, 0.02, 0.05, 0.10, −0.01, 0.06, 0.04, 0.07, 0.03, 0.09, 0.00 and 0.05, and the 12 after are 0.04, −0.02, 0.06, 0.01, 0.03, −0.04, 0.05, 0.02, 0.00, 0.03, −0.01 and 0.03. Its checklist scores are 2, 1, 2, 2, 2, 0, 1, 2 (vintages kept scores 0). Compute both Sharpe ratios with their approximate standard error, the share of the apparent Sharpe ratio due to backfill, the decay estimate with its standard error and t, the number of deliveries used too early with 3-day and 15-day embargoes, and the checklist total and gate result. Decide whether the dataset can enter research, and what the desk must ask the vendor first.",
         "solution": 'Sharpe ratios: 2.4/8 = 0.30 as first seen and 6.0/8 = 0.75 on the full history, each with standard error about 1/√4 = 0.50; that standard error does not apply to the difference, because the two backtests share the period and most rows; 60% of the apparent Sharpe ratio, (0.75 − 0.30)/0.75, comes from rows that did not exist at the decision time, and only 0.30 is a backtest. ICs: before, mean 0.0483 with sample standard deviation 0.0343 (t = 4.88); after, mean 0.0167 with standard deviation 0.0296 (t = 1.95). The decay estimate is 0.0317 with standard error √(0.0343²/12 + 0.0296²/12) = 0.0131, so t = 2.42: a fall of about two-thirds, and with these less noisy ICs it is about 2.4 standard errors, though 24 months remain a short sample and the publication date was chosen after the fact. Lags: a 3-day embargo mistimes 2 deliveries (8 and 15 days); a 15-day embargo mistimes none, so the embargo should be 15 days plus processing. Checklist: 2 + 1 + 2 + 2 + 2 + 0 + 1 + 2 = 12 of 16 (75%); both gates (consent 2, MNPI 2) pass. The dataset can enter research only on as-first-seen data with a 15-day-plus embargo, but the missing vintages (score 0) mean revised rows cannot be rebuilt as first delivered. Before use, the desk must ask the vendor for its revision history or begin archiving every delivery itself, and must treat all results before July 2022 as reconstructed history.',
@@ -1682,7 +1839,9 @@ A decision executed in the closing auction needs its order in by the auction's o
 $$AR_{i,t}=R_{i,t}-R_{m,t},\qquad CAR_i=\sum_{\tau=0}^{1}AR_{i,\tau},\qquad \overline{CAR}=\frac1N\sum_i d_i\,CAR_i,$$
 where $d_i=\pm1$ is the predicted direction from the text, so that $d_i\,CAR_i$ is positive when the reaction went the predicted way. The standard error is $s/\sqrt N$ with the sample standard deviation $s$ across events, which assumes independent events; events on the same date share market-wide news and need standard errors clustered by date. The day-0 return of an intraday event includes trading before the document appeared, so a CAR that starts on day 0 is a reaction measure, not a strategy return. A strategy that acts at the close of day 0 earns only from day +1 onward, after costs.
 
-**Search and evaluation.** Lo and MacKinlay (1990) show that tests of asset pricing models can mislead when properties of the data are used to construct the test statistics, such as the characteristic used to sort portfolios, and that the effect can be substantial. Choosing event windows, thresholds and word lists by looking at the results is an analogous risk in this pipeline. Fix the event definitions, windows and signal rule before testing, count the variants tried, and evaluate walk-forward (Lesson 7.13): train on data available before each test period, test on the next, roll forward.""",
+**Search and evaluation.** Lo and MacKinlay (1990) show that tests of asset pricing models can mislead when properties of the data are used to construct the test statistics, such as the characteristic used to sort portfolios, and that the effect can be substantial. Choosing event windows, thresholds and word lists by looking at the results is an analogous risk in this pipeline. Fix the event definitions, windows and signal rule before testing, count the variants tried, and evaluate walk-forward (Lesson 7.13): train on data available before each test period, test on the next, roll forward.
+
+**Evidence.** Synthetic: the events, times, tone counts and returns in the worked example are invented, and four events illustrate the bookkeeping, not a result. The overnight and intraday volatility shares are historical observations reported by Boudoukh, Feldman, Kogan and Richardson (2019), and the data-snooping warning rests on the analysis of Lo and MacKinlay (1990).""",
         "case": r"""Cedar Capital runs the pipeline on four synthetic events in one week of synthetic returns. The firms, documents, times and returns are invented; times are New York time, and trading days are numbered 1 to 7.
 
 **Step 1: events and tone.** Each document was scored with the course's net tone, $(P-N)/W$:
@@ -1751,6 +1910,8 @@ print("publication-date join violations:", test_no_lookahead(events, "naive_cuto
 - Treating a day-0 CAR as a strategy return.
 - Training a classifier or estimating word weights on events after the test period.
 - Reading instructions embedded in documents as instructions to the pipeline instead of as text (Lesson 34.5).
+
+**When the model fails.** The look-ahead test compares decision times with the availability times it is given, so it cannot catch an availability time that is itself wrong. Suppose a server migration leaves the ingestion service writing New York local times but tagging them as UTC, which in winter moves every receipt time 5 hours earlier once converted. Publication times come from the vendor and are unaffected, so the availability rule falls back on them, and only the late delivery moves to another day: E4 now seems available at 14:05 on day 4, so day 0 becomes day 4 and the signal captures day 5's 2.0% reaction. The mean signal return rises from 0.600% to 1.050% and the mean signed CAR from 3.275% to 3.425%, yet the test reports 0 violations; against the true receipt times there is 1. A one-line check catches it: no document can be received before it was published, and after the migration all 4 receipt times precede their publication times, by 135 to 298 minutes. Run that check beside the look-ahead test on every rebuild.
 
 **What to report.** Data sources with access dates and licences; the availability rule; the event count by type and arrival period; CARs and signal returns with standard errors and the number of variants tried; and a provenance record linking every result to accession numbers, story identifiers and code versions.""",
         "formula": 't_{\\text{avail}}=\\max(t_{\\text{pub}},t_{\\text{rec}})+\\delta,\\qquad AR_{i,t}=R_{i,t}-R_{m,t},\\qquad \\overline{CAR}=\\frac1N\\sum_{i=1}^{N}d_i\\sum_{\\tau=0}^{1}AR_{i,\\tau},\\qquad \\text{SE}=\\frac{s}{\\sqrt N}',
@@ -1848,7 +2009,54 @@ for i in range(4):
     bad += late(i, False)
     bad_naive += late(i, True)
 print("Look-ahead violations, as-of join:", bad)
-print("Look-ahead violations, publication-date join:", bad_naive)""",
+print("Look-ahead violations, publication-date join:", bad_naive)
+
+# When the model fails: receipt times written in New York time but tagged UTC move 5 hours
+# earlier once converted; the vendor's publication times are unaffected.
+shift = 300
+
+def avail_bad(e):
+    return max(e[0] * day + e[1], e[2] * day + e[3] - shift) + delay
+
+def day0_bad(e):
+    t = avail_bad(e)
+    d = t // day
+    if t - d * day > close - cutoff:
+        d = d + 1
+    return d
+
+sig_bad = 0.0
+car_bad = 0.0
+reported = 0
+true_viol = 0
+early_rec = 0
+gap_lo = 100000
+gap_hi = -100000
+for i in range(4):
+    e = ev[i]
+    d = day0_bad(e)
+    sig_bad += direction(e) * ar(i, d + 1) / 4
+    car_bad += direction(e) * (ar(i, d) + ar(i, d + 1)) / 4
+    if d * day + close - cutoff < avail_bad(e):
+        reported += 1
+    if d * day + close - cutoff < avail(e):
+        true_viol += 1
+    gap = (e[0] * day + e[1]) - (e[2] * day + e[3] - shift)
+    if gap > 0:
+        early_rec += 1
+    gap_lo = min(gap_lo, gap)
+    gap_hi = max(gap_hi, gap)
+t4 = avail_bad(ev[3]) % day
+print("Clock error, E4 apparent availability:", f"{t4 // 60}:{t4 % 60:02d}")
+print("Clock error, E4 trading day of day 0:", day0_bad(ev[3]))
+print("Clock error, E4 signal return percent:", f"{direction(ev[3]) * ar(3, day0_bad(ev[3]) + 1):.1f}")
+print("Clock error, mean signal return percent:", f"{sig_bad:.3f}")
+print("Clock error, mean signed CAR percent:", f"{car_bad:.3f}")
+print("Clock error, violations the test reports:", reported)
+print("Clock error, violations against true times:", true_viol)
+print("Clock error, receipts stamped before publication:", early_rec)
+print("Clock error, shortest such gap, minutes:", gap_lo)
+print("Clock error, longest such gap, minutes:", gap_hi)""",
         "expected": None,
         "task": r"""Build the event-driven research system in Python on your own computer (pandas, numpy, scikit-learn and statsmodels, with requests for data access), on filings retrieved from the SEC's EDGAR APIs and a news source you are licensed to use, or on synthetic data from a generator you document with its seed. Start with the worksheet: the vendor reports that E1 was in fact delivered at 16:20 on day 2 in an end-of-day batch. Recompute E1's day 0, its two-day CAR and day +1 signal return, the mean signed CAR with its standard error and t, the mean signal return with its standard error, and the look-ahead violations if E1 is still dated by its publication time. Then build the full system and score it against this rubric. Each criterion earns full marks only when its evidence is in your notebook, test output or README.
 
@@ -1862,7 +2070,7 @@ print("Look-ahead violations, publication-date join:", bad_naive)""",
 8. **Provenance, safety and README.** Every result links to accession numbers, story identifiers, retrieval times, file hashes and the code version. Document text is treated as data, never as instructions. The 34.8 checklist is completed with its gates. The README states the limitations and that nothing in the project is investment advice.""",
         "solution": "With E1 available at 16:25 (16:20 plus 5 minutes of processing), after day 2's 15:45 cutoff and close, its day 0 moves to day 3. Its two-day CAR becomes 0.6 + (0.0 − 0.1) = 0.5%, and its day +1 signal return is the day-4 abnormal return, −0.1%. The signed CARs are 0.5, 4.5, 2.8 and 2.2 percent: mean 2.500%, sample standard deviation 1.651, standard error 0.826, t = 3.03. The signal returns are −0.1, 0.6, 1.0 and 0.2 percent: mean 0.425%, standard error 0.239, t = 1.78. Dated by its publication time, E1 would now be traded at the close of day 2, before it was available, so the publication-date join has three violations (E1, E2 and E4). E1's apparent 3.0% reaction on day 2 happened before the document reached the system, so the system could not have traded on it, and the correct join removes it from both the event study and the signal. A full-marks submission contains the source log with access dates and licences, an event table with all three timestamps per event, the look-ahead test passing in the test suite, entity-resolution and classifier evaluations with standard errors, clustered event-study results beside tradable walk-forward returns after costs and baselines, the provenance record and the completed checklist, and a README with the limitations. Worked check of criterion 2 for the variant: E1's decision time under the as-of join is the 15:45 cutoff on day 3, later than its availability at 16:25 on day 2, so the test passes; under the publication-date join it is the 15:45 cutoff on day 2, earlier, so the test fails.",
         "questions": [
-            ("A news story is published at 15:35 and reaches your system at 15:42. Processing takes 5 minutes, and the course's order cutoff for the 16:00 closing auction is 15:45. For a strategy that trades in the closing auction, which trading day is day 0, and why?", 'The next trading day, because the story is ready only at 15:47, after the 15:45 cutoff', 'The same day, because the story is ready at 15:47, before the 16:00 close', "The next trading day, because stories published in a session's last half hour are held over", "Availability is the later of publication and receipt plus processing: 15:42 + 5 minutes = 15:47. Orders for the closing auction had to be in by 15:45, so the first auction the story can reach is the next trading day's. Comparing with the 16:00 close ignores the order cutoff. The third option reaches the right day by a rule the lesson does not use: day 0 follows from availability and the cutoff, not from publication time, and a story published at 15:31 and ready at 15:40 would count the same day."),
+            ("A news story is published at 15:35 and reaches your system at 15:42. Processing takes 5 minutes, and the course's order cutoff for the 16:00 closing auction is 15:45. For a strategy that trades in the closing auction, which trading day is day 0, and why?", 'The next trading day, because the story is ready only at 15:47, after the 15:45 cutoff', 'The same day, because the story is ready at 15:47, before the 16:00 close', "The next trading day, because stories published in a session's last half hour are held over", "Availability is the later of publication and receipt plus processing: 15:42 + 5 minutes = 15:47. Orders for the closing auction had to be in by 15:45, so the first auction the story can reach is the next trading day's. Comparing with the 16:00 close ignores the order cutoff. The answer about stories held over from a session's last half hour reaches the right day by a rule the lesson does not use: day 0 follows from availability and the cutoff, not from publication time, and a story published at 15:31 and ready at 15:40 would count the same day."),
             ('Four events have signed CARs of 3.0, 1.0, 2.0 and 6.0 percent. What is the standard error of their mean, using the sample standard deviation?', '1.08', '0.94', '2.16', 'The mean is 3.0; the squared deviations sum to 0 + 4 + 1 + 9 = 14, so the sample standard deviation is √(14/3) = 2.16 and the standard error is 2.16/√4 = 1.08. The figure 0.94 divides by n = 4 instead of n − 1, giving √3.5/2. The figure 2.16 is the standard deviation, not the standard error of the mean.'),
             ('An event study finds a large average CAR over days 0 and +1 for intraday news, measured on close-to-close returns. Why can a strategy not earn that CAR?', "Day 0's return includes trading before the story appeared, and trading at its close earns only from day +1", 'The CAR sums two days of returns, while a one-day holding strategy earns only one of them', 'The CAR is computed on close-to-close returns, which already include the trading costs a strategy pays', "Day 0's close-to-close return starts at the previous close, before an intraday story appeared, so part of it was never available to trade; a strategy acting at day 0's close earns from day +1 on, minus costs. Holding for two days would not fix it: the problem is the part of day 0 before the story appeared, not the window's length. Close-to-close returns contain no trading costs."),
             ("According to the SEC's EDGAR API page, what governs automated access to data.sec.gov?", "SEC.gov's Privacy and Security Policy, as described in the Developer FAQs", "An API key issued after registration with the SEC's EDGAR Filer Management", 'The licence of the EDGAR full-text search service and its daily download quota', "The page states that the APIs do not require any authentication or API keys, and that automated access must comply with SEC.gov's Privacy and Security Policy, as described in the Developer FAQs. Filer management accounts are for submitting filings, not for reading the APIs, and the page sets no download quota of its own; read the FAQs current on the access date."),

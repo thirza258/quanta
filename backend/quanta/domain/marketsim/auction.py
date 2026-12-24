@@ -19,11 +19,18 @@ limit and each gap once instead of every tick.
 Allocation at the clearing price is by price-time priority on both sides, whatever
 the continuous book's matching rule: market orders first, then better limits,
 then earlier orders. Prints pair buyers and sellers in that order.
+
+`uncross` runs in the C++ engine (backend/engine/src/auction.cpp, PRD §5.2B: the
+matching runs natively, Python orchestrates). `reference_uncross` is the original
+Python implementation, kept as the reference the differential tests compare the
+engine with on every kind of book.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+from quanta.engine import auction as native
 
 BUY, SELL = 1, 2
 
@@ -158,7 +165,22 @@ def _residual(orders: list[CallOrder], allocations: dict[int, int]) -> list[tupl
 
 
 def uncross(orders: list[CallOrder], tick: int, reference: int) -> Uncross:
-    """The clearing price, volume, allocations, prints and residual of a call book."""
+    """The clearing price, volume, allocations, prints and residual of a call book,
+    computed by the C++ engine. Limit prices must be positive (0 marks a market
+    order at the C boundary)."""
+    orders = list(orders)
+    if any(o.price is not None and o.price <= 0 for o in orders):
+        raise ValueError("a limit price must be positive")
+    rows = [(o.key, o.side, o.quantity, o.price or 0, o.owner) for o in orders]
+    price, volume, imbalance, rule, allocations, pairs, residual = native.uncross(
+        rows, tick, reference
+    )
+    return Uncross(price, volume, imbalance, rule, dict(allocations), pairs, residual)
+
+
+def reference_uncross(orders: list[CallOrder], tick: int, reference: int) -> Uncross:
+    """The Python reference for `uncross`: the clearing price, volume, allocations,
+    prints and residual of a call book."""
     orders = list(orders)
     has_limit = any(o.price is not None for o in orders)
     if not has_limit:

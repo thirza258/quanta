@@ -982,6 +982,7 @@ SCHEMA = {
         "low": "number?",
         "close": "number?",
         "volume": "number?",
+        "ingested_at": "time?",
     },
     "actions": {
         "id": "str",

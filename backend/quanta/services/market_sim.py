@@ -173,6 +173,7 @@ def defaults() -> dict:
                 "implementation_shortfall",
                 "momentum",
                 "mean_reversion",
+                "signal",
                 "retail",
             ]
         ),

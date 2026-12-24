@@ -17,8 +17,17 @@ import {
   requestText,
   resolvePage,
 } from "@/features/labs/model/exercises";
+import {
+  OVERALL,
+  prepareLinks,
+  slotKey,
+  SOURCE_LABELS,
+  STATUS_TEXT,
+  STATUS_TONE,
+} from "@/features/labs/model/grading";
 import type {
   DatasetRequirement,
+  Evaluation,
   Exercise,
   ExerciseStep,
 } from "@/features/labs/model/types";
@@ -26,7 +35,7 @@ import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { ApiError } from "@/shared/api/client";
 import { EmptyState, Loading } from "@/shared/components/ui";
 import { ArrowUpRight, CloudOff, RotateCcw, SearchX } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 const MISSING = "missing" as const;
@@ -192,6 +201,14 @@ function Checklist({ exercise }: { exercise: Exercise }) {
               <span>
                 {criterion.text}{" "}
                 <code className="dl-mono lx-criterion-id">{criterion.id}</code>
+                {criterion.check ? (
+                  <>
+                    {" "}
+                    <StatusBadge tone="info" symbol="⚙">
+                      Graded automatically
+                    </StatusBadge>
+                  </>
+                ) : null}
               </span>
             </label>
           </li>
@@ -204,6 +221,135 @@ function Checklist({ exercise }: { exercise: Exercise }) {
       >
         Clear the ticks
       </Button>
+    </Panel>
+  );
+}
+
+function EvaluationResult({ evaluation }: { evaluation: Evaluation }) {
+  const overall = OVERALL[evaluation.status];
+  return (
+    <div className="lx-evaluation">
+      <p role="status">
+        <StatusBadge tone={overall.tone}>{overall.text}</StatusBadge>{" "}
+        <span className="dl-muted">
+          {evaluation.counts.pass} passed · {evaluation.counts.fail} failed ·{" "}
+          {evaluation.counts.missing} need links · {evaluation.counts.self} to
+          assess yourself
+        </span>
+      </p>
+      <ul className="lx-criteria lx-graded">
+        {evaluation.criteria.map((criterion) => (
+          <li key={criterion.id}>
+            <StatusBadge tone={STATUS_TONE[criterion.status]}>
+              {STATUS_TEXT[criterion.status]}
+            </StatusBadge>{" "}
+            <span>{criterion.text}</span>
+            <div className="dl-muted lx-detail">{criterion.detail}</div>
+          </li>
+        ))}
+      </ul>
+      <p className="dl-muted">{evaluation.note}</p>
+    </div>
+  );
+}
+
+/** Challenge mode: link your own results and let the checks grade them. */
+function Grading({ exercise }: { exercise: Exercise }) {
+  const slots = exercise.submission ?? [];
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<Evaluation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const history = useLoad(
+    () => exercisesApi.evaluations(exercise.id),
+    `evaluations:${exercise.id}:${result?.id ?? ""}`,
+  );
+  if (!slots.length) return null;
+  const { links, short } = prepareLinks(slots, typed);
+  const graded = exercise.evaluation_criteria.filter((c) => c.check).length;
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await exercisesApi.evaluate(exercise.id, links));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const past = history.data?.evaluations ?? [];
+  return (
+    <Panel
+      id="grading"
+      title="Grade your results"
+      aside={
+        <span className="dl-muted">
+          {graded} of {exercise.evaluation_criteria.length} criteria graded
+          automatically
+        </span>
+      }
+    >
+      <p className="dl-muted lx-intro">
+        Paste the ids of your own results. Each graded criterion is checked
+        against them; the others stay for you to assess. Every evaluation is
+        kept with its links.
+      </p>
+      <div className="lx-slots">
+        {slots.map((slot) => {
+          const key = slotKey(slot);
+          return (
+            <label key={key} className="lx-slot">
+              <span>
+                <strong>{SOURCE_LABELS[slot.source]}</strong>
+                {slot.role ? (
+                  <code className="dl-mono"> role: {slot.role}</code>
+                ) : null}{" "}
+                · {slot.text} (at least {slot.min})
+              </span>
+              <textarea
+                rows={2}
+                value={typed[key] ?? ""}
+                placeholder="One id per line"
+                onChange={(event) =>
+                  setTyped((old) => ({ ...old, [key]: event.target.value }))
+                }
+              />
+            </label>
+          );
+        })}
+      </div>
+      {short.length ? (
+        <p className="dl-muted">
+          Still short of the minimum: {short.join("; ")}. You can grade now: the
+          checks that need them will say so.
+        </p>
+      ) : null}
+      <Button disabled={!links.length || busy} onClick={submit}>
+        {busy ? "Grading…" : "Grade"}
+      </Button>
+      {error ? (
+        <p role="alert" className="lx-error">
+          {error}
+        </p>
+      ) : null}
+      {result ? <EvaluationResult evaluation={result} /> : null}
+      {past.length ? (
+        <details className="lx-history">
+          <summary>Earlier evaluations ({past.length})</summary>
+          <ul className="lx-lines">
+            {past.map((item) => (
+              <li key={item.id}>
+                <StatusBadge tone={OVERALL[item.status].tone}>
+                  {item.status}
+                </StatusBadge>{" "}
+                {item.created_at.replace("T", " ").slice(0, 19)} UTC ·{" "}
+                {item.links.length} linked
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </Panel>
   );
 }
@@ -290,6 +436,7 @@ function ExerciseView({ exercise }: { exercise: Exercise }) {
         <Lines items={exercise.expected_outputs} />
       </Panel>
       <Checklist exercise={exercise} />
+      {exercise.mode === "challenge" ? <Grading exercise={exercise} /> : null}
       <div className="lx-grid">
         <Panel id="failures" title="Common failure modes">
           <Lines items={exercise.failure_modes} />

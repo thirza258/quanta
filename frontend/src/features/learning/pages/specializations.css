@@ -1,0 +1,40 @@
+.specializations section {
+  margin-top: var(--space-6, 24px);
+}
+.sp-paths,
+.sp-tracks {
+  display: grid;
+  gap: var(--space-4, 16px);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+}
+.sp-path,
+.sp-track {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--space-4, 16px);
+}
+.sp-path h3,
+.sp-track h3 {
+  margin: 0 0 var(--space-1, 4px);
+}
+.sp-muted {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.sp-steps,
+.sp-courses {
+  margin: var(--space-3, 12px) 0 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: var(--space-1, 4px);
+}
+.sp-goal {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+.sp-number {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}

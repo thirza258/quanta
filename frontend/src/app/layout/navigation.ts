@@ -17,6 +17,7 @@ import {
   Microscope,
   Network,
   ShieldAlert,
+  Ship,
   type LucideIcon,
 } from "lucide-react";
 
@@ -141,6 +142,14 @@ export const nav: NavItem[] = [
     parent: "/curriculum",
   },
   {
+    // Seven academic tracks and career paths over the shared catalogue.
+    path: "/specializations",
+    label: "Specializations",
+    icon: GraduationCap,
+    group: "platform",
+    parent: "/curriculum",
+  },
+  {
     // PRD §16: the labs' exercises are practical modules attached to the
     // curriculum, so they sit with it rather than beside the labs of §11.2.
     path: "/labs/exercises",
@@ -160,6 +169,15 @@ export const nav: NavItem[] = [
     path: "/simulator/markets",
     label: "Market Simulator",
     icon: CandlestickChart,
+    group: "platform",
+    parent: "/simulator",
+  },
+  {
+    // A terminal-style screen over a simulated energy and shipping market:
+    // crude and freight quotes, tankers on lanes, headlines and a desk chat.
+    path: "/simulator/terminal",
+    label: "Market terminal",
+    icon: Ship,
     group: "platform",
     parent: "/simulator",
   },
@@ -321,6 +339,7 @@ function subPageFor(pathname: string, item: NavItem): string | null {
   if (/^\/models\/[^/]+\/compare$/.test(pathname)) return "Compare versions";
   if (pathname.startsWith("/models/")) return "Model";
   if (pathname.startsWith("/certifications/")) return "Certificate";
+  if (pathname === "/simulator/markets/compare") return "Compare";
   if (pathname.startsWith("/simulator/markets/")) return "Simulation";
   if (pathname.startsWith("/labs/exercises/")) return "Exercise";
   if (pathname !== item.path && pathname.startsWith(`${item.path}/`)) {

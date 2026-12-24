@@ -460,3 +460,21 @@
   border-top: 1px solid var(--border-strong);
   font-weight: var(--weight-semibold);
 }
+
+/* Where a signal schedule came from (a registered model version). */
+.ms-source {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  margin: var(--space-1, 4px) 0 0;
+}
+
+/* Two simulations side by side: rows that differ stand out. */
+.ms-compare {
+  display: grid;
+  gap: var(--space-3);
+}
+.ms-differs th,
+.ms-differs td {
+  background: var(--warning-soft);
+}

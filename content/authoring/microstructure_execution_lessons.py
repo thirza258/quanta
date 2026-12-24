@@ -38,7 +38,9 @@ The second form shows what the microprice does. It shifts the mid toward the sid
 
 **Why the last trade is not the state.** A trade print records where the last aggressor met the book: at the ask for a buy, at the bid for a sell. Successive prints bounce across the spread with no change in the book's centre, as Lesson 4.17 showed. Adds and cancels move the quotes with no print at all. A price a desk can act on comes from the current book. The bid and the ask give immediate execution, the mid or the microprice gives a reference, and the depth shows what a given size would cost.
 
-**The CDRX setting.** In this course the Cedar Capital desk trades the fictional IDX-listed stock CDRX. IDX publishes how its JATS system matches regular-market orders: price priority first, then time priority at the same price. Shares trade in round lots of 100. The price fraction, or tick, depends on the price band, from IDR 1 below IDR 200 up to IDR 25 at IDR 5,000 and above, and orders outside the auto-rejection range are rejected on entry. CDRX trades above IDR 5,000, so its tick is IDR 25. An order at a price that is not a multiple of 25, or for a size that is not a whole number of lots, never reaches the book.""",
+**The CDRX setting.** In this course the Cedar Capital desk trades the fictional IDX-listed stock CDRX. IDX publishes how its JATS system matches regular-market orders: price priority first, then time priority at the same price. Shares trade in round lots of 100. The price fraction, or tick, depends on the price band, from IDR 1 below IDR 200 up to IDR 25 at IDR 5,000 and above, and orders outside the auto-rejection range are rejected on entry. CDRX trades above IDR 5,000, so its tick is IDR 25. An order at a price that is not a multiple of 25, or for a size that is not a whole number of lots, never reaches the book.
+
+**Evidence.** Synthetic experiment: the 12 events and the stress cancellations in the workflow are constructed, so every figure is arithmetic on fictional data. The message types and the tick and lot rules come from the cited Nasdaq and IDX documents, and the microprice is a heuristic, not a tested forecast.""",
         "case": r"""Cedar Capital's desk rebuilds the CDRX book from a fixed list of 12 events, as a replay of the feed would. Prices are in IDR on the IDR 25 tick, and sizes are shares in lots of 100. The worksheet holds the book on a fixed ladder of eight prices from IDR 5,925 to IDR 6,100, with one quantity array per side. The course allows four levels per side; this replay never needs more than three.
 
 **Step 1: build the book.** Events 1–7 add resting orders:
@@ -106,6 +108,8 @@ An "X" reduces the shares of the order with that reference and leaves it in plac
 - Assuming queue order from a market-by-price feed, which has already summed the queue away.
 - Reading a microprice or imbalance built on one depth while trading a size that consumes another.
 - Forgetting non-displayed liquidity. The displayed book can understate what a marketable order will meet, and overstate what will still be there after a fast cancel.
+
+**When the model fails.** The worked example read 5,300 shares of bid depth over three levels and a depth imbalance of +0.2927. Priced from that ladder, a 5,000-share sell takes 300 at 6,000, 2,000 at 5,975 and 2,700 at 5,950: an average of 5,963.00, IDR 49.50 or 82.33 basis points below the mid. That estimate assumes the displayed depth is still there when the order arrives. Suppose that in stress the holders of the two deeper levels cancel 60% of their size first, leaving 800 shares at 5,975 and 1,200 at 5,950. The spread, the mid and the microprice do not move, because the top level is untouched. The sell now fills only 2,300 shares. Their average of 5,965.22 looks better than the plan, but the other 2,700 shares, 54% of the order, find no bid on the ladder and must be sold below 5,950, at prices the snapshot never showed, or wait. The three-level depth imbalance has flipped to −0.1154. No top-of-book statistic can see this. A depth-survival check can: from consecutive snapshots of the rebuilt book, measure the share of displayed size at each level that is still there one order latency later, and size child orders to the depth that survives, not the depth displayed.
 
 **What to report.** For any book statistic, give the snapshot time and feed sequence number, the levels used, the spread in ticks and basis points, the depth definition, and the sign convention of the imbalance. Report fill prices against the mid or microprice at arrival, never against the last print.""",
         "formula": 'm=\\frac{a+b}{2},\\qquad s=a-b,\\qquad \\rho=\\frac{Q_b-Q_a}{Q_b+Q_a},\\qquad p_{\\mu}=\\frac{a\\,Q_b+b\\,Q_a}{Q_b+Q_a}=m+\\frac{s}{2}\\,\\rho',
@@ -256,7 +260,25 @@ print("Microprice as mid + half-spread x imbalance:", f"{mid + spread / 2 * imb:
 crossed = 0
 if bb >= ba:
     crossed = 1
-print("Crossed book (1 = yes):", crossed)""",
+print("Crossed book (1 = yes):", crossed)
+
+# When the model fails: price a 5,000-share market sell from the displayed bids, then let the
+# holders of the two deeper bid levels cancel 60% of their size before it arrives.
+plan = apply(book, 2, -1, 0, 5000)
+print("Planned 5,000-share sell, average price:", f"{plan[5] / plan[4]:.2f}")
+print("Planned sell, discount to the mid (IDR):", f"{mid - plan[5] / plan[4]:.2f}")
+print("Planned sell, discount to the mid (bps):", f"{(mid - plan[5] / plan[4]) / mid * 10000:.2f}")
+stress = apply(book, 1, 1, 5975, 1200)
+stress = apply(stress, 1, 1, 5950, 1800)
+print("Stressed bid size at 5,975:", int(stress[0][2]))
+print("Stressed bid size at 5,950:", int(stress[0][1]))
+ds = depth(stress, 3)
+print("Stressed depth imbalance, top 3 levels:", f"{(ds[0] - ds[1]) / (ds[0] + ds[1]):.4f}")
+hit = apply(stress, 2, -1, 0, 5000)
+print("Stressed sell, shares filled:", int(hit[4]))
+print("Stressed sell, average price:", f"{hit[5] / hit[4]:.2f}")
+print("Stressed sell, shares left unfilled:", int(5000 - hit[4]))
+print("Stressed sell, unfilled share of the order (%):", f"{(5000 - hit[4]) / 5000 * 100:.1f}")""",
         "expected": None,
         "task": "Start from the final CDRX book of the worked example (bids 300 at 6,000, 2,000 at 5,975 and 3,000 at 5,950; asks 600 at 6,025, 500 at 6,050 and 1,800 at 6,075). Apply four more events in order: a market buy for 1,000 shares; an added bid of 1,000 at 6,000; an added ask of 500 at 6,030; and a cancel of 1,000 shares from the bid at 5,950. Report the market buy's average price, the number of rejected orders, the new best bid and ask with sizes, the spread in IDR and basis points, the mid, the top-of-book imbalance, the microprice, and the bid and ask depth over the top 3 levels with its imbalance. Then explain why the microprice sits so far from the mid, and whether you would trust it as the reference price for a 2,000-share buy.",
         "solution": 'The market buy takes 600 at 6,025 and 400 at 6,050, an average of (600 × 6,025 + 400 × 6,050)/1,000 = 6,035.00; the last trade is 6,050 and 100 shares remain at 6,050. The bid at 6,000 rises to 1,300. The ask at 6,030 is rejected because 6,030 is not a multiple of the IDR 25 tick, so 1 order is rejected. The bid at 5,950 falls to 2,000. The book is bids 1,300 at 6,000, 2,000 at 5,975 and 2,000 at 5,950; asks 100 at 6,050 and 1,800 at 6,075. The spread is IDR 50, two ticks, or 50/6,025 × 10^4 = 82.99 bps around a mid of 6,025.0. Top-of-book imbalance is (1,300 − 100)/1,400 = 0.8571, and the microprice is (6,050 × 1,300 + 6,000 × 100)/1,400 = 6,046.43, equal to 6,025 + 25 × 0.8571. Depth over the top 3 levels is 5,300 bid and 1,900 offered (the ask has only two levels), a depth imbalance of 3,400/7,200 = 0.4722. The microprice sits near the ask because only one lot is offered at 6,050 against 1,300 bid: the heuristic expects the thin ask to be taken first. It is a poor reference for a 2,000-share buy: that order would take the 100 at 6,050 and 1,800 at 6,075 and still need 100 more shares from levels not shown, so its cost depends on the depth behind the top, not on a price built from the first level. Measure its slippage against the mid at arrival and report the depth it consumed.',
@@ -304,7 +326,9 @@ where $\mathrm{NB}(q,p)$ counts failures before the $q$-th success.
 
 **A fixed-horizon shortcut, and its bias.** Desks often replace the random time $T_{\text{ask}}$ at which the ask empties by its mean $H=A/c$ and compute $F(H)$, where $F$ is the distribution function of $T_{\text{fill}}$. The exact answer is $\mathbb{E}[F(T_{\text{ask}})]$. By Jensen's inequality the two differ whenever $F$ is curved over the range of $T_{\text{ask}}$. For an order far back in the queue, $F$ is in its convex left tail, so the shortcut understates the fill probability.
 
-**Fills are adversely selected.** In this model your order fills exactly in the paths where sell market orders have been heavy. If order flow carries information, as Lesson 29.7 develops, the price tends to fall after those paths. Being at the back of a long queue concentrates your fills in them. The queue model gives you the probability of a fill. It cannot tell you what a fill is worth, which requires the markouts of Lesson 29.7.""",
+**Fills are adversely selected.** In this model your order fills exactly in the paths where sell market orders have been heavy. If order flow carries information, as Lesson 29.7 develops, the price tends to fall after those paths. Being at the back of a long queue concentrates your fills in them. The queue model gives you the probability of a fill. It cannot tell you what a fill is worth, which requires the markouts of Lesson 29.7.
+
+**Evidence.** Theoretical model: the Poisson race and the Cont–Stoikov–Talreja birth–death view are evaluated at assumed rates, not rates fitted to data, and the 20,000-path check in Step 3 is a synthetic experiment of the same model. The priority rules come from the cited IDX and Nasdaq documents.""",
         "case": r"""Cedar Capital's desk wants to buy CDRX passively. It posts a bid of 500 shares (5 lots) at IDR 6,000. That price level already holds 3,000 shares (30 lots), in two orders of 1,800 and 1,200. The best ask at 6,025 holds 2,000 shares (20 lots). From a recent replay the desk estimates market sells at $\mu=1.0$ lot per second, cancellations ahead of its order at $\theta=0.5$ lot per second in total, and ask-side depletion by market buys and cancels at $c=0.6+0.4=1.0$ lot per second.
 
 **Step 1: expected time to fill.** The 30 lots ahead leave at $\mu+\theta=1.5$ lots per second, which takes $N/(\mu+\theta)=30/1.5=20.0$ seconds on average. The desk's 5 lots then need 5 market-sell lots, another 5.0 seconds, for an expected 25.0 seconds in all. If cancels instead come per lot at $\theta_1=0.5/30$ per second, as in the Cont–Stoikov–Talreja birth–death picture, the wait to reach the front is $\sum_{k=1}^{30}1/(1+k/60)=24.16$ seconds. The total cancel rate falls as the queue shrinks, so the wait is longer.
@@ -365,6 +389,8 @@ print(race, fixed, np.mean([one_path() for _ in range(20_000)]))
 - Cancel-and-replace logic that rewrites the price by one tick every few seconds. Each rewrite sends the order to the back of the queue.
 - Oversizing orders on a pro-rata venue and then holding fills larger than the risk limit.
 - Assuming rates are independent of the price path. Heavy selling both fills your bid and predicts the next move.
+
+**When the model fails.** The race used $\theta=0.5$ lot per second of cancellations ahead of the desk's order. Suppose the desk measured that rate on a market-by-price feed, which counts every cancel at the level, and the orders ahead are in fact patient: all the cancels come from orders that joined behind the desk. Then only market sells shorten the queue. The expected time to fill rises from 25.0 to 35.0 seconds, and the probability of filling before the ask queue empties falls from 0.2061 to 0.0201, a factor of ten: $p_1$ drops from 0.6 to 0.5, and the order now needs 35 market-sell lots before 20 ask removals. If half the cancels were ahead, the figures would be 29.0 seconds and 0.0866. A trader told one chance in five would be holding an order that fills about one time in fifty. The queue itself is the diagnostic. On a market-by-order feed, count the lots still ahead of each order: the model expects 30 − 1.5 × 10 = 15 lots after 10 seconds, and with no cancels ahead 20 remain on average. Averaged over the desk's orders, that gap shows where the cancels come from well before the realized fill rate can.
 
 **What to report.** Give the queue ahead at entry, the fitted rates with their sample and time bucket, the model fill probability and expected time, the realized fill rate, and the markouts of filled and unfilled orders. Also state the venue's priority rule, its rounding rule, and which modifications keep priority.""",
         "formula": '\\mathbb{E}[T_{\\text{fill}}]=\\frac{N}{\\mu+\\theta}+\\frac{q}{\\mu},\\qquad \\Pr(\\text{fill first})=\\sum_{j=0}^{A-1}\\binom{N-1+j}{j}p_1^{N}(1-p_1)^{j}\\,\\Pr\\big(\\mathrm{NB}(q,p_2)\\le A-1-j\\big)',
@@ -468,7 +494,32 @@ left = incoming - a1 - a2 - a3
 print("Pro-rata raw share for the desk's order:", round(incoming * sizes[2] / level, 2))
 print("Pro-rata fill for the first order:", a1 + left)
 print("Pro-rata fill for the second order:", a2)
-print("Pro-rata fill for the desk's order:", a3)""",
+print("Pro-rata fill for the desk's order:", a3)
+
+# When the model fails: the 0.5 lot/s of cancels was counted at the whole level, and fewer
+# (or none) of them are ahead of the desk. race() fixed theta when it was defined, so pass p1.
+def race_p(n_ahead, lots, n_ask, p1, p2):
+    total = 0.0
+    pj = p1 ** n_ahead
+    for j in range(n_ask):
+        if j > 0:
+            pj = pj * (n_ahead - 1 + j) / j * (1 - p1)
+        cdf = 0.0
+        pi = p2 ** lots
+        for i in range(n_ask - j):
+            if i > 0:
+                pi = pi * (lots - 1 + i) / i * (1 - p2)
+            cdf += pi
+        total += pj * cdf
+    return total
+
+print("No cancels ahead, p1:", round(mu / (mu + c), 4))
+print("No cancels ahead, expected time to fill (s):", round(N / mu + q / mu, 2))
+print("No cancels ahead, P(fill before the ask empties):", f"{race_p(N, q, A, mu / (mu + c), mu / (mu + c)):.4f}")
+print("Half the cancels ahead, expected time to fill (s):", round(N / (mu + theta / 2) + q / mu, 2))
+print("Half the cancels ahead, P(fill before the ask empties):", f"{race_p(N, q, A, (mu + theta / 2) / (mu + theta / 2 + c), mu / (mu + c)):.4f}")
+print("Lots ahead after 10 s, model:", N - (mu + theta) * 10)
+print("Lots ahead after 10 s, no cancels ahead:", N - mu * 10)""",
         "expected": None,
         "task": "The desk's CDRX bid is now 800 shares (8 lots) behind 2,000 shares (20 lots) at IDR 6,000, and the best ask holds 1,500 shares (15 lots). Market sells arrive at 0.8 lot per second, cancellations ahead at 0.4 lot per second in total, and the ask is depleted at 1.0 lot per second. Compute the expected time to fill, the expected time for the ask queue to empty, the exact probability of filling before the ask empties, and the fixed-horizon shortcut. Then a 1,200-share market sell arrives at a pro-rata venue where the level holds 1,400, 1,000 and the desk's 800 shares: allocate it with lot rounding and leftover lots by time priority. Explain which of the two probabilities you would give a trader, and why a fill from this queue position deserves extra scrutiny.",
         "solution": "The 20 lots ahead leave at 0.8 + 0.4 = 1.2 lots per second, which takes 20/1.2 = 16.67 s; its 8 lots then take 8/0.8 = 10 s, so the expected time to fill is 26.67 s. The ask queue empties after 15/1.0 = 15 s on average. For the race, p1 = 1.2/2.2 = 0.5455 and p2 = 0.8/1.8 = 0.4444; the negative-binomial sum over j = 0, …, 14 gives a probability of 0.0325 that the order fills completely before the ask empties. The fixed-horizon shortcut, P(Gamma(20, 1.2) + Gamma(8, 0.8) ≤ 15), is 0.0037, about a ninth of the exact figure, because at 15 s the fill-time distribution is deep in its convex left tail. Give the trader the exact race, 0.0325 (about one chance in 31), and say that it is conditional on constant rates. Pro-rata: the level holds 3,200 shares, so the raw shares are 1,200 × 1,400/3,200 = 525, 375 and 300; rounded down to lots that is 500, 300 and 300, and the 100 shares left over go to the first order, for 600, 300 and 300. The desk's order receives 300 of its 800 shares at once, where FIFO would have given it nothing (the first two orders hold 2,400 shares). A fill from the back of a long queue happens mainly in paths where sell market orders arrived unusually fast, which are the paths in which the price is most likely to fall next; check its markout before counting it as spread earned.",
@@ -515,7 +566,9 @@ which needs only trade prices and signs. The effective half-spread is $c+z$, and
 
 The model also shows what Roll's estimator measures when trades carry information. With independent signs, $\Delta p_t=(c+z)\,d_t-c\,d_{t-1}+\varepsilon_t$, so the autocovariance is $-c\,(c+z)$. Roll's $\sqrt{c(c+z)}$ therefore lies between the transitory half-spread and the effective half-spread. It understates the cost of trading whenever $z>0$.
 
-**Stoll and Huang–Stoll.** Stoll (1989) combined the autocovariance of transaction-price changes with that of quote changes to infer the three components. Huang and Stoll (1997) built a general model that nests the earlier ones. With trade directions alone you can separate the share of the half-spread that reverses from the share that persists. Separating inventory from adverse selection needs more, because inventory control makes a buy more likely to be followed by a sell. Huang and Stoll add an equation for that serial correlation of trade direction. Every one of these estimators assumes the signs are right, and they are only as good as the trade classification behind them.""",
+**Stoll and Huang–Stoll.** Stoll (1989) combined the autocovariance of transaction-price changes with that of quote changes to infer the three components. Huang and Stoll (1997) built a general model that nests the earlier ones. With trade directions alone you can separate the share of the half-spread that reverses from the share that persists. Separating inventory from adverse selection needs more, because inventory control makes a buy more likely to be followed by a sell. Huang and Stoll add an equation for that serial correlation of trade direction. Every one of these estimators assumes the signs are right, and they are only as good as the trade classification behind them.
+
+**Evidence.** Theoretical models applied to synthetic data: Roll's and Glosten–Harris's estimators follow from their stated assumptions, and the 20 CDRX trades are fictional, so the estimates illustrate the arithmetic, not the spread of any real stock.""",
         "case": r"""Cedar Capital's desk audits 20 consecutive CDRX trades. Prices are in IDR on the IDR 25 tick, and every trade printed at the bid or the ask. The data, in order, are as follows.
 - **Signs:** −, +, +, −, −, −, +, −, +, +, +, −, +, +, −, −, −, +, +, +.
 - **Prices:** 6,000, 6,025, 6,025, 5,975, 5,975, 5,950, 5,975, 5,950, 5,975, 5,950, 5,975, 5,950, 5,975, 5,975, 5,950, 5,950, 5,925, 5,975, 5,975, 6,000.
@@ -571,10 +624,12 @@ print(df[["effective", "realized", "impact"]].mean(), roll_half, gh.params, gh.b
 - Vary the realized-spread horizon in trades and in clock time. If the impact share keeps rising with the horizon, part of what you call impact is just volatility.
 
 **Failure modes.**
-- Signing trades against a stale quote, so that a buy in a rising market is classified as a sell. All three estimators inherit the error.
+- Signing trades against a stale quote, so that a buy in a rising market is classified as a sell. The two sign-based estimators inherit the error; Roll's estimator uses no trade signs, so it does not.
 - Averaging per-trade spreads without weighting, which lets many small retail trades hide a few expensive institutional ones.
 - Reading $z/(c+z)$ as the share of informed traders. It is a price-response coefficient, and inventory effects can land in it.
 - Treating a tick-constrained spread as an equilibrium outcome. On CDRX the quoted spread cannot be narrower than IDR 25, so part of the measured spread is the tick, not compensation for risk.
+
+**When the model fails.** The spread measures and the Glosten–Harris regression take the signs as given. Suppose the desk had signed trades 2–20 with a tick test, which calls a trade a buy when it prints above the previous trade, a sell when it prints below, and repeats the last sign when the price is unchanged. Only one of the 19 signs changes. Trade 10 is a buy at the ask of 5,950, but it follows a print at 5,975, because the ask had dropped a tick in between, so the tick test calls it a sell. That one error moves every sign-based figure. The average effective spread falls from IDR 33.75 to 31.25. At the 5-trade horizon the impact share falls from 0.55 to 0.389, while the Glosten–Harris adverse-selection share rises from 0.394 to 0.482, so the two methods now disagree in the opposite direction. Roll's half-spread uses no signs and stays at 17.73. It still lies between the new $c=10.09$ and $c+z=19.46$, so the Roll check of Step 5 still passes. The per-trade check catches the error: a correctly signed trade at a quote has an effective spread equal to the quoted spread, and trade 10 now shows −25. Count the trades with a negative effective spread before averaging anything.
 
 **What to report.** State the sample, the signing rule and its tie-break, the realized-spread horizon and its clock, the Roll covariance divisor, the regression with robust standard errors, and the effective spread in both currency and basis points. Give the decomposition as a range across methods, not as one number.""",
         "formula": 'S^{e}_t=2d_t(p_t-m_t)=\\underbrace{2d_t(p_t-m_{t+\\Delta})}_{\\text{realized}}+\\underbrace{2d_t(m_{t+\\Delta}-m_t)}_{\\text{impact}},\\qquad c_{\\text{Roll}}=\\sqrt{-\\operatorname{cov}(\\Delta p_t,\\Delta p_{t-1})},\\qquad \\Delta p_t=c\\,\\Delta d_t+z\\,d_t+\\varepsilon_t',
@@ -660,14 +715,60 @@ print("GH adverse-selection component z:", round(z_gh, 2))
 print("GH effective half-spread c+z:", round(c_gh + z_gh, 2))
 print("GH implied spread (IDR):", round(2 * (c_gh + z_gh), 2))
 print("GH adverse-selection share:", round(z_gh / (c_gh + z_gh), 3))
-print("Roll target sqrt(c(c+z)) under independent signs:", round(sqrt(c_gh * (c_gh + z_gh)), 2))""",
+print("Roll target sqrt(c(c+z)) under independent signs:", round(sqrt(c_gh * (c_gh + z_gh)), 2))
+
+# When the model fails: sign trades 2-20 with a tick test (up-tick buy, down-tick sell,
+# unchanged price keeps the last sign) and recompute the sign-based estimates.
+prev = d[0]
+flips = 0
+eff_t = 2 * d[0] * (p[0] - m[0])
+low = eff_t
+eff15_t = eff_t
+imp_t = 2 * d[0] * (m[H] - m[0])
+t11 = 0.0
+t12 = 0.0
+t22 = 0.0
+u1 = 0.0
+u2 = 0.0
+for t in range(1, n):
+    s = prev
+    if p[t] > p[t - 1]:
+        s = 1
+    if p[t] < p[t - 1]:
+        s = -1
+    if s != d[t]:
+        flips += 1
+    e = 2 * s * (p[t] - m[t])
+    eff_t += e
+    low = min(low, e)
+    if t < n - H:
+        eff15_t += e
+        imp_t += 2 * s * (m[t + H] - m[t])
+    dd = s - prev
+    dp = p[t] - p[t - 1]
+    t11 += dd * dd
+    t12 += dd * s
+    t22 += s * s
+    u1 += dd * dp
+    u2 += s * dp
+    prev = s
+det_t = t11 * t22 - t12 * t12
+c_t = (u1 * t22 - u2 * t12) / det_t
+z_t = (t11 * u2 - t12 * u1) / det_t
+print("Tick-test signs that differ from the quote rule:", flips)
+print("Tick test: average effective spread (IDR):", round(eff_t / n, 2))
+print("Tick test: lowest single-trade effective spread (IDR):", low)
+print("Tick test: impact share of effective spread:", round(imp_t / eff15_t, 3))
+print("Tick test: GH transitory half-spread c:", round(c_t, 2))
+print("Tick test: GH effective half-spread c+z:", round(c_t + z_t, 2))
+print("Tick test: GH adverse-selection share:", round(z_t / (c_t + z_t), 3))""",
         "expected": None,
         "task": "The desk audits a second CDRX sample of 20 trades. Signs: +, −, +, +, −, −, +, −, −, +, +, +, −, −, −, +, +, −, +, −. Prices: 6,025, 6,000, 6,025, 6,025, 6,000, 6,000, 6,025, 5,975, 5,975, 6,000, 6,000, 6,025, 5,975, 5,975, 5,975, 6,000, 6,000, 5,975, 6,000, 5,950. Prevailing mids: 6,012.5, 6,012.5, 6,012.5, 6,012.5, 6,025, 6,012.5, 6,000, 5,987.5, 5,987.5, 5,987.5, 5,987.5, 6,000, 5,987.5, 5,987.5, 5,987.5, 5,987.5, 5,987.5, 5,987.5, 5,975, 5,962.5. Compute the average effective spread in IDR and bps, the average realized spread and price impact at a 5-trade horizon, Roll's half-spread (divisor = number of pairs), and the Glosten–Harris c, z, effective half-spread and adverse-selection share. Then say whether this sample shows more or less adverse selection than the worked example, and how far you would trust either conclusion on 20 trades.",
         "solution": "Every trade is at a quote, so the effective spread is the quoted spread at each trade: the average is IDR 30.00, or 50.04 bps of the mid. Over the first 15 trades the average effective spread is IDR 30.00, the realized spread IDR 23.33 and the impact IDR 6.67 (23.33 + 6.67 = 30.00), an impact share of 0.222. The 18 adjacent pairs of price changes have autocovariance −281.64, so Roll's half-spread is √281.64 = 16.78 (spread IDR 33.56). For Glosten–Harris the sums are Σdd² = 44, Σdd·d = 22, Σd² = 19, Σdd·dp = 700 and Σd·dp = 375; the determinant is 44 × 19 − 22² = 352, so c = (700 × 19 − 375 × 22)/352 = 14.35 and z = (44 × 375 − 22 × 700)/352 = 3.125. The effective half-spread is c + z = 17.47 and the adverse-selection share is 0.179. Roll's 16.78 again lies between c and c + z, as the model predicts. Both methods point to less adverse selection than in the worked example: impact takes 22% of the effective spread against 55%, and the regression share is 18% against 39%. Prices here mostly bounce back after trades, so a liquidity provider keeps more of the spread. On 20 trades neither number is precise, and one or two mis-signed trades would move them a lot; trust the direction, because two different methods agree on it, and confirm the size on a sample of thousands of trades with robust standard errors.",
         "questions": [
-            ("A CDRX buy prints at 6,025 when the mid is 6,012.5. Five trades later the mid is 6,025. What are the trade's effective spread, realized spread and price impact in IDR?", 'Effective 25, realized 0, impact 25', 'Effective 12.5, realized 0, impact 12.5', 'Effective 25, realized 25, impact 0', 'Effective = 2 × (+1) × (6,025 − 6,012.5) = 25. Realized = 2 × (6,025 − 6,025) = 0, and impact = 2 × (6,025 − 6,012.5) = 25, so 25 = 0 + 25. The second option reports half-spreads, dropping the factor 2. The third swaps the realized spread and the impact: the mid moved up to the trade price, so the liquidity provider kept nothing.'),
+            ("A CDRX buy prints at 6,025 when the mid is 6,012.5. Five trades later the mid is 6,025. What are the trade's effective spread, realized spread and price impact in IDR?", 'Effective 25, realized 0, impact 25', 'Effective 12.5, realized 0, impact 12.5', 'Effective 25, realized 25, impact 0', 'Effective = 2 × (+1) × (6,025 − 6,012.5) = 25. Realized = 2 × (6,025 − 6,025) = 0, and impact = 2 × (6,025 − 6,012.5) = 25, so 25 = 0 + 25. The answer of 12.5 and 12.5 reports half-spreads, dropping the factor 2. The answer with a realized spread of 25 and no impact swaps the two: the mid moved up to the trade price, so the liquidity provider kept nothing.'),
             ("The first-order autocovariance of a stock's successive transaction-price changes is −144 (price units squared). Under Roll's assumptions, what is the estimated bid–ask spread?", '24', '12', '17', "Roll gives the half-spread c = √(−cov) = √144 = 12, so the spread is 2c = 24. The figure 12 is the half-spread reported as the spread. The figure 17 is √(2 × 144) = 16.97, which mixes up the variance of a price change (2c² in Roll's model) with its autocovariance (−c²)."),
-            ('A Glosten–Harris regression Δp = c·Δd + z·d on 21 trades yields the sums Σ(Δd)² = 40, Σ(Δd·d) = 20, Σd² = 20, Σ(Δd·Δp) = 600 and Σ(d·Δp) = 360. What are c, z and the adverse-selection share?', 'c = 12, z = 6; adverse-selection share 1/3', 'c = 15, z = 18; adverse-selection share 6/11', 'c = 6, z = 12; adverse-selection share 2/3', "The determinant is 40 × 20 − 20² = 400. Cramer's rule gives c = (600 × 20 − 360 × 20)/400 = 12 and z = (40 × 360 − 20 × 600)/400 = 6, so z/(c + z) = 6/18 = 1/3. The figures 15 and 18 come from two separate one-variable regressions (600/40 and 360/20), which ignore that Δd and d are correlated. The third option swaps the two coefficients."),
+            ('A Glosten–Harris regression Δp = c·Δd + z·d on 21 trades yields the sums Σ(Δd)² = 40, Σ(Δd·d) = 20, Σd² = 20, Σ(Δd·Δp) = 600 and Σ(d·Δp) = 360. What are c, z and the adverse-selection share?', 'c = 12, z = 6; adverse-selection share 1/3', 'c = 15, z = 18; adverse-selection share 6/11', 'c = 6, z = 12; adverse-selection share 2/3', "The determinant is 40 × 20 − 20² = 400. Cramer's rule gives c = (600 × 20 − 360 × 20)/400 = 12 and z = (40 × 360 − 20 × 600)/400 = 6, so z/(c + z) = 6/18 = 1/3. The figures 15 and 18 come from two separate one-variable regressions (600/40 and 360/20), which ignore that Δd and d are correlated. The answer c = 6, z = 12 swaps the two coefficients."),
             ("Trades carry information (z > 0 in the Glosten–Harris model) and trade signs are independent. What does Roll's estimator √(−cov(Δp_t, Δp_{t−1})) then measure?", '√(c(c + z)): above c but below the effective half-spread c + z', 'c + z exactly: the effective half-spread, whatever the information', "z alone: Roll's estimator isolates the adverse-selection component", "With p_t = m_t + c·d_t and m_t = m_{t−1} + z·d_t + ε_t, each price change is (c + z)d_t − c·d_{t−1} + ε_t, so the autocovariance is −c(c + z) and Roll's estimate is √(c(c + z)), between c and c + z. Roll's own model has z = 0, which is why it is exact there; with information it understates the cost of trading."),
         ],
         "references": [
@@ -711,7 +812,9 @@ where $\sigma$ is daily volatility, $V$ is daily volume and $Y$ is a constant of
 $$e_n=q^B_n\mathbb{1}\{P^B_n\ge P^B_{n-1}\}-q^B_{n-1}\mathbb{1}\{P^B_n\le P^B_{n-1}\}-q^A_n\mathbb{1}\{P^A_n\le P^A_{n-1}\}+q^A_{n-1}\mathbb{1}\{P^A_n\ge P^A_{n-1}\}.$$
 Size added to the bid, or removed from the ask, counts as buying pressure. Summing $e_n$ over an interval gives $\text{OFI}_k$. The authors find mid-price changes close to linear in OFI, with a slope inversely proportional to market depth, and the fit is much tighter than one based on traded volume alone.
 
-**Why impact estimates are noisy.** Impact is a small conditional mean buried in volatility. A 20 bps effect against a daily volatility of 200 bps needs thousands of independent metaorders before its standard error is small: with 400, it is still about 10 bps. Your own orders are also endogenous. Traders often cancel or shrink an order when the price runs away from them, so completed orders over-represent the favourable paths, and impact measured on completed orders alone is biased down. These errors are where capacity estimates break: a cost curve extrapolated beyond the sizes you have traded is a guess.""",
+**Why impact estimates are noisy.** Impact is a small conditional mean buried in volatility. A 20 bps effect against a daily volatility of 200 bps needs thousands of independent metaorders before its standard error is small: with 400, it is still about 10 bps. Your own orders are also endogenous. Traders often cancel or shrink an order when the price runs away from them, so completed orders over-represent the favourable paths, and impact measured on completed orders alone is biased down. These errors are where capacity estimates break: a cost curve extrapolated beyond the sizes you have traded is a guess.
+
+**Evidence.** Mixed: Kyle's lambda is a theoretical model evaluated at assumed inputs; the square-root law and the near-linear OFI relation are historical regularities reported by Tóth et al. (2011) and Cont, Kukanov and Stoikov (2014), applied here with assumed parameters; the CDRX returns, volumes and quotes, and the exponent-0.75 alternative in the workflow, are synthetic.""",
         "case": r"""Cedar Capital's desk sizes a CDRX program at IDR 6,000 per share. Average daily volume is 5,000,000 shares and daily volatility is 2%.
 
 **Step 1: Kyle's lambda.** The desk models the dispersion of informed views as $\sigma_v=$ IDR 120, which is 2% of the price, and noise flow as $\sigma_u=400{,}000$ shares. Then $\lambda=120/(2\times 400{,}000)=0.000150$ IDR per share, so market depth $\lambda^{-1}$ is 6,666.67 shares per rupiah of price. An informed buyer trades $\beta=400{,}000/120=3{,}333.33$ shares per rupiah of private edge. Its expected profit is $\tfrac12\times120\times400{,}000=$ IDR 24 million, and the posterior standard deviation of value is $\sigma_v/\sqrt2=84.85$. A net flow of 100,000 shares moves the price by IDR 15.00. A flow of 400,000 shares moves it by IDR 60.00: in Kyle, impact is linear.
@@ -772,6 +875,8 @@ delta, log_Y = np.polyfit(np.log(bins["part"]), np.log(bins["z"]), 1)   # expone
 - Applying the square-root law to a single child order or to the residual price after the trade has ended.
 - Charging a flat impact per share in a capacity study, which makes cost linear in size when it is closer to $Q^{3/2}$ in total.
 - Estimating impact on stressed days with a model fitted on calm days. In the Treasury market on 15 October 2014, the joint staff report found reduced order-book depth and a changed mix of participants. Those are exactly the conditions under which a fitted slope stops applying.
+
+**When the model fails.** Step 3 extrapolated from 2% to 8% of ADV with the square root. Suppose the true curve agrees with it at 2% of ADV, 19.80 bps, but grows with exponent 0.75 rather than 0.5. At 8% of ADV the impact is then 56.00 bps, or IDR 33.60 per share, not 39.60 bps and IDR 23.76, and the 400,000-share order costs IDR 13.44 million in impact, not 9.50 million. The square-root figure is only 71% of the true cost, and a capacity study built on it overstates what the desk can trade. Small orders could not have revealed this. At 1% of ADV the two curves give 14.00 and 11.77 bps, a gap of 2.23 bps, far inside the standard error of about 10 bps that 400 metaorders leave against a daily volatility of 200 bps. The diagnostics above already say what to do: fit the exponent with a confidence interval, on bins that reach the size you plan to trade. If no bin comes near 8% of ADV, report the cost there as a range over the exponents the data cannot reject, here 39.60 to 56.00 bps, not as one number.
 
 **What to report.** Give the cost model, its fitted parameters with intervals, the range of sizes and participation rates it was fitted on, and the share of volatility it explains. Report capacity as the size at which the modeled cost uses up the expected edge, together with the uncertainty band on that size.""",
         "formula": '\\lambda=\\frac{\\sigma_v}{2\\sigma_u},\\qquad \\text{ILLIQ}=\\frac1D\\sum_{d}\\frac{|R_d|}{\\text{VOL}_d},\\qquad \\text{impact}(Q)\\approx Y\\sigma\\sqrt{\\frac{Q}{V}},\\qquad \\Delta P_k=\\alpha+\\beta\\,\\text{OFI}_k+\\varepsilon_k',
@@ -855,12 +960,24 @@ for i in range(k):
 slope = sxy / sxx
 print("OFI slope (IDR per lot):", f"{slope:.4f}")
 print("OFI intercept (IDR):", f"{my - slope * mx:.2f}")
-print("OFI R-squared:", f"{sxy * sxy / (sxx * syy):.4f}")""",
+print("OFI R-squared:", f"{sxy * sxy / (sxx * syy):.4f}")
+
+# When the model fails: the true exponent is 0.75, and the curve agrees with the square root at 2% of ADV.
+from math import exp, log
+base = Y * sigma * sqrt(0.02)
+steep8 = base * exp(0.75 * log(0.08 / 0.02))
+print("Exponent 0.75, impact at 8% ADV (bps):", f"{steep8 * 10000:.2f}")
+print("Exponent 0.75, impact at 8% ADV (IDR per share):", f"{steep8 * price:.2f}")
+print("Exponent 0.75, total cost at 8% ADV (IDR million):", f"{0.08 * adv * steep8 * price / 1000000:.2f}")
+print("Square-root cost as a share of exponent-0.75 cost:", f"{Y * sigma * sqrt(0.08) / steep8:.4f}")
+print("Impact at 1% ADV, square root (bps):", f"{Y * sigma * sqrt(0.01) * 10000:.2f}")
+print("Impact at 1% ADV, exponent 0.75 (bps):", f"{base * exp(0.75 * log(0.01 / 0.02)) * 10000:.2f}")
+print("Gap at 1% ADV between the two curves (bps):", f"{(Y * sigma * sqrt(0.01) - base * exp(0.75 * log(0.01 / 0.02))) * 10000:.2f}")""",
         "expected": None,
         "task": "Re-run the CDRX analysis for a calmer, deeper fictional sister stock at IDR 8,000 with daily volatility 1.5% and average daily volume 8,000,000 shares. Use σ_v = IDR 120 and σ_u = 600,000 shares for Kyle; Amihud data of returns +0.6%, −0.9%, +1.1%, −0.4%, +0.7% on traded values IDR 80, 95, 110, 70 and 90 billion; Y = 0.7 for the square-root law at 2% and 8% of ADV; and 8 intervals with OFI of 150, −90, 60, 210, −180, 30, −40 and −160 lots against mid changes of +25, 0, 0, +25, −25, 0, 0, −25 IDR. Report Kyle's lambda and depth, the Kyle impact of 160,000 and 640,000 shares, ILLIQ in bps per IDR billion, the square-root impact in bps and IDR per share at both sizes, and the OFI slope and R². Then explain what each of the three measures says about whether the sister stock can absorb a larger program than CDRX.",
         "solution": "Kyle: λ = 120/(2 × 600,000) = 0.000100 IDR per share, depth 10,000 shares per IDR, so 160,000 shares move the price IDR 16.00 and 640,000 shares IDR 64.00. Amihud: the daily ratios are 0.75, 0.95, 1.00, 0.57 and 0.78 bps per IDR billion, averaging 0.81, about 3.5 times more liquid than CDRX's 2.81. Square-root: at 2% of ADV, 0.7 × 0.015 × √0.02 = 14.85 bps, or IDR 11.88 per share at IDR 8,000; at 8% of ADV, 29.70 bps, or IDR 23.76 per share. OFI: least squares gives a slope of 0.1261 IDR per lot with R² = 0.8829 (intercept 0.32). Reading the three together: Amihud and Kyle say the sister stock moves less per unit traded, so a larger program in shares fits. In basis points, the square-root law charges 14.85 against 19.80 at the same participation, because volatility is lower, but the rupiah cost per share is the same IDR 11.88, because the higher price offsets the lower volatility in bps; capacity in value terms is larger because ADV in value is 64 billion against 30 billion. The OFI slope in IDR per lot, 0.1261, is close to CDRX's 0.1220, but a lot is worth more here and the tick is the same IDR 25, so the same slope is a smaller move in bps; the lower R² (0.8829 against 0.9356) reflects mid changes that come only in whole ticks of IDR 25 and hide smaller pressure. None of these is a calibrated cost model; the program size should be set from a square-root fit on the desk's own metaorders in this stock.",
         "questions": [
-            ("In Kyle's one-period model, the value has standard deviation σ_v = IDR 60 and noise order flow has standard deviation σ_u = 250,000 shares. What are the price-impact coefficient λ and the market depth 1/λ?", 'λ = 0.00012; depth 8,333 shares per IDR', 'λ = 0.00024; depth 4,167 shares per IDR', 'λ = 0.00012; depth 4,167 shares per IDR', "λ = σ_v/(2σ_u) = 60/500,000 = 0.00012 IDR per share, so depth 1/λ = 8,333 shares per IDR. The second option drops the factor 1/2 that comes from the insider's optimal restraint. The third pairs the right λ with β = σ_u/σ_v = 4,167, the insider's trading intensity, which is not depth."),
+            ("In Kyle's one-period model, the value has standard deviation σ_v = IDR 60 and noise order flow has standard deviation σ_u = 250,000 shares. What are the price-impact coefficient λ and the market depth 1/λ?", 'λ = 0.00012; depth 8,333 shares per IDR', 'λ = 0.00024; depth 4,167 shares per IDR', 'λ = 0.00012; depth 4,167 shares per IDR', "λ = σ_v/(2σ_u) = 60/500,000 = 0.00012 IDR per share, so depth 1/λ = 8,333 shares per IDR. λ = 0.00024 drops the factor 1/2 that comes from the insider's optimal restraint. The answer with a depth of 4,167 pairs the right λ with β = σ_u/σ_v = 4,167, the insider's trading intensity, which is not depth."),
             ('A 1%-of-ADV metaorder in a stock has an average square-root impact of 10 bps. Under the square-root law, with volatility and volume unchanged, what are the per-share impact and the total impact cost of a 4%-of-ADV metaorder?', '20 bps per share; total cost 8 times larger', '40 bps per share; total cost 16 times larger', '20 bps per share; total cost 4 times larger', 'Impact scales with √(Q/V): √(4/1) = 2, so 10 × 2 = 20 bps per share. Total cost is quantity times per-share impact, 4 × 2 = 8 times larger, which is the Q^(3/2) growth. The 40 bps and 16 times option applies a linear law. The 4 times option doubles the per-share cost but forgets that four times as many shares pay it.'),
             ("Over four days a stock's absolute returns were 1.0%, 3.0%, 0.5% and 2.0%, on traded values of IDR 20, 30, 25 and 40 billion. What is its Amihud illiquidity in basis points per IDR billion?", '5.50 bps per IDR billion', '5.65 bps per IDR billion', '0.55 bps per IDR billion', "The daily ratios are 100/20 = 5.0, 300/30 = 10.0, 50/25 = 2.0 and 200/40 = 5.0 bps per IDR billion, and Amihud's measure is their average, 5.50. The figure 5.65 is a ratio of sums, 650 bps/115 billion, which weights high-volume days more and is a different statistic. The figure 0.55 converts percent to basis points incorrectly, by a factor of 10."),
             ("A top-of-book update moves the best bid from (6,000, 40 lots) to (6,000, 25 lots) and the best ask from (6,050, 30 lots) to (6,025, 20 lots). What is the update's order-flow-imbalance contribution e_n?", '−35 lots', '+5 lots', '−45 lots', 'Bid at the same price: e gains 25 and loses 40, a net −15. The ask price fell, so the new ask size counts as selling pressure, −20, and the old ask size does not enter because the ask did not rise or stay. Total −15 − 20 = −35. The +5 option counts the new ask as buying pressure; −45 subtracts the old ask size of 30 instead of the new 20.'),
@@ -902,7 +1019,9 @@ The schedule is front-loaded and decays at rate $\kappa$, and $\kappa^{-1}$ is t
 
 **The TWAP limit and the frontier.** As $\lambda\to0$, $\kappa\to0$ and the ratio of sines tends to $(T-t_j)/T$, the straight line of TWAP. Its expected cost is minimal, $\tfrac12\gamma X^2+\varepsilon X+\tilde\eta X^2/T$. Its variance is $\tfrac13\sigma^2X^2T(1-\tfrac1N)(1-\tfrac1{2N})$. At the other extreme, selling everything in the first interval has zero variance and cost $\varepsilon X+\eta X^2/\tau$. Sweeping $\lambda$ traces the efficient frontier of schedules with minimum expected cost for each level of variance. It is smooth at the TWAP end, so a first small step away from TWAP buys a first-order cut in variance for only a second-order rise in expected cost.
 
-**Related results.** Bertsimas and Lo (1998) solve the expected-cost problem by dynamic programming. With linear permanent impact and a random-walk price, the cost-minimizing policy splits the order equally over time, which is TWAP again, and private information about price drift tilts the schedule. Gatheral (2010) asks which impact models rule out round trips with positive expected profit. Permanent impact must then be linear in trade size, and the shape of an impact function cannot be chosen independently of how its effect decays. Any extension of this lesson's linear model has to respect those constraints.""",
+**Related results.** Bertsimas and Lo (1998) solve the expected-cost problem by dynamic programming. With linear permanent impact and a random-walk price, the cost-minimizing policy splits the order equally over time, which is TWAP again, and private information about price drift tilts the schedule. Gatheral (2010) asks which impact models rule out round trips with positive expected profit. Permanent impact must then be linear in trade size, and the shape of an impact function cannot be chosen independently of how its effect decays. Any extension of this lesson's linear model has to respect those constraints.
+
+**Evidence.** Theoretical model: the Almgren–Chriss solution is evaluated at assumed parameters, not estimates from data, and the square-root alternative in the workflow is a synthetic what-if, not a measured impact curve.""",
         "case": r"""Cedar Capital must sell 1,000,000 CDRX shares over $T=5$ days in $N=5$ daily slices, so $\tau=1$ day. The price is IDR 6,000, and daily volatility of 2% gives $\sigma=$ IDR 120 per share per $\sqrt{\text{day}}$. The desk's own calibrations, which are assumptions rather than estimates, are these:
 - $\varepsilon=$ IDR 12.5, half the one-tick spread;
 - $\eta=10^{-4}$ IDR per share per (share per day), so selling 200,000 shares in a day costs IDR 20 per share in temporary impact;
@@ -963,6 +1082,8 @@ Without the cap, the cvxpy solution reproduces the closed form. With it, day 1 i
 - Reading the model's zero-risk immediate sale as safe. Its cost is certain only inside the model; a real sale of that size in one interval depends on depth that can be withdrawn (Lesson 29.4), so the risk the model removes returns as execution risk.
 - Re-optimizing each morning with re-estimated parameters and calling the result adaptive. Parameter noise then becomes schedule noise.
 - Letting a model schedule bypass hard limits. Knight Capital's 2012 loss of more than USD 460 million, which the SEC traced to faulty deployment and inadequate controls, is a reminder that quantity and exposure limits must hold whatever the algorithm requests.
+
+**When the model fails.** The schedule rests on linear temporary impact. Suppose impact is concave instead: IDR 20 per share at 200,000 shares a day, exactly as calibrated, but growing with the square root of the day's quantity, the shape of Lesson 29.4, with the spread and permanent impact unchanged. The linear model then overcharges the large first day, IDR 33.78 per share against a true 25.99, and undercharges the small last day, 11.71 against 15.30. TWAP is unaffected, because each of its slices is the calibration size. The chosen schedule's expected cost becomes IDR 37.51 million rather than 39.56, and its objective at $\lambda=10^{-9}$ is 47.54 million. A search over the same sinh family under the true impact finds a schedule that sells 501,535 shares on day 1, with an expected cost of IDR 40.71 million, a standard deviation of 68.42 million and an objective of 45.40 million. That is the best schedule on the worksheet's grid of this family, not a full optimum, but it shows that the linear model made the desk too patient. Stressing $\eta$, as the diagnostics advise, scales the line and never bends it, so it cannot reveal this. Plot realized temporary cost per share against slice size instead: a square-root shape means the closed form is solving the wrong problem.
 
 **What to report.** Give the calibrated $\sigma$, $\varepsilon$, $\eta$ and $\gamma$ with their sources, the chosen $\lambda$ and who chose it, the trajectory, $E$ and the standard deviation in currency and basis points, the TWAP comparison, and the constraints that were binding.""",
         "formula": '\\tilde\\eta=\\eta-\\tfrac12\\gamma\\tau,\\qquad \\cosh(\\kappa\\tau)=1+\\frac{\\lambda\\sigma^2\\tau^2}{2\\tilde\\eta},\\qquad x_j=X\\frac{\\sinh\\big(\\kappa(T-t_j)\\big)}{\\sinh(\\kappa T)},\\qquad E=\\tfrac12\\gamma X^2+\\varepsilon X+\\frac{\\tilde\\eta}{\\tau}\\sum_k n_k^2,\\quad V=\\sigma^2\\tau\\sum_k x_k^2',
@@ -1049,7 +1170,47 @@ print("kappa at lambda 1e-8:", f"{hi[2]:.4f}")
 print("Expected cost at lambda 1e-8 (IDR million):", round(hi[0] / 1000000, 2))
 print("Cost SD at lambda 1e-8 (IDR million):", round(sqrt(hi[1]) / 1000000, 2))
 print("Day-1 sale at lambda 1e-8:", int(round(X - X * sinh(hi[2] * (T - tau)) / sinh(hi[2] * T))))
-print("Immediate sale expected cost (IDR million):", round((eps * X + eta * X * X / tau) / 1000000, 2))""",
+print("Immediate sale expected cost (IDR million):", round((eps * X + eta * X * X / tau) / 1000000, 2))
+
+# When the model fails: temporary impact is concave, IDR 20 per share at 200,000 shares a day
+# (the calibration point) but growing with the square root of the day's quantity.
+def sqrt_run(ls):
+    kappa = get_kappa(ls)
+    prev = X
+    cost = 0.5 * gamma * X * X + eps * X
+    sum_x2 = 0.0
+    for j in range(1, N + 1):
+        x = X * sinh(kappa * (T - j * tau)) / sinh(kappa * T)
+        n = prev - x
+        cost += n * 20 * sqrt(n / tau / 200000) - 0.5 * gamma * n * n
+        sum_x2 += x * x
+        prev = x
+    return [cost, sigma * sigma * tau * sum_x2, X - X * sinh(kappa * (T - tau)) / sinh(kappa * T)]
+
+d1 = X - X * sinh(r[2] * (T - tau)) / sinh(r[2] * T)
+d5 = X * sinh(r[2] * tau) / sinh(r[2] * T)
+print("Day-1 temporary impact per share, linear (IDR):", f"{eta * d1 / tau:.2f}")
+print("Day-1 temporary impact per share, square root (IDR):", f"{20 * sqrt(d1 / tau / 200000):.2f}")
+print("Day-5 temporary impact per share, linear (IDR):", f"{eta * d5 / tau:.2f}")
+print("Day-5 temporary impact per share, square root (IDR):", f"{20 * sqrt(d5 / tau / 200000):.2f}")
+sq = sqrt_run(lam)
+print("Square-root impact, chosen schedule expected cost (IDR million):", f"{sq[0] / 1000000:.2f}")
+print("Square-root impact, chosen schedule objective (IDR million):", f"{(sq[0] + lam * sq[1]) / 1000000:.2f}")
+
+# Search the same sinh family, indexed by the lambda that generates it, at the desk's own lambda.
+best = sq
+best_ls = lam
+for i in range(1, 201):
+    ls = i * 0.0000000001
+    trial = sqrt_run(ls)
+    if trial[0] + lam * trial[1] < best[0] + lam * best[1]:
+        best = trial
+        best_ls = ls
+print("Square-root impact, best schedule's generating lambda (x 1e-9):", round(best_ls * 1000000000, 1))
+print("Square-root impact, best schedule day-1 sale:", int(round(best[2])))
+print("Square-root impact, best schedule expected cost (IDR million):", f"{best[0] / 1000000:.2f}")
+print("Square-root impact, best schedule cost SD (IDR million):", f"{sqrt(best[1]) / 1000000:.2f}")
+print("Square-root impact, best schedule objective (IDR million):", f"{(best[0] + lam * best[1]) / 1000000:.2f}")""",
         "expected": None,
         "task": 'The desk must now sell 600,000 CDRX shares over 4 days in daily slices (τ = 1), with the same σ = IDR 120, ε = IDR 12.5, η = 10^-4 and γ = 10^-5, and a portfolio manager who chooses λ = 2 × 10^-9 per IDR. Compute η̃, κ, the half-life, the holdings and trade list, the expected cost in IDR million and bps of the IDR 3.6 billion position, the standard deviation, and the same cost and standard deviation for TWAP. Then explain why the permanent-impact cost is the same for every schedule, and what would happen to the schedule if η were really twice as large.',
         "solution": "η̃ = 10^-4 − ½ × 10^-5 = 0.000095. κ̃² = 2 × 10^-9 × 14,400/0.000095 = 0.303158, so cosh κ = 1.151579 and κ = 0.543870 per day, a half-life of 1.84 days. Holdings after each day: 339,347, then 181,569, 78,835 and 0; the trade list is 260,653, 157,778, 102,734 and 78,835 shares. Expected cost = ½ × 10^-5 × 600,000² + 12.5 × 600,000 + 0.000095 × Σn² = 1.80 + 7.50 + 10.41 = IDR 19.71 million, or 54.76 bps of IDR 3.6 billion; the standard deviation is 120 × √(Σx²) = IDR 47.14 million. TWAP (150,000 a day): expected cost 1.80 + 7.50 + 0.000095 × 4 × 150,000² = 1.80 + 7.50 + 8.55 = IDR 17.85 million (49.58 bps) with a standard deviation of IDR 67.35 million. At this λ the optimum's objective, 19.71 + 2 × 10^-9 × (47.14 million)² = IDR 24.16 million, beats TWAP's 17.85 + 9.07 = IDR 26.92 million. The permanent cost ½γX² is the same for every schedule because with linear permanent impact every share sold lowers the price of all later shares by γ, and summing by parts makes the total depend only on X, not on the order of sales. If η were twice as large, η̃ would rise to 0.000195, κ̃² would fall to 0.147692 and κ to 0.382 per day: the schedule would be less front-loaded, because fast trading would be costlier relative to the risk of waiting, and the desk would be paying for a schedule tuned to the wrong cost.",
@@ -1107,7 +1268,9 @@ Report against a pre-trade benchmark, record timestamps in the order-management 
 
 **POV's feedback.** Because POV trades a fixed fraction of what prints, it speeds up exactly when volume surges, and volume surges in stress. If other algorithms also key on volume, each one's prints raise the volume the others see. A participation algorithm needs a price limit and an absolute size cap, as Lesson 5.14 argued.
 
-**Beyond schedules.** Obizhaeva and Wang (2013) model a limit order book that refills at a finite speed after it is depleted. The optimal strategy is then a discrete block at the start, continuous trading through the middle, and a block at the end. Its shape depends on how quickly liquidity replenishes, which neither TWAP nor VWAP uses.""",
+**Beyond schedules.** Obizhaeva and Wang (2013) model a limit order book that refills at a finite speed after it is depleted. The optimal strategy is then a discrete block at the start, continuous trading through the middle, and a block at the end. Its shape depends on how quickly liquidity replenishes, which neither TWAP nor VWAP uses.
+
+**Evidence.** Synthetic experiment: the volumes, prices, cost model and volume forecast are fictional, so the rankings show how the benchmarks behave, not how real algorithms perform. The shortfall decomposition itself is an exact accounting identity.""",
         "case": r"""Cedar Capital's portfolio manager decides to buy 60,000 CDRX shares when the price is IDR 5,990, the decision price. When the order reaches the desk the mid is IDR 6,000, the arrival price. The desk will trade over 6 intervals. Other participants trade 90,000, 70,000, 50,000, 60,000, 80,000 and 150,000 shares in the six intervals, 500,000 in total, at interval average prices of 6,010, 6,030, 6,045, 6,040, 6,060 and 6,075. The market's VWAP is therefore IDR 6,047.40. The desk's cost model says that a child order fills at the interval's average price plus IDR 150 times $q_i/V_i$, its size relative to other participants' volume, and fees are 10 bps of traded value. Unfilled shares are valued at the close of IDR 6,090.
 
 **Step 1: the three schedules.**
@@ -1171,6 +1334,8 @@ For a volume forecast, average the intraday share of volume per bucket over the 
 - Valuing the opportunity cost at a price chosen after the fact. Fix $P_{\text{end}}$ in the policy, for example the close of the last day of the order.
 - POV without a price limit in a falling market. Higher volume means faster selling into the decline.
 - Letting the executing broker supply the arrival timestamp.
+
+**When the model fails.** The VWAP schedule is only as good as its volume forecast. Hold every price and every other interval of the worked example fixed, but let other participants trade only 50,000 shares in the last interval instead of 150,000. The schedule still buys a quarter of the order, 15,000 shares, there. Its participation in that interval jumps from the planned 9.09% to 23.08%, and the cost model charges IDR 45.00 a share of impact instead of 15.00. Its average price rises to IDR 6,070.65, and its slippage against the new market VWAP of 6,040.50 nearly doubles, from 26.05 to 49.91 bps. TWAP, which ignored the forecast, now does better at 43.83 bps: the ranking of Step 2 flips on one interval's volume. Realized participation, logged per interval as the diagnostics advise for POV, shows the problem while that interval is still trading. Compare cumulative volume with the forecast curve in real time and cap participation near the plan's level; any shares left over then appear as opportunity cost, where the four-part shortfall charges them openly.
 
 **What to report.** Give the decision, arrival and end prices with their timestamps and sources, the schedule and its participation by interval, the fill rate, slippage against arrival and against VWAP (stating whether own prints are excluded), and the four-part shortfall in currency and basis points of paper notional.""",
         "formula": '\\text{IS}=X_e(P_a-P_d)+\\sum_i q_i(p_i-P_a)+(X-X_e)(P_{\\text{end}}-P_d)+F,\\qquad \\bar P=\\frac{\\sum_i P_iV_i}{\\sum_i V_i},\\qquad q_i^{\\text{POV}}=\\frac{\\rho}{1-\\rho}V_i',
@@ -1247,7 +1412,31 @@ for mode in range(3):
         print("POV opportunity (bps):", round(opp / paper * 10000, 2))
         print("POV fees (bps):", round(fees / paper * 10000, 2))
         real_profit = ex * P_end - r[1] - fees
-        print("Paper minus real profit (IDR):", round(X * (P_end - P_d) - real_profit, 2))""",
+        print("Paper minus real profit (IDR):", round(X * (P_end - P_d) - real_profit, 2))
+
+# When the model fails: the closing volume does not arrive. Prices and the other intervals are unchanged.
+V2 = [90000, 70000, 50000, 60000, 80000, 50000]
+num2 = 0.0
+den2 = 0.0
+for i in range(6):
+    num2 += P[i] * V2[i]
+    den2 += V2[i]
+vwap2 = num2 / den2
+print("Thin close, market VWAP:", f"{vwap2:.2f}")
+for mode in range(2):
+    traded2 = 0.0
+    for i in range(6):
+        q = X / 6
+        if mode == 1:
+            q = X * fc[i]
+        traded2 += q * (P[i] + k * q / V2[i])
+    avg2 = traded2 / X
+    print("Thin close,", names[mode], "average price:", f"{avg2:.2f}")
+    print("Thin close,", names[mode], "slippage vs VWAP (bps):", f"{(avg2 - vwap2) / vwap2 * 10000:.2f}")
+print("VWAP schedule participation in the last interval, as planned:", f"{X * fc[5] / (V[5] + X * fc[5]):.4f}")
+print("Thin close, VWAP schedule participation in the last interval:", f"{X * fc[5] / (V2[5] + X * fc[5]):.4f}")
+print("VWAP schedule impact in the last interval, as planned (IDR per share):", f"{k * X * fc[5] / V[5]:.2f}")
+print("Thin close, VWAP schedule impact in the last interval (IDR per share):", f"{k * X * fc[5] / V2[5]:.2f}")""",
         "expected": None,
         "task": "The portfolio manager now sells 60,000 CDRX shares. Decision price IDR 6,100, arrival IDR 6,090, close IDR 5,980. Other participants trade 80,000, 60,000, 40,000, 50,000, 70,000 and 100,000 shares at interval average prices of 6,080, 6,060, 6,050, 6,040, 6,020 and 6,000. Use the same forecast profile, impact model (a sell fills at the interval price minus IDR 150 × q/V), 10 bps fees and POV at 10% of total volume with whole lots. For TWAP, VWAP and POV, report the average price, slippage against arrival and against the market VWAP in bps (positive = cost, so arrival minus average for a sell), and unfilled shares; then give POV's four-part shortfall in IDR and bps of paper notional. Explain which schedule a broker paid on VWAP slippage would prefer, and which one the portfolio manager should prefer.",
         "solution": "The market VWAP is (Σ P_i V_i)/400,000 = IDR 6,038.50. TWAP sells 10,000 per interval and averages IDR 6,017.05: 119.78 bps below arrival and 35.52 bps below VWAP, all filled. VWAP sells 12,000, 9,000, 7,200, 7,800, 9,000 and 15,000 and averages IDR 6,016.53: 120.65 bps against arrival and 36.39 bps against VWAP, all filled; the forecast put a quarter of the order into the last, lowest-priced interval. POV sells 8,800, 6,600, 4,400, 5,500, 7,700 and 11,100 = 44,100 shares at an average of IDR 6,021.87: 111.86 bps against arrival and only 27.53 bps against VWAP, with 15,900 unfilled. POV's shortfall on the paper notional of 60,000 × 6,100 = IDR 366 million: delay 44,100 × (6,100 − 6,090) = IDR 441,000 (12.05 bps); execution Σq(6,090 − p) = IDR 3,004,315.00 (82.09 bps); opportunity 15,900 × (6,100 − 5,980) = IDR 1,908,000 (52.13 bps); fees IDR 265,564.68 (7.26 bps); total IDR 5,618,879.68, or 153.52 bps. TWAP's and VWAP's shortfalls are 145.84 and 146.71 bps. A broker paid on VWAP slippage prefers POV, which scores best against VWAP because it sold less while the price fell and VWAP does not charge the unsold shares. The portfolio manager should prefer TWAP here: it has the lowest implementation shortfall, because the 15,900 shares POV left behind lost IDR 120 each against the decision price. The ranking flips with the benchmark, which is why the benchmark must be fixed before the order is sent.",
@@ -1304,7 +1493,9 @@ The model has no informed traders. Adverse selection enters only through the inp
 
 **Markouts: the practitioner's measure.** For a fill on side $d$ ($+1$ for the desk's buy) at price $p$, the markout at horizon $h$ is
 $$M_h=d\,(m_{t+h}-p).$$
-At $h=0$ it is the half-spread captured. As $h$ grows it subtracts the move against you. Average it by size, by horizon and by counterparty or venue. A market maker whose markouts turn negative within seconds is being picked off; one whose markouts at its largest fills are the worst is selling liquidity to informed flow.""",
+At $h=0$ it is the half-spread captured. As $h$ grows it subtracts the move against you. Average it by size, by horizon and by counterparty or venue. A market maker whose markouts turn negative within seconds is being picked off; one whose markouts at its largest fills are the worst is selling liquidity to informed flow.
+
+**Evidence.** Theoretical models: Glosten–Milgrom, the PIN model and Avellaneda–Stoikov are evaluated at assumed parameters; the six fills and their markouts are synthetic, and so is the news-window example in the workflow.""",
         "case": r"""Cedar Capital's desk makes markets in CDRX and wants to know what its spread pays for.
 
 **Step 1: Glosten–Milgrom quotes.** The desk's model has $V_H=$ IDR 6,100 and $V_L=$ IDR 5,900 with $\theta=0.5$, and an informed share $\mu=0.3$. A buy arrives with probability 0.65 if the value is high and 0.35 if it is low. So
@@ -1374,6 +1565,8 @@ Restart the PIN fit from several starting points and keep the best. The likeliho
 - Treating a high PIN as proof of insider trading. The model's "informed" trader is anyone whose orders predict price moves, including fast arbitrageurs.
 - Quoting the Avellaneda–Stoikov spread on a venue whose tick is larger than the spread. The grid, not the formula, then sets the quotes, as Step 4 showed.
 - Fitting $\sigma$ on calm days and quoting through an event. Adverse selection is concentrated exactly where the inputs are stale.
+
+**When the model fails.** The quotes of Step 1 are fair only if the informed share is the $\mu=0.3$ the desk assumed. Suppose a scheduled announcement doubles it to 0.6 for the next few trades, while the desk keeps quoting 6,030 and 5,970. A buy now arrives with probability 0.8 when the value is high, so the competitive quotes are 6,060.00 and 5,940.00, a spread of IDR 120.00. Each fill at the old quotes loses IDR 30.00 per share in expectation, on either side: half the quoted spread, or 50 bps of the price. The desk also learns too slowly. After a buy it moves its expected value to 6,030 when the trade justified 6,060, and its next ask of 6,055.05 sits below the 6,088.24 that two buys warrant at the higher informed share. Nothing in the quotes reveals the change, and a daily PIN averages it away. Markouts split by time window do reveal it: at fair quotes the long-horizon markout averages zero, and in the announcement window it falls to −30 per share. Split markouts by scheduled news as well as by size and venue, and widen or step back before the window, not after the loss.
 
 **What to report.** Give the markout curve by horizon with size-weighted averages and confidence bands, the spread captured, the share of fills with negative five-second markouts, the inventory path, and the model inputs ($\sigma$, $\gamma$, $k$) with their estimation windows.""",
         "formula": 'a=\\mathbb{E}[V\\mid\\text{buy}],\\ b=\\mathbb{E}[V\\mid\\text{sell}],\\qquad \\text{PIN}=\\frac{\\alpha\\mu}{\\alpha\\mu+2\\varepsilon},\\qquad r=s-q\\gamma\\sigma^2(T-t),\\qquad \\delta^a+\\delta^b=\\gamma\\sigma^2(T-t)+\\frac2\\gamma\\ln\\Big(1+\\frac\\gamma k\\Big),\\qquad M_h=d\\,(m_{t+h}-p)',
@@ -1456,13 +1649,31 @@ print("Size-weighted spread captured at the fill:", round(a0 / tot, 2))
 print("Size-weighted markout at +1s:", round(a1 / tot, 2))
 print("Size-weighted markout at +5s:", round(a5 / tot, 2))
 print("Markout at +5s (bps of 6,000):", round(a5 / tot / 6000 * 10000, 2))
-print("Worst +5s markout per share:", worst)""",
+print("Worst +5s markout per share:", worst)
+
+# When the model fails: around an announcement the informed share doubles to 0.6,
+# while the desk keeps quoting the prices it set for mu = 0.3.
+mu2 = 0.6
+ph2 = mu2 + (1 - mu2) / 2        # P(buy | V_H) in the news window
+pl2 = (1 - mu2) / 2              # P(buy | V_L) in the news window
+print("News window, P(buy | V_H):", round(ph2, 2))
+a2 = (theta * ph2 * VH + (1 - theta) * pl2 * VL) / (theta * ph2 + (1 - theta) * pl2)
+b2 = (theta * pl2 * VH + (1 - theta) * ph2 * VL) / (theta * pl2 + (1 - theta) * ph2)
+print("News window, competitive ask:", f"{a2:.2f}")
+print("News window, competitive bid:", f"{b2:.2f}")
+print("News window, competitive spread:", f"{a2 - b2:.2f}")
+print("News window, expected loss per share at the old quotes:", f"{a2 - ask(theta):.2f}")
+print("News window, loss (bps of 6,000):", f"{(a2 - ask(theta)) / 6000 * 10000:.2f}")
+post2 = theta * ph2 / (theta * ph2 + (1 - theta) * pl2)
+print("News window, expected value after a buy:", f"{VL + (VH - VL) * post2:.2f}")
+post22 = post2 * ph2 / (post2 * ph2 + (1 - post2) * pl2)
+print("News window, ask after a buy:", f"{VL + (VH - VL) * post22:.2f}")""",
         "expected": None,
         "task": 'A new CDRX setting. (1) Glosten–Milgrom with V_H = IDR 6,150, V_L = IDR 5,850, θ = 0.5 and μ = 0.4: compute the bid, ask and spread, then the quotes after one sell. (2) Avellaneda–Stoikov with the desk short 1,500 shares, the market at 5,975 bid and 6,025 offered (mid 6,000), γ = 2 × 10^-5 per IDR, σ = IDR 40 per √hour, one hour left and k = 0.05 per IDR: compute the reservation price, total spread, model quotes and the nearest quotes on the IDR 25 grid, capping each quote at the opposite best, and say whether either quote is marketable. (3) Markouts for four fills: sell 1,000 at 6,000 (mid 5,987.5 at the fill, 6,012.5 five seconds later); buy 400 at 5,975 (mid 5,987.5, then 6,000); sell 600 at 6,025 (mid 6,012.5, then 6,037.5); buy 200 at 6,000 (mid 6,012.5, then 6,000). Compute the size-weighted spread captured and five-second markout. Then explain what the markouts suggest about the flow the desk is trading against, and whether the Avellaneda–Stoikov quotes respond to it.',
         "solution": "(1) P(buy | V_H) = 0.4 + 0.6/2 = 0.7 and P(buy | V_L) = 0.3, so the ask is 0.7 × 6,150 + 0.3 × 5,850 = IDR 6,060.00 and the bid IDR 5,940.00, a spread of 120.00 = 0.4 × 300. After a sell the posterior is θ' = 0.3, so the expected value is 5,940, the old bid. The next bid applies only if the next trade is also a sell, so it conditions on both sells: P(V_H) = 0.09/(0.09 + 0.49) = 0.1552, so the bid is IDR 5,896.55; the new ask conditions on a sell and a buy, which cancel, so it is IDR 6,000.00. The spread narrows to 103.45. (2) The skew is qγσ²(T − t) = −1,500 × 2 × 10^-5 × 1,600 × 1 = −48, so r = IDR 6,048.00. The spread is 0.032 + 10^5 × ln(1.0004) = IDR 40.02, so the model quotes are 6,027.99 bid and 6,068.01 ask, and the nearest grid prices are 6,025 and 6,075. The bid of 6,025 equals the best offer, so after capping it is marketable: it buys at 6,025 at once instead of resting. That happens because the skew less the model half-spread, 48 − 20.01 = 27.99, exceeds the 25 from the mid to the best offer. The short desk is told to cover by taking liquidity, a cost (paying the spread and any fee) that the model, built for resting quotes, does not price. (3) Each fill captured 12.5. Five-second markouts are −12.5, +25, −12.5 and 0 per share; weighted by size over 2,200 shares the average is −4.55, or −7.58 bps of 6,000, against 12.50 captured at the fill. Both sells were followed by a rise, so the desk's sells are adversely selected: it is selling to buyers who push the price up. Avellaneda–Stoikov responds only through inventory: the more the desk sells, the more short it gets and the higher it quotes. It has no term for the information in the flow itself, so the desk has to raise σ, lower k or widen by hand when markouts on one side turn negative.",
         "questions": [
             ('In a Glosten–Milgrom market, the value is 110 or 90 with equal prior probability, and 20% of traders are informed. Uninformed traders buy or sell with equal probability. What are the competitive bid and ask?', 'Bid 98, ask 102', 'Bid 99, ask 101', 'Bid 90, ask 110', 'P(buy | 110) = 0.2 + 0.8/2 = 0.6 and P(buy | 90) = 0.4, so the ask is E[V | buy] = 0.6 × 110 + 0.4 × 90 = 102, and by symmetry the bid is 98: a spread of 0.2 × 20 = 4. The pair 99/101 halves the informed share. The pair 90/110 assumes every trader is informed, in which case no one would trade with the market maker at all.'),
-            ('An Avellaneda–Stoikov market maker is short 5 units (q = −5), with mid s = 100, γ = 0.1, σ = 2 per √unit of time, T − t = 0.5 and k = 1.5. What are its reservation price and total spread?', 'r = 101.0; spread 1.49', 'r = 99.0; spread 1.49', 'r = 101.0; spread 0.20', 'r = s − qγσ²(T − t) = 100 + 5 × 0.1 × 4 × 0.5 = 101.0: a short dealer values the stock above the mid and quotes higher to buy back. The spread is γσ²(T − t) + (2/γ)ln(1 + γ/k) = 0.2 + 20 ln(1.0667) = 0.2 + 1.29 = 1.49. The second option flips the sign of the inventory term; the third keeps only the inventory-risk part of the spread.'),
+            ('An Avellaneda–Stoikov market maker is short 5 units (q = −5), with mid s = 100, γ = 0.1, σ = 2 per √unit of time, T − t = 0.5 and k = 1.5. What are its reservation price and total spread?', 'r = 101.0; spread 1.49', 'r = 99.0; spread 1.49', 'r = 101.0; spread 0.20', 'r = s − qγσ²(T − t) = 100 + 5 × 0.1 × 4 × 0.5 = 101.0: a short dealer values the stock above the mid and quotes higher to buy back. The spread is γσ²(T − t) + (2/γ)ln(1 + γ/k) = 0.2 + 20 ln(1.0667) = 0.2 + 1.29 = 1.49. r = 99.0 flips the sign of the inventory term; a spread of 0.20 keeps only the inventory-risk part of the spread.'),
             ('A fitted PIN model has an information-event probability α = 0.3, an informed arrival rate μ = 60 trades per event day, and uninformed buy and sell rates of 45 each per day. What is PIN?', '0.167', '0.400', '0.286', "PIN = αμ/(αμ + 2ε) = 18/(18 + 90) = 0.167. The figure 0.400 ignores α and treats every day as an event day, 60/150. The figure 0.286 counts only one side's uninformed traders, 18/(18 + 45)."),
             ("A market maker's passive buy of 1,000 CDRX shares fills at 5,975 when the mid is 5,987.5. Five seconds later the mid is 5,950. What is the five-second markout per share, and what does it contain?", '−25: 12.5 captured, then 37.5 lost', '+12.5: the half-spread was captured', '−37.5: the mid fell 37.5 after the fill', "The markout is d(m − p) = +1 × (5,950 − 5,975) = −25 per share. It nets the 12.5 half-spread captured at the fill (5,987.5 − 5,975) against the mid's 37.5 fall after it. Reporting +12.5 measures only at the fill, which makes every passive fill look profitable. Reporting −37.5 measures from the mid and ignores the spread that was earned."),
         ],
@@ -1505,7 +1716,9 @@ where $A$ is the total filled. The authors show that the expected cost is convex
 
 **The marginal condition.** Set $\lambda_o$ aside. The marketable part costs more per share the more it takes, so its cost is convex in $M$. On venue $k$, the next passive share fills with probability $p_k(L_k)=\Pr(\xi_k-Q_k>L_k)$, which falls as $L_k$ grows. That share adds
 $$\lambda_u-(h+r_k+\lambda_u)\,p_k(L_k)$$
-to the expected cost, an amount that rises with $L_k$. The optimum gives each share to its cheapest use: it posts on venue $k$ while this marginal cost is below that of the next marketable share. Long queues, fast price moves and latency lower $p_k$ and push the split toward marketable orders. Because venues differ in rebates and in where $p_k$ drops, splitting a passive total in fixed proportions is generally not optimal.""",
+to the expected cost, an amount that rises with $L_k$. The optimum gives each share to its cheapest use: it posts on venue $k$ while this marginal cost is below that of the next marketable share. Long queues, fast price moves and latency lower $p_k$ and push the split toward marketable orders. Because venues differ in rebates and in where $p_k$ drops, splitting a passive total in fixed proportions is generally not optimal.
+
+**Evidence.** Theoretical model on synthetic scenarios: the Cont–Kukanov cost is evaluated on fictional venues, quotes and outflow scenarios. The rule statements come from the cited rule texts, not from data.""",
         "case": r"""Cedar Capital must buy 10,000 shares of a fictional NMS stock quoted at USD 50.00 bid and 50.01 offered, a mid of 50.005, within the next two minutes. Three fictional venues display:
 - **Level 1 asks at 50.01:** A 3,000 shares, B 2,500 and C 2,000.
 - **Level 2 asks at 50.02:** A 4,000, B 3,000 and C 1,000.
@@ -1568,6 +1781,8 @@ The objective is piecewise linear, so a gradient method can stall at a kink. Cro
 - Routing for rebates. A rebate is worth little if the order rarely fills, or fills mainly before adverse moves.
 - Treating displayed size as available. It can be withdrawn before your order arrives.
 - Re-sending to a second venue while the first venue's order has an unknown status, which can buy the order twice.
+
+**When the model fails.** The router charged every unfilled share $\lambda_u=$ USD 0.02. Suppose that is the right average cost of finishing an order across the three outflow scenarios, but not in the scenario where the leftovers arise. The split's posted shares go unfilled only in the low-outflow scenario, and then all 5,500 of them do; in the other two scenarios every posted share fills. Low outflow means few sellers, the mirror image of Step 4's remark that passive buys fill most often when the price is falling, so finishing then costs more: say USD 0.04 per share. The expected penalty doubles from USD 33.00 to 66.00, and the split's expected cost rises from USD 40.125 to 73.125. That is still below the greedy route's 97.00, but a saving of 24.6%, not 58.6%; at USD 0.0545 per share in that scenario the split would be no better than sending everything marketable. An average penalty hides this, because the router pays the penalty only on the paths where its passive orders fail. Estimate $\lambda_u$ from unfilled orders only: for each passive child order that expires, record what the remainder cost to complete, and compare that conditional average with the penalty the router uses.
 
 **What to report.** For each parent order, give the split by venue and order type, expected and realized fills, fees and rebates, the cost against the arrival mid and the penalty assumed. Quarterly, give execution quality by venue and order type, and the routing changes made.""",
         "formula": 'C=(h+f)M-\\sum_k(h+r_k)\\min\\big((\\xi_k-Q_k)^+,L_k\\big)+\\lambda_u\\Big(X-M-\\sum_k\\min\\big((\\xi_k-Q_k)^+,L_k\\big)\\Big)^+',
@@ -1674,7 +1889,24 @@ hi = optimize(0.04)
 print("Passive at penalty 0.01 (A, B, C):", lo[0], lo[1], lo[2])
 print("Expected cost at penalty 0.01 (USD):", round(lo[3], 3))
 print("Passive at penalty 0.04 (A, B, C):", hi[0], hi[1], hi[2])
-print("Expected cost at penalty 0.04 (USD):", round(hi[3], 3))""",
+print("Expected cost at penalty 0.04 (USD):", round(hi[3], 3))
+
+# When the model fails: USD 0.02 is right on average, but the optimal split leaves shares
+# unfilled only in each venue's low-outflow scenario, where finishing costs USD 0.04 a share.
+def unfilled(s):
+    return (la - min(max(xi[0][s] - Q[0], 0), la)) + (lb - min(max(xi[1][s] - Q[1], 0), lb)) + (lc - min(max(xi[2][s] - Q[2], 0), lc))
+
+u0 = unfilled(0)
+u_rest = pr[1] * unfilled(1) + pr[2] * unfilled(2)
+mkt_opt = market_cost(X - la - lb - lc)
+pen2 = pr[0] * 0.04 * u0 + 0.02 * u_rest
+total2 = mkt_opt - earn + pen2
+print("Unfilled passive shares, low-outflow scenario:", u0)
+print("Unfilled passive shares, other two scenarios:", unfilled(1) + unfilled(2))
+print("Penalty if the low scenario costs USD 0.04 (USD):", f"{pen2:.2f}")
+print("Split's expected cost with that penalty (USD):", f"{total2:.3f}")
+print("Saving against greedy with that penalty (percent):", f"{(1 - total2 / g) * 100:.1f}")
+print("Low-scenario penalty that ties the greedy route (USD):", f"{(g - mkt_opt + earn - 0.02 * u_rest) / (pr[0] * u0):.4f}")""",
         "expected": None,
         "task": "Other participants have joined the bid, so a new passive buy at 50.00 would now queue behind 9,000 shares on A, 4,000 on B and 2,000 on C. The desk must buy 8,000 shares; the asks, fees, rebates, outflow scenarios and penalty λ_u = USD 0.02 are unchanged. (1) Compute the greedy all-marketable cost in USD and in bps of the order's value at the mid. (2) Compute the marginal cost of the first passive share on each venue, and say how many shares each venue can take before its fill probability drops. (3) Allocate the order lot by lot to its cheapest use, as the worksheet does, and report the split, the marketable cost, the expected fills, the spread and rebates earned, the penalty and the total. (4) Search the best proportional split over L = 0, 500, …, 8,000 for comparison, and explain why the optimal passive share fell compared with the worksheet.",
         "solution": '(1) The greedy route buys all 7,500 shares at 50.01 on C, B and A and 500 at 50.02 on C: 2,000 × 0.006 + 2,500 × 0.0075 + 3,000 × 0.008 + 500 × 0.016 = USD 62.75, or 1.57 bps of 8,000 × 50.005. (2) A passive share costs λ_u − (h + r_k + λ_u)p in expected terms. On A, a queue of 9,000 means only the 14,000 scenario reaches a new order, so p = 0.3 from the first share and the cost is 0.02 − 0.027 × 0.3 = USD 0.0119, above every offer at 50.01. On B, the first 1,000 shares fill with p = 0.7, at USD 0.00145 each; on C, the first 1,000 do, at USD 0.00285. Beyond those amounts p falls to 0.3 and the cost exceeds USD 0.012. (3) The router posts nothing on A, 1,000 on B and 1,000 on C, and sends 6,000 marketable: 2,000 at 0.006, 2,500 at 0.0075 and 1,500 at 0.008, for USD 42.75. Expected passive fills are 700 and 700 shares, earning USD 7.70; the 600 expected unfilled shares cost USD 12.00. The total is USD 47.05, or 1.18 bps, 25.0% below the greedy route, against 58.6% in the worksheet. (4) The best proportional split posts L = 2,500, as 900 on A, 1,000 on B and 600 on C, and costs USD 52.62. It still puts 900 shares on A, where each costs more than a marketable share, and too few on C. Longer queues mean that fewer outflow scenarios reach a new order, so each posted share fills less often, and the passive share of the optimal split falls from 55% of the order to 25%. This is why a router recomputes the split whenever queues change, rather than using a fixed passive percentage.',
@@ -1732,7 +1964,9 @@ A property-based test generates thousands of random event streams. It checks the
 
 **The simulator's flow does not react.** Running a strategy means inserting its child orders into a recorded or synthetic stream of other traders' events and replaying it. The other traders' events stay exactly as they were. The strategy's own orders consume depth, which is the mechanical part of impact. But nobody cancels, chases or withdraws because of them. The permanent impact of the Almgren–Chriss model (29.5), the square-root law (29.4) and the adverse selection of 29.7 are all missing unless you add them, for example by moving later order prices with your signed volume, or by making other traders' arrival rates depend on the book. A non-reactive replay is therefore a mechanical baseline, not a forecast and not a bound. It leaves out the impact and withdrawals that would raise an aggressive strategy's cost, the replenishment that would lower it, and the adverse selection of passive fills.
 
-Implementation shortfall (29.6) is measured against the decision price, with the unfilled quantity charged at the end price. That charge makes the measure honest only if the end price reflects what finishing the order would cost. The worksheet's variant in the task shows what happens when it does not.""",
+Implementation shortfall (29.6) is measured against the decision price, with the unfilled quantity charged at the end price. That charge makes the measure honest only if the end price reflects what finishing the order would cost. The worksheet's variant in the task shows what happens when it does not.
+
+**Evidence.** Synthetic experiment: the 24 events are constructed and the other traders' flow does not react, so the trades, checksums and shortfall describe this one replay only. The tick, lot and priority rules follow the cited IDX page; the price window and the four-level cap are illustrative.""",
         "case": r"""Cedar Capital's desk builds the engine for CDRX and replays 24 events through it. Twenty-one events come from other traders. Three are the desk's own TWAP slices, each a market buy of 1,000 shares, at events 9, 16 and 22. The parent order is to buy 3,000 shares, decided after event 4, when the book shows 6,000 bid and 6,025 offered: a decision mid of IDR 6,012.50. Fees are an illustrative 10 bps of value.
 
 **Step 1: validation.** Event 7, a sell at 6,030, is rejected on entry, because it is not on the IDR 25 grid. Event 21, a buy at 5,900, passes those checks but is rejected by the capacity check, because the bid side already holds four price levels (6,000, 5,975, 5,950 and 5,925). It never enters the book, and its 300 shares are not counted as accepted.
@@ -1810,6 +2044,8 @@ A cancel or reduction may name an order that is already filled, cancelled or unk
 - Orders whose state is undefined after an error or a busy period.
 - Reading the non-reactive simulator's costs as forecasts.
 
+**When the model fails.** The engine relies on the IDX rule that a reduction keeps time priority. Suppose it handled event 14 as a cancel-and-replace instead, keeping order 2's id but giving it event 14's place in time. Order 2 then queues behind order 6 and ahead of order 15, which arrives at event 15. Event 23 sells exactly the 1,500 shares resting at 6,000, so the bug leaves every summary figure alone: 11 trades for 7,000 shares, the same final book with checksum 241971006, a conservation residual of 0 and the desk's 91.86 bps. Only the order of the last three trades changes, to 500 from order 6, 600 from order 2 and 400 from order 15, and the trade-log checksum becomes 820334917 instead of 479397566. The error is not cosmetic. Had event 23 sold 900 shares, the correct engine would fill order 2 for 600 and order 6 for 300, while the faulty one would fill order 6 for 500 and order 2 for only 400. Two replays of the faulty engine agree with each other, so neither the invariants nor the replay hash can catch it. A comparison with a reference engine that implements the cited rule can, and so can the priority test of rubric criterion 2.
+
 **What to report.** Give the event log format, the validation and priority rules with their sources, the invariant and property-test results, the replay hashes, each strategy's fills and IS decomposition over the seeds, and the simulator's limitations.""",
         "formula": '\\text{accepted}=2\\,V_{\\text{traded}}+\\text{cancelled}+\\text{reduced}+\\text{discarded}+\\text{resting},\\qquad \\text{IS}=X_e(P_a-P_d)+\\sum_i q_i(p_i-P_a)+(X-X_e)(P_{\\text{end}}-P_d)+\\text{fees}',
         "language": 'python',
@@ -1868,7 +2104,12 @@ my_q = 0
 my_cost = 0
 p_dec = 0.0
 p_arr = 0.0
+h_pre = 0                       # trade-log hash and order sizes just before event 23
+q_pre = idx * 0
 for e in range(N):
+    if e == 22:
+        h_pre = h
+        q_pre = oqty
     k = kinds[e]
     s = sides[e]
     px = prices[e]
@@ -1988,7 +2229,27 @@ print("IS total (IDR):", round(total, 2))
 print("IS delay (bps):", f"{delay / paper * 10000:.2f}")
 print("IS execution (bps):", f"{execution / paper * 10000:.2f}")
 print("IS fees (bps):", f"{fees / paper * 10000:.2f}")
-print("IS total (bps):", f"{total / paper * 10000:.2f}")""",
+print("IS total (bps):", f"{total / paper * 10000:.2f}")
+
+# When the model fails: a reduction handled as cancel-and-replace gives order 2 (slot 1)
+# event 14's place in time, behind order 6 (slot 5) and ahead of order 15 (slot 14).
+# Re-hash event 23's market sell of 1,500 at 6,000 against the queue in each order.
+def walk(hstart, slots, size):
+    hh = hstart
+    left = size
+    for j in slots:
+        tq = min(left, q_pre[j])
+        if tq > 0:
+            hh = (hh * 1009 + 6000 + 7 * tq + 13 * j + 17 * 22) % 1000000007
+        left -= tq
+    return hh
+
+print("Trade log checksum re-hashed in IDX order:", walk(h_pre, [1, 5, 14], 1500))
+print("Trade log checksum if a reduction loses priority:", walk(h_pre, [5, 1, 14], 1500))
+print("Order 2 fill from a 900-share sell, IDX rule:", min(900, q_pre[1]))
+print("Order 2 fill from a 900-share sell, priority lost:", min(max(900 - q_pre[5], 0), q_pre[1]))
+print("Order 6 fill from a 900-share sell, IDX rule:", min(max(900 - q_pre[1], 0), q_pre[5]))
+print("Order 6 fill from a 900-share sell, priority lost:", min(900, q_pre[5]))""",
         "expected": None,
         "task": r"""Start by changing the worksheet's parent order: send all 3,000 shares as one market order at event 9 (list position 8), and set the quantities of events 16 and 22 (positions 15 and 21) to 0. Report the trades, the trade-log and final-book checksums, the shares bought, the average price and each IS component in IDR and bps. Explain why the implementation shortfall falls although the order is incomplete. Then charge the 1,000 unbought shares at the end-of-run best ask instead, assuming they could be bought there, and compare the result with the TWAP's 91.86 bps.
 

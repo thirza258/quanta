@@ -26,6 +26,9 @@ const LessonReader = lazy(
   () => import("@/features/learning/pages/LessonReader"),
 );
 const CourseMap = lazy(() => import("@/features/learning/pages/CourseMap"));
+const Specializations = lazy(
+  () => import("@/features/learning/pages/Specializations"),
+);
 // The Research Workbench hub (labs M15B); its Sandbox tab is the strategy lab.
 const Workbench = lazy(() => import("@/features/research/pages/Workbench"));
 const Notebook = lazy(() => import("@/features/notebook/pages/Notebook"));
@@ -73,6 +76,7 @@ const VerifyCertificate = lazy(
 const TradingSimulator = lazy(
   () => import("@/features/simulator/pages/TradingSimulator"),
 );
+const MarketTerminal = lazy(() => import("@/features/terminal/pages/Terminal"));
 const MarketSimLab = lazy(
   () => import("@/features/marketsim/pages/MarketSimLab"),
 );
@@ -122,6 +126,7 @@ export default function App({ basename = "" }: { basename?: string }) {
               <Route path="curriculum" element={<Curriculum />} />
               <Route path="curriculum/:trackId" element={<TrackDetail />} />
               <Route path="course-map" element={<CourseMap />} />
+              <Route path="specializations" element={<Specializations />} />
               <Route path="pathways" element={<CourseMap />} />
               <Route path="learn/:lessonId" element={<LessonReader />} />
               <Route path="exams/:examId" element={<ExamRoom />} />
@@ -136,6 +141,7 @@ export default function App({ basename = "" }: { basename?: string }) {
               />
               <Route path="simulator" element={<TradingSimulator />} />
               <Route path="simulator/markets/*" element={<MarketSimLab />} />
+              <Route path="simulator/terminal" element={<MarketTerminal />} />
               <Route path="data-lab/*" element={<DataLab />} />
               <Route path="risk/*" element={<RiskLab />} />
               <Route path="labs/exercises" element={<LabExercises />} />

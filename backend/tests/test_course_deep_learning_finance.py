@@ -1,4 +1,4 @@
-# ruff: noqa: E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
+# ruff: noqa: E702, E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
 """Independent recomputation of the deep-learning-finance lessons (32.1-32.9).
 
 Each expected figure is computed from its definition with numpy or scipy, not copied from the
@@ -40,7 +40,26 @@ def _independent_32_1():
     after = loss(theta0 - 0.1 * grad)
     p = 1.0 / (1.0 + np.exp(-yhat))
     a_raw = 0.4 * 0.8 - 0.6 * 25 + 0.1
+
+    # Learning rate 2.0: the analytic gradient in matrix form, iterated three times.
+    def loss_grad(t):
+        hh = np.tanh(t[:4].reshape(2, 2) @ x + t[4:6])
+        e = float(t[6:8] @ hh + t[8]) - y
+        d = e * t[6:8] * (1 - hh ** 2)
+        return 0.5 * e * e, np.concatenate([np.outer(d, x).ravel(), d, e * hh, [e]]), e + y
+
+    path = [theta0]
+    for _ in range(3):
+        path.append(path[-1] - 2.0 * loss_grad(path[-1])[1])
     return {
+        "First-order predicted change at learning rate 2.0:": -2.0 * float(grad @ grad),
+        "Prediction after one step at learning rate 2.0:": loss_grad(path[1])[2],
+        "Loss after one step at learning rate 2.0:": loss_grad(path[1])[0],
+        "Loss after two steps at learning rate 2.0:": loss_grad(path[2])[0],
+        "Loss after three steps at learning rate 2.0:": loss_grad(path[3])[0],
+        "Gradient norm at the start:": np.linalg.norm(grad),
+        "Gradient norm after three steps at learning rate 2.0:": np.linalg.norm(loss_grad(path[3])[1]),
+        "Loss after one step at learning rate 0.5:": loss(theta0 - 0.5 * grad),
         "Hidden activation 1:": h[0],
         "Hidden activation 2:": h[1],
         "Prediction:": yhat,
@@ -104,7 +123,31 @@ def _independent_32_2():
     rnn = (h4_from(h1 + eps) - h4_from(h1 - eps)) / (2 * eps)
     rets = np.array([0.4, -0.3, 0.6, -0.2, 0.1, 0.5, -0.4, 0.3, -2.1, 1.8, -2.5, 2.2])
     tr = rets[:8]
+    # Turbulent days through the LSTM: gate pre-activations as one matrix product per step.
+    zt = (rets[8:] - tr.mean()) / tr.std()
+    W = np.column_stack([Wx, Uh, np.array([3.0, 0.0, 0.0, 0.2])])
+    ht = ct = 0.0
+    fs, gs = [], []
+    for xt in zt:
+        pre = W @ np.array([xt, ht, 1.0])
+        f, i, o = expit(pre[[0, 1, 3]])
+        g = np.tanh(pre[2])
+        ct = f * ct + i * g
+        ht = o * np.tanh(ct)
+        fs.append(f)
+        gs.append(abs(g))
+    tprod = float(np.prod(fs[1:]))
     return {
+        "Turbulent z-score, day 10:": zt[1],
+        "Turbulent z-score, day 11:": zt[2],
+        "Turbulent z-score, day 12:": zt[3],
+        "Turbulent forget gate f2:": fs[1],
+        "Turbulent forget gate f3:": fs[2],
+        "Turbulent forget gate f4:": fs[3],
+        "Turbulent cell path dc4/dc1:": tprod,
+        "Turbulent forget factor per step:": tprod ** (1 / 3),
+        "Turbulent forget factor over 60 steps:": tprod ** 20,
+        "Turbulent smallest candidate magnitude:": min(gs),
         "LSTM final hidden state:": h,
         "LSTM final cell state:": c,
         "GRU final hidden state:": hg,
@@ -156,6 +199,19 @@ def _independent_32_3():
         "Blocks for 252 days, two convs per block, k = 3:": int(np.ceil(np.log2((252 - 1) / 4 + 1))),
         "Receptive field reached, two convs per block:": 1 + 4 * (2 ** 6 - 1),
     })
+    # Per-window standardization (population sd), then the same two layers.
+    zx, zq = (x - x.mean()) / x.std(), (xq - xq.mean()) / xq.std()
+    yz, yq = tcn(zx)[1], tcn(zq)[1]
+    out.update({
+        "Earlier standardized inputs that fall when day 7 rises:": int((zq[:7] < zx[:7]).sum()),
+        "Window mean, original:": x.mean(),
+        "Window sd, original:": x.std(),
+        "Window mean, day 7 raised:": xq.mean(),
+        "Window sd, day 7 raised:": xq.std(),
+        "Window-normalized TCN, earlier outputs moved by day 7:": int((np.abs(yq - yz)[:7] > 1e-12).sum()),
+        "Window-normalized day 2 output before:": yz[2],
+        "Window-normalized day 2 output after:": yq[2],
+    })
     return out
 
 
@@ -183,7 +239,27 @@ def _independent_32_4():
     Op = attn(X + pe, False)[1]
     Ops = attn(X[perm] + pe, False)[1]
     n_patch = (336 - 16) // 8 + 1
+    # Reversed mask: only keys after the query survive; rows for days 1-3.
+    S = (X @ WQ) @ (X @ WK).T / np.sqrt(2)
+    later = np.triu(np.ones((4, 4)), 1) > 0
+    R = np.zeros((3, 4))
+    for t in range(3):
+        R[t] = softmax(np.where(later[t], S[t], -np.inf))
+    Orev = R @ (X @ WV)
     return {
+        "Reversed mask, day 1 weight on day 2:": R[0, 1],
+        "Reversed mask, day 1 weight on day 3:": R[0, 2],
+        "Reversed mask, day 1 weight on day 4:": R[0, 3],
+        "Reversed mask, day 2 weight on day 3:": R[1, 2],
+        "Reversed mask, day 2 weight on day 4:": R[1, 3],
+        "Reversed mask, day 2 output, first coordinate:": Orev[1, 0],
+        "Reversed mask, day 2 output, second coordinate:": Orev[1, 1],
+        "Reversed mask, day 3 output, first coordinate:": Orev[2, 0],
+        "Reversed mask, day 3 output, second coordinate:": Orev[2, 1],
+        "Reversed mask, row sum day 1:": R[0].sum(),
+        "Reversed mask, row sum day 2:": R[1].sum(),
+        "Reversed mask, row sum day 3:": R[2].sum(),
+        "Reversed mask, largest weight on a later day:": R[later[:3]].max(),
         "Day 2 unmasked weights:": A[1, 3],
         "Day 2 unmasked output:": O[1, 1],
         "Day 2 unmasked weight on days 3 and 4:": A[1, 2] + A[1, 3],
@@ -234,7 +310,24 @@ def _independent_32_5():
         return pinball(0.1, med - k * half) + pinball(0.5, med) + pinball(0.9, med + k * half)
 
     lo, hi = med - half, med + half
+    # A volatility input declared known: the day's own value in the backtest, the previous day's live.
+    from scipy import stats
+    rv = np.array([0.6, 1.3, 0.5, 1.5, 0.6, 2.2, 0.8, 0.5])
+    rv_live = np.concatenate([[0.7], rv[:-1]])
+    z90 = stats.norm.ppf(0.9)
+
+    def covered(v):
+        return int(((y >= med - z90 * v) & (y <= med + z90 * v)).sum())
+
     return {
+        "Normal 90 percent quantile z:": z90,
+        "Leaky backtest, days inside:": covered(rv),
+        "Leaky backtest, total pinball loss per day:": pinball(0.1, med - z90 * rv) + pinball(0.5, med) + pinball(0.9, med + z90 * rv),
+        "Live, days inside:": covered(rv_live),
+        "Live, total pinball loss per day:": pinball(0.1, med - z90 * rv_live) + pinball(0.5, med) + pinball(0.9, med + z90 * rv_live),
+        "Live miss below the 10% quantile, day 2:": y[1],
+        "Live miss above the 90% quantile, day 4:": y[3],
+        "Live miss below the 10% quantile, day 6:": y[5],
         "ELU layer eta2:": eta2[2],
         "Linear layer eta1:": eta1[2],
         "GLU gates:": g[2],
@@ -276,7 +369,18 @@ def _independent_32_6():
     d0 = ((E - m0) ** 2).sum(axis=1)
     pred = (d1 < d0).astype(int)
     acc = (pred[te] == lab[te]).mean()
+    # Overlapping windows at lags 2-5 left in the batch, then lags 3-5 only.
+    lag25, pl = nce([0.8, 0.76, 0.74, 0.72, 0.70, 0.1, -0.2])
+    lag35, _ = nce([0.8, 0.74, 0.72, 0.70, 0.1, -0.2])
     return {
+        "Candidates with lags 2 to 5 in the batch:": len(pl),
+        "Probability on the positive, lags 2 to 5 kept:": pl[0],
+        "InfoNCE loss, lags 2 to 5 kept:": lag25,
+        "Share of negative gradient on lags 2 to 5 percent:": pl[1:5].sum() / pl[1:].sum() * 100,
+        "Gradient on the lag-2 negative:": pl[1] / 0.1,
+        "Mutual-information bound, lags 2 to 5 kept:": np.log(len(pl)) - lag25,
+        "Bound ceiling with 7 candidates:": np.log(7),
+        "InfoNCE loss, lags 3 to 5 kept:": lag35,
         "InfoNCE loss, clean negatives:": clean,
         "Probability on the positive:": pc[0],
         "Gradient on the positive similarity:": (pc[0] - 1) / 0.1,
@@ -314,7 +418,22 @@ def _independent_32_7():
     cov = beta(k, 11 - k)          # coverage given the calibration set
     e_binvar = cov.expect(lambda c: c * (1 - c)) / 10
     tot_sd = np.sqrt(e_binvar + cov.var())
+
+    # Lesson 32.1's network far outside its training range: last-layer contributions v * tanh(Wx + b).
+    def contributions(x2):
+        hidden = np.tanh(np.array([[0.4, -0.6], [0.3, 0.8]]) @ np.array([0.8, x2]) + np.array([0.1, -0.2]))
+        return np.array([0.7, -0.5]) * hidden
+
+    c25, c50 = contributions(25.0), contributions(50.0)
     return {
+        "Unscaled input 25, hidden contribution 1:": c25[0],
+        "Unscaled input 25, hidden contribution 2:": c25[1],
+        "Unscaled input 25, deterministic output:": 0.05 + c25.sum(),
+        "Unscaled input 25, MC-dropout variance:": (c25 ** 2).sum(),
+        "Unscaled input 25, MC-dropout sd:": np.sqrt((c25 ** 2).sum()),
+        "Unscaled input 50, MC-dropout variance:": (c50 ** 2).sum(),
+        "Variance ceiling p/(1-p) times (v1^2 + v2^2):": 0.7 ** 2 + 0.5 ** 2,
+        "Ratio to the in-range MC-dropout variance:": (c25 ** 2).sum() / outs.var(),
         "Mixture mean:": mu.mean(),
         "Epistemic variance (spread of member means):": epi,
         "Total predictive variance:": total,
@@ -360,7 +479,27 @@ def _independent_32_8():
     high = expit(zc) >= 2 / 3
     conf = np.maximum(expit(zc), 1 - expit(zc))
     bt = np.digitize(conf, [1 / 3, 2 / 3])
+    # Base-rate shift: expected log loss under the constructed law expit(z / 3.2 - 0.6).
+    q = expit(zc / 3.2 - 0.6)
+
+    def enll(t):
+        p = expit(zc / t)
+        return -np.mean(q * np.log(p) + (1 - q) * np.log(1 - p))
+
+    Ts = grid[np.argmin([enll(t) for t in grid])]
     return {
+        "Base-rate shift, refitted temperature:": Ts,
+        "Base-rate shift, expected log loss at that temperature:": enll(Ts),
+        "Base-rate shift, expected log loss of the true probabilities:": -np.mean(q * np.log(q) + (1 - q) * np.log(1 - q)),
+        "Base-rate shift, mean predicted probability:": expit(zc / Ts).mean(),
+        "Base-rate shift, mean true probability:": q.mean(),
+        "Base-rate shift, lowest mean predicted probability on the grid:": min(expit(zc / t).mean() for t in grid),
+        "Base-rate shift, days with positive logits:": int((zc > 0).sum()),
+        "Base-rate shift, of which true probability below one half:": int(((zc > 0) & (q < 0.5)).sum()),
+        "Base-rate shift, day 1 scaled probability:": expit(2.4 / Ts),
+        "Base-rate shift, day 1 Kelly fraction, scaled:": 2 * expit(2.4 / Ts) - 1,
+        "Base-rate shift, day 1 true probability:": q[0],
+        "Base-rate shift, day 1 Kelly fraction, true:": 2 * q[0] - 1,
         "High bin mean probability and frequency:": yc[high].mean(),
         "ECE before scaling, calibration fold:": ece(zc, yc, 1.0),
         "NLL before scaling, calibration fold:": nll(zc, yc, 1.0),
@@ -417,7 +556,33 @@ def _independent_32_9():
     g = np.array([f[5] - f[4] for f in F])
     acc = sum(f[6] for f in F) / 12
     kept = len([i for i in range(28) if not (5 <= i <= 17)])
+
+    # Leaky feature: sample i carries r[i + 1]; same folds, purge, budget and base rates.
+    def leaky(s):
+        ntr = s - 2
+        feat = r[1:29]
+        m, sd = feat[:ntr].mean(), feat[:ntr].std()
+        z, yt = (feat[:ntr] - m) / sd, y[:ntr]
+        w = b = 0.0
+        for _ in range(100):
+            e = 1 / (1 + np.exp(-(w * z + b))) - yt
+            w, b = w - 0.5 * (e * z).mean(), b - 0.5 * e.mean()
+        p = 1 / (1 + np.exp(-(w * (feat[s:s + 4] - m) / sd + b)))
+        yy = y[s:s + 4]
+        return -(yy * np.log(p) + (1 - yy) * np.log(1 - p)).mean(), int(((p > 0.5) == (yy == 1)).sum())
+
+    LK = [leaky(s) for s in (16, 20, 24)]
+    lg = np.array([F[j][5] - LK[j][0] for j in range(3)])
+    lse = lg.std(ddof=1) / np.sqrt(3)
     return {
+        "Leaky feature, fold 1 model log loss:": LK[0][0],
+        "Leaky feature, fold 2 model log loss:": LK[1][0],
+        "Leaky feature, fold 3 model log loss:": LK[2][0],
+        "Leaky feature, mean log-loss gain:": lg.mean(),
+        "Leaky feature, standard error of the mean gain:": lse,
+        "Leaky feature, gain in standard errors:": lg.mean() / lse,
+        "Leaky feature, test days right:": sum(c for _, c in LK),
+        "Leaky feature, pooled test accuracy:": sum(c for _, c in LK) / 12,
         "Synthetic returns, days 0-4 (percent):": r[4],
         "Up-label share, 28 samples:": y.mean(),
         "Fold 1 training samples after purge:": F[0][0],

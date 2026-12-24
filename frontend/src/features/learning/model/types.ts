@@ -143,6 +143,12 @@ export type TrackMeta = {
   is_core?: boolean;
   is_specialization?: boolean;
   is_capstone?: boolean;
+  /** Academic specialization (content/authoring/academic_tracks.py). */
+  academic_track?: string;
+  academic_track_number?: number;
+  academic_track_title?: string;
+  elective_in_tracks?: string[];
+  career_paths?: string[];
 };
 
 /** A course with every lesson body, exam question and case study loaded. */

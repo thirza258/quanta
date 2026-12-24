@@ -43,17 +43,17 @@ Source of truth: `docs/ADVANCED_LABS_PRD.md`. Scope: §5.2–5.5, §6.2–6.5, �
 
 | Section | Done | Partial | Missing | Deferred | Rows |
 | --- | --- | --- | --- | --- | --- |
-| §5 Market Simulator | 85 | 4 | 0 | 2 | 91 |
-| §6 Research Workbench | 115 | 3 | 0 | 0 | 118 |
+| §5 Market Simulator | 88 | 1 | 0 | 2 | 91 |
+| §6 Research Workbench | 116 | 2 | 0 | 0 | 118 |
 | §7 Risk Lab | 102 | 0 | 0 | 6 | 108 |
-| §8 Data Engineering | 112 | 4 | 0 | 0 | 116 |
+| §8 Data Engineering | 113 | 3 | 0 | 0 | 116 |
 | §9 Integration | 22 | 0 | 0 | 1 | 23 |
 | §11 UI/UX | 11 | 2 | 0 | 1 | 14 |
 | §12 Security, reliability, integrity | 24 | 2 | 0 | 2 | 28 |
 | §14 Invariants | 14 | 0 | 0 | 0 | 14 |
-| §16 Education | 8 | 1 | 0 | 0 | 9 |
+| §16 Education | 9 | 0 | 0 | 0 | 9 |
 | §17 Definition of Done | 15 | 0 | 0 | 0 | 15 |
-| **Total** | **508** | **16** | **0** | **12** | **536** |
+| **Total** | **514** | **10** | **0** | **12** | **536** |
 
 Findings of the first audit (`bcc5ee2`), and what became of them:
 
@@ -96,7 +96,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | --- | --- | --- | --- |
 | Price-time priority | Done | `engine/src/orderbook.cpp:294`; C++ test `price_time()` (`test_orderbook.cpp:261`) | |
 | Pro-rata allocation | Done | `engine/src/orderbook.cpp:310-332`; `test_pro_rata_differs_from_price_time_on_the_same_stream` | |
-| Auction-based matching | Done | `marketsim/auction.py:160` (`uncross`); `test_random_books_agree_with_the_literal_rules_and_leave_no_cross` | Uncross runs in Python, not C++. |
+| Auction-based matching | Done | `engine/src/auction.cpp` (`qs_auction_uncross`), `marketsim/auction.py` (`uncross`, `reference_uncross`); `test_random_books_agree_with_the_literal_rules_and_leave_no_cross`, `test_the_engine_uncross_is_the_python_reference_on_random_books` | Uncross runs in C++; the Python version is the differential reference. |
 | Configurable exchange-specific rules | Done | `marketsim/config.py:307-326` (`Market`, `self_trade_prevention`), `:352-436` (`EXCHANGE_PROFILES`, `apply_profile`); `engine/src/orderbook.cpp:292`, `:361`, `:386`; `marketsim/simulation.py:573`; `tests/test_orderbook.py:295`, `tests/test_market_sim_venue.py` | Tick, lot, matching, bands, breaker and fees are configurable. Self-trade prevention (cancel newest, oldest or both) runs in the C++ book, matched by the Python reference, and in call phases as orders arrive ([ORDER_BOOK.md](ORDER_BOOK.md#self-trade-prevention)). Four named profiles fill the venue fields; they are illustrative archetypes, not real venues' rules. |
 | Deterministic processing | Done | `test_each_seed_gives_identical_tapes_and_analytics` (`backend/tests/test_market_sim.py:122`) | |
 | Partial execution | Done | `engine/src/orderbook.cpp:356` (`fill`); Ledger checks `backend/tests/test_orderbook.py:326-331` | |
@@ -107,7 +107,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | Execution reports | Done | `engine/include/quanta_sim.h:145-151`, `:218` (`qs_book_report`) | |
 | Order rejection reasons | Done | `engine/include/quanta_sim.h:156-177`; `marketsim/config.py:32` (`Code`) | |
 | Event replay | Done | `engine/src/orderbook.cpp:588-605`; `test_a_book_rebuilt_from_its_log_is_identical`; `POST /{id}/replay` `api/routes/market_sim.py:93` | |
-| Matching in the C++ engine | Partial | `engine/src/orderbook.cpp:273` | Continuous matching is C++. Call-auction uncross is Python (`marketsim/auction.py`). |
+| Matching in the C++ engine | Done | `engine/src/orderbook.cpp:273`, `engine/src/auction.cpp` | Continuous matching and the call-auction uncross are C++ (ABI 5); Python configures and orchestrates. `engine/tests/test_auction.cpp`; differential tests in `test_market_auction.py` and the pinned digests of `test_streaming_market.py`. |
 
 ### §5.2C Competing participants
 
@@ -115,12 +115,12 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | --- | --- | --- | --- |
 | Market makers | Done | `marketsim/agents.py:162-221` | Symmetric and Avellaneda–Stoikov. |
 | Execution agents: TWAP, VWAP, POV, IS | Done | `marketsim/agents.py:293-345`; `test_execution_agents_work_their_schedules` | |
-| Quantitative agents | Partial | `marketsim/agents.py:385-405` | Momentum and mean reversion. No statistical arbitrage (one instrument). No external signal input. |
+| Quantitative agents | Partial | `marketsim/agents.py` (`Momentum`, `MeanReversion`, `Target`) | Momentum, mean reversion, and external signals through the `signal` agent (a schedule of target positions, or a registered model's positions). No statistical arbitrage: the simulator has one instrument. |
 | Retail participants | Done | `marketsim/agents.py:408`; `marketsim/config.py:157` | |
 | Starting capital | Done | `marketsim/config.py:68` | |
 | Inventory limits | Done | `marketsim/config.py:69` | |
 | Order submission frequency | Done | `marketsim/config.py:70-71` | Fixed or Poisson arrivals. |
-| Risk tolerance | Partial | `marketsim/config.py:89`, `:139` | Only the A–S maker (`gamma`) and IS agent (`risk_aversion`) have one. |
+| Risk tolerance | Done | `marketsim/config.py` (`AgentBase.max_loss`), `marketsim/agents.py` (`Agent.act`); `test_market_sim_signal.py` | Every kind: an optional loss limit as a fraction of capital; past it the agent cancels and only reduces its position. Plus the A–S `gamma` and IS `risk_aversion`. |
 | Execution policies | Done | `marketsim/config.py:75` | Passive or aggressive. |
 | Strategy parameters | Done | `marketsim/config.py:80-170` | |
 | Information availability | Done | `marketsim/config.py:72`; `test_agents_see_only_the_past` | Trades, L1 or L2. |
@@ -158,7 +158,7 @@ Short paths: `marketsim/` is `backend/quanta/domain/marketsim/`. `WorkspacePage.
 | Price limits | Done | `marketsim/simulation.py:344`; `test_static_price_bands_refuse_limit_orders_outside_them` | |
 | Circuit breakers | Done | `marketsim/simulation.py:519`; `test_the_circuit_breaker_halts_once_then_reopens_by_auction` | |
 | Session transitions | Done | `marketsim/simulation.py:532` (`_enter`) | |
-| Compare continuous vs auction price discovery | Partial | `marketsim/analytics.py:137` (`volume_by_venue`); `WorkspacePage.tsx:738` | One run shows both venues. No side-by-side view of two simulations. |
+| Compare continuous vs auction price discovery | Done | `marketsim/analytics.py` (`volume_by_venue`); `marketsim/pages/ComparePage.tsx` at `/simulator/markets/compare`; `model/compare.test.ts` | One run shows both venues; two runs compare side by side: market figures, each call auction, and the configuration differences. |
 
 ### §5.2F Market-maker inventory
 
@@ -304,7 +304,7 @@ Optuna 5.1 runs behind Quanta's `Optimizer` interface (`optimizers.py:46`), per 
 | Development | Done | `model_registry.py:788`, `:801` | |
 | Validation | Done | `model_registry.py:74-77`, `:550` | Frozen report at registration. |
 | Approved | Done | `test_the_gate_passes_a_version_within_every_threshold`; `test_each_threshold_refuses_with_its_own_reason`; `test_approval_records_its_thresholds_and_an_earlier_approval_stands` | OOS bars, look-ahead, and configurable risk thresholds (max drawdown 25%, DSR ≥ 0.95, PBO ≤ 0.2 by default), recorded with the approval. |
-| Staging | Partial | `model_registry.py:83`; `test_model_registry.py:350` | A label. No simulator loads a staging model. |
+| Staging | Done | `services/model_signals.py`; `POST /api/v1/simulator/markets/signal-agent`; `test_market_sim_signal.py` | A Staging or Production-ready version runs in the market simulator as a `signal` agent replaying its positions; other stages are refused (409). Still no live deployment (PRD §4.2). |
 | Production-ready | Done | `model_registry.py:79-83` | A label by design; PRD §4.2 excludes deployment. |
 | Archived | Done | `model_registry.py:82` | |
 | Store: artifacts | Done | `models.py:268`; `model_registry.py:782-789` | References only; rules have no binary. |
@@ -530,7 +530,7 @@ Short paths: `pit.py`, `ingest.py`, `quality.py`, `universe.py`, `corporate_acti
 | --- | --- | --- | --- |
 | Event time | Done | `pit.py:44`; `models.py:482` | |
 | Publication time | Done | `pit.py:56`; `test_a_record_published_after_the_instant_is_never_returned` (`test_pit.py:33`) | |
-| Ingestion time | Partial | `pit.py:46`; `models.py:462`, `:484`, `:499` | Optional per observation, action and membership row. Bars have no per-row ingestion time; only the version's `created_at`. |
+| Ingestion time | Done | `pit.py:46`; `models.py:462`, `:484`, `:499`; `datasets.py` (`RECEIPT_TYPES`, `bar_ingestion_times`); `test_data_ingestion.py::test_each_ingested_bar_keeps_the_time_it_was_first_received` | Optional per observation, action and membership row. Ingested bars keep theirs in a receipts file beside the bars, outside every digest; a bar repeated unchanged keeps its first receipt; bars without receipts count as received at their version's creation (`ingestion_time: version`). |
 | Effective time | Done | `pit.py:58`; `test_effective_time_is_respected` (`test_pit.py:55`) | |
 | PIT financial statements | Done | `datasets.py:699`; `universe.py:114` | Synthetic fixture, EPS only. Statements cannot be ingested (§8.2D). |
 | Historical market data | Done | `datasets.py:625`; `corporate_actions.py:134`; `test_data_lab.py:435` | As-of reads return closed sessions only. Synthetic fixture. |
@@ -830,7 +830,7 @@ Pipelines are JSON graphs of one source, stages and sinks, run on a virtual cloc
 | Data Engineering ↔ data analysis, research, econometrics | Done | `exercises.json` lab `data-lab`: `data-hygiene`, `statistical-foundations`, `strategy-lab`; `CourseLabs.tsx` | Each related course's page shows the lab with its exercises and a link to all of them; each lesson an exercise builds on links to it. |
 | Guided Lab mode | Done | `/labs/exercises` (`ExercisesPage.tsx`, `ExerciseDetail.tsx`); `test_each_lab_has_a_guided_exercise_this_module_runs_end_to_end`; `labs.spec.ts` ("the lab exercises filter, open a guided exercise…") | 11 guided exercises with steps, shown on the web. |
 | Research Mode | Done | `/labs/exercises`; 12 research exercises in `exercises.json` | Shown on the web. |
-| Challenge Mode | Partial | `/labs/exercises`; 6 challenge exercises in `exercises.json` | Shown on the web with criteria the learner ticks. No automatic evaluation of a submission. |
+| Challenge Mode | Done | `services/lab_grading.py`; `POST /api/v1/labs/exercises/{id}/evaluate`; `ExerciseDetail.tsx` (Grade your results); `test_lab_grading.py` | 6 challenges grade 15 criteria against the learner's linked simulations, runs and risk reports; each evaluation is kept as an `exercise_evaluation` artifact; criteria needing judgement stay self-assessed. |
 | Every exercise has the 8 required fields | Done | `services/lab_exercises.py:101-108`; `test_an_incomplete_exercise_is_refused` | Objectives, prerequisites, datasets, steps, outputs, criteria, failure modes, references. |
 
 ## §17 Definition of Done
@@ -876,7 +876,7 @@ These items need no user decision. Ranking: §13.1 P0, then P1, then Definition-
 The rows were re-audited on 2026-12-11 against `1572103`. Items 13–17 come from the rows still open then that need no user decision, ranked by the rule above.
 
 13. **P0: research integrity and lineage** (§14, §6.2F, §6.2D, §8.2A). Done (`41c7765`): the finished-run guard, audited experiment edits (revision 0012), and hardware and packages in provenance. Left: per-row bar ingestion time. Completed runs refuse changes with a row guard like the registry's, and notebook edits after completion are kept as audited annotations. The environment record gains the CPU model, memory and the installed package list, stored beside the hashed snapshot so `environment_id` and old runs' drift checks do not change. Bars get an optional per-row ingestion time (migration 0012, nullable, no backfill: null means the version's time).
-14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Left: call-auction uncross in C++. A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
+14. **P1: optimisation, matching and Monte Carlo** (§6.2C, §6.3, §5.2B, §7.2C). Done (`6d668a2`): the DCC model and the study form settings. Done (`9c6db65`): self-trade prevention and exchange profiles. Done: call-auction uncross in C++ (engine ABI 5). A study plot of trials over each parameter's values; halving settings and the cost multiplier in the study form; self-trade prevention and named exchange profiles, off by default so stored configurations keep their digests; call-auction uncross in C++ with the Python version kept as the differential reference; a stochastic-correlation (DCC) Monte Carlo model with a parameter-recovery test.
 15. **P1: more data types** (§8.2D, §8.2A). Trades, quotes and ticks; order-book snapshots; economic indicators and interest rates (done as store layers in `ade0ffb`; see DATA_LAB.md); financial-statement observations through the CSV and Parquet adapters (done in `6e48eb9`); an FX and commodity schema (done as store layers); a local SQLite file adapter (done in `348a184`; native DuckDB files refused). Uploaded data stays labelled unverified and fixtures synthetic.
 16. **Definition-of-Done gates: education** (§16). Course and lesson pages show their related lab exercises; challenge exercises are evaluated against a linked run, simulation or risk report.
 17. **P2/P3 tail** (§5.2C, §5.3, §6.2E, §7.2A, §7.2E, §7.2G, §12, §11.3). Risk tolerance and an external signal input for every agent; a staging model as a simulation agent; an industry field for concentration (done); a commission input in liquidity-adjusted VaR (done); two simulations side by side; indicator overlays (done); the report's scenario driving Monte Carlo and counterparty exposure; a general audit log of lab writes; a backup script with a restore test; panel docking. Done (`6d668a2`): industry concentration, the LVaR commission and the scenario driving Monte Carlo and counterparty. Done (`6e1ce7f`): the backup tool and restore test, and the image build script. Done (`95a6030`): indicator overlays. Done (this commit): the general audit log of lab writes. Left: risk tolerance and an external signal input for every agent, a staging model as a simulation agent, two simulations side by side, panel docking.

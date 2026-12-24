@@ -260,3 +260,36 @@
     justify-content: flex-start;
   }
 }
+
+/* Challenge grading (PRD §16) */
+.lx-slots {
+  display: grid;
+  gap: var(--space-3, 12px);
+  margin-block: var(--space-3, 12px);
+}
+.lx-slot {
+  display: grid;
+  gap: var(--space-1, 4px);
+}
+.lx-slot textarea {
+  width: 100%;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.85rem;
+}
+.lx-evaluation {
+  margin-top: var(--space-3, 12px);
+}
+.lx-graded li {
+  display: block;
+  margin-bottom: var(--space-2, 8px);
+}
+.lx-detail {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.lx-error {
+  color: var(--negative);
+}
+.lx-history {
+  margin-top: var(--space-3, 12px);
+}

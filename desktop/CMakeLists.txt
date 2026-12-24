@@ -65,6 +65,7 @@ if(NOT MSVC)
     set(ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../backend/engine")
     set(ENGINE_SOURCES
         "${ENGINE_DIR}/src/analytics.cpp"
+        "${ENGINE_DIR}/src/auction.cpp"
         "${ENGINE_DIR}/src/calendar.cpp"
         "${ENGINE_DIR}/src/capi.cpp"
         "${ENGINE_DIR}/src/decimal.cpp"

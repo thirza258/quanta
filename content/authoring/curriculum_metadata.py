@@ -756,6 +756,51 @@ ADVANCED_COURSES = {
     ),
 }
 
+# The specialist courses (36.x-43.x, December 2026): the same rules as above.
+ADVANCED_COURSES.update({
+    "bayesian-quant-finance": _advanced(
+        6, 5, "quant", ["econometrics"], ["statistical-foundations"],
+        "Bayesian inference for finance: conjugate models, MCMC and HMC with diagnostics, hierarchical pooling, shrinkage priors, model checks, portfolio choice under estimation risk, and dynamic linear models.",
+        ["Conjugate updating and MCMC", "Hamiltonian Monte Carlo diagnostics", "Hierarchical and shrinkage models", "Bayesian portfolio choice and DLMs"],
+    ),
+    "advanced-time-series": _advanced(
+        6, 5, "quant", ["econometrics"], ["bayesian-quant-finance"],
+        "State-space and structural VAR forecasting, dynamic factors and nowcasts, stochastic and realized volatility, MIDAS, forecast tests and combination, and probabilistic forecasts.",
+        ["State-space and Kalman likelihood", "Structural VARs and factor nowcasts", "Stochastic and realized volatility", "Forecast tests, combination and scoring"],
+    ),
+    "causal-inference-finance": _advanced(
+        6, 5, "quant", ["econometrics"], ["bayesian-quant-finance"],
+        "Causal identification in finance: instruments, staggered DiD, synthetic control, regression discontinuity, event studies, double machine learning, and sensitivity analysis.",
+        ["Potential outcomes and DAGs", "Instruments, DiD and synthetic control", "Discontinuities and event studies", "DML, causal forests and sensitivity"],
+    ),
+    "financial-risk-engineering": _advanced(
+        11, 5, "quant", ["derivatives-risk"], ["fixed-income", "portfolio-optimization"],
+        "Counterparty exposure, CVA, DVA, FVA and XVA, collateral and initial margin, wrong-way and liquidity risk, stress and reverse stress tests, and model validation.",
+        ["Exposure profiles and netting", "CVA, DVA, FVA and margin", "Wrong-way and liquidity risk", "Stress testing and model validation"],
+    ),
+    "fx-international": _advanced(
+        11, 4, "quant", ["fixed-income"], ["derivatives-risk", "econometrics"],
+        "FX conventions, covered parity and the basis, carry and crash risk, PPP, Garman–Kohlhagen options and smiles, fixings, currency hedging, and pegs.",
+        ["FX conventions and forwards", "CIP, the basis and carry", "FX options and smile quotes", "Currency hedging and peg risk"],
+    ),
+    "commodity-quant": _advanced(
+        11, 4, "quant", ["derivatives-risk"], ["fixed-income", "econometrics"],
+        "Commodity futures: carry and convenience yield, curves and roll yield, spreads, seasonality, Schwartz factor models, Black-76 and negative prices, and index investing.",
+        ["Cost of carry and convenience yield", "Curves, roll yield and spreads", "Seasonality and factor models", "Black-76 and negative prices"],
+    ),
+    "stat-arb-ii": _advanced(
+        7, 5, "quant", ["strategy-lab"], ["econometrics", "microstructure-execution"],
+        "Johansen baskets, OU thresholds, PCA residuals, factor-neutral books, costs and capacity, regime breaks, ETF arbitrage, and machine-learned selection under multiple testing.",
+        ["Johansen baskets and OU thresholds", "PCA residuals and factor neutrality", "Costs, borrow and capacity", "Breaks, ETF arbitrage and selection"],
+    ),
+    "research-reproducibility": _advanced(
+        12, 4, "quant", ["strategy-lab"], ["econometrics", "lab-workshop"],
+        "Research governance and pre-registration, provenance, Holm, BH and Romano–Wolf, deflated Sharpe, PBO and CPCV, model validation, data versioning, replication, and reporting.",
+        ["Pre-registration and provenance", "Multiple-testing control", "Overfitting statistics and CPCV", "Validation, replication and reporting"],
+    ),
+})
+
+
 # Teaching order. Sequence numbers are assigned from it, so adding a course never
 # means renumbering by hand; identifiers are untouched.
 ORDER = [
@@ -777,23 +822,31 @@ ORDER = [
     "statistical-foundations",
     "valuation-uncertainty",
     "econometrics",
+    "bayesian-quant-finance",
+    "advanced-time-series",
+    "causal-inference-finance",
     "fixed-income",
     "derivatives-risk",
     "lab-workshop",
     "spreadsheet-to-strategy-lab",
     "strategy-lab",
     "portfolio-optimization",
+    "financial-risk-engineering",
+    "fx-international",
+    "commodity-quant",
     "stock-machine-learning",
     "deep-learning-finance",
     "alt-data-nlp",
     "stock-bots",
     "c-hpc-trading",
     "microstructure-execution",
+    "stat-arb-ii",
     "rl-trading-agents",
     "hpc-trading-systems",
     "web3",
     "conduct-compliance-essentials",
     "msme-financial-literacy",
+    "research-reproducibility",
     "algorithm-evaluation",
 ]
 

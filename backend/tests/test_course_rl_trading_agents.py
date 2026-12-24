@@ -1,4 +1,4 @@
-# ruff: noqa: E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
+# ruff: noqa: E702, E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
 """Independent recomputation of the rl-trading-agents lessons (33.1-33.9).
 
 Each expected figure is computed from its definition with numpy or scipy, not copied from the
@@ -59,7 +59,34 @@ def _independent_33_1():
     r = np.array([0.6, -0.3, -0.1])
     A = np.eye(3) - 0.9 * P
     v = np.linalg.solve(A, r)
+
+    # Hidden regime: persistence 0.8 or 0.4, equally likely and fixed per order; the move before
+    # arrival is up or down with probability one half. Joint probability of (m0, m1, m2), summed over regimes.
+    def joint(m0, m1, m2):
+        return sum(0.25 * (r_ if m1 == m0 else 1 - r_) * (r_ if m2 == m1 else 1 - r_) for r_ in (0.8, 0.4))
+
+    def cond(m0, m1):
+        # probability that the move after (m0, m1) repeats m1
+        return joint(m0, m1, m1) / (joint(m0, m1, 0) + joint(m0, m1, 1))
+
+    first_repeat = sum(joint(m0, m0, m2) for m0 in (0, 1) for m2 in (0, 1))
+    p_alike, p_rev = cond(1, 1), cond(0, 1)
+    up_after_down = sum(joint(0, 1, m2) for m2 in (0, 1)) / sum(joint(0, m1, m2) for m1 in (0, 1) for m2 in (0, 1))
+    up_after_up = sum(joint(1, 1, m2) for m2 in (0, 1)) / sum(joint(1, m1, m2) for m1 in (0, 1) for m2 in (0, 1))
+    hold_dn, hold_up = (2 * p_rev - 1) - eta, (2 * p_alike - 1) - eta
+    se_hist = np.sqrt(p_alike * (1 - p_alike) / 100 + p_rev * (1 - p_rev) / 100)
     return {
+        "Hidden regime, one-step repeat probability:": first_repeat,
+        "Hidden regime, repeat probability after two moves alike:": p_alike,
+        "Hidden regime, repeat probability after a reversal:": p_rev,
+        "Hidden regime, Q(1, 1, up) hold, order arrived after a down move:": hold_dn,
+        "Hidden regime, Q(1, 1, up) hold, order arrived after an up move:": hold_up,
+        "Gain from holding at (1, 1, up), down start, MDP:": (1 - rho) * (q_hold + eta),
+        "Gain from holding at (1, 1, up), down start, hidden regime:": up_after_down * (hold_dn + eta),
+        "Gain from holding at (1, 1, up), up start, MDP:": rho * (q_hold + eta),
+        "Gain from holding at (1, 1, up), up start, hidden regime:": up_after_up * (hold_up + eta),
+        "History test, standard error of the difference:": se_hist,
+        "History test, z-statistic:": (p_alike - p_rev) / se_hist,
         "Probability of the 8 paths:": p.sum(),
         "Expected reward, fixed policy:": mean,
         "Variance of reward, fixed policy:": var,
@@ -113,7 +140,33 @@ def _independent_33_2():
     Rpi = R[pi, np.arange(3)]
     Vstar = np.linalg.solve(np.eye(3) - g * Ppi, Rpi)
     V0 = np.linalg.solve(np.eye(3) - g * P[0], R[0])
+
+    # Adverse selection of 0.5 ticks on every opening fill: only quoting when flat opens positions.
+    from scipy import optimize
+
+    def rewards(rq):
+        Ra = R.copy()
+        Ra[0, 0] = rq
+        return Ra
+
+    def values(policy, Ra):
+        return np.linalg.solve(np.eye(3) - g * P[policy, np.arange(3)], Ra[policy, np.arange(3)])
+
+    rq = 0.6 * (1 - 0.5)
+    r_even = optimize.brentq(lambda x: values(pi, rewards(x))[0], -5.0, 5.0)
+    # Optimal values under the true rewards, by value iteration to a tight tolerance.
+    Ra = rewards(rq)
+    Vas = np.zeros(3)
+    for _ in range(2000):
+        Vas = (Ra + g * P @ Vas).max(axis=0)
+    best_first = int((Ra + g * P @ Vas)[:, 0].argmax())
     return {
+        "Adverse selection: reward of quoting when flat:": rq,
+        "Adverse selection: true value of the DP policy when flat:": values(pi, rewards(rq))[0],
+        "Adverse selection: quoting reward at which the DP policy breaks even:": r_even,
+        "Adverse selection: break-even cost per opening fill (ticks):": (0.6 - r_even) / 0.6,
+        "Adverse selection: optimal value when flat:": Vas[0],
+        "Adverse selection: optimal action when flat (1 = quote):": int(best_first == 0),
         "Optimal value V*(0, 2, down):": V[(0, 2, 0)],
         "Optimal value V*(0, 2, up):": V[(0, 2, 1)],
         "Gain over the fixed policy of Lesson 33.1, after down:": V[(0, 2, 0)] + 1.2,
@@ -178,7 +231,22 @@ def _independent_33_3():
                 pu = rho if m else 1 - rho
                 h = q - k
                 V[(t, q, m)] = -eta * k * k + pu * (h + V[(t + 1, h, 1)]) + (1 - pu) * (-h + V[(t + 1, h, 0)])
+
+    # Three ways to hold at (1, 1, down), each worth -0.7; selling is worth -0.5 with no noise.
+    from scipy import integrate, stats
+    alpha = 0.1
+    var_target = 1 - (1 - 2 * rho) ** 2                       # variance of a one-tick move after a down move
+    weights = alpha * (1 - alpha) ** np.arange(5000)          # exponential weights of past targets
+    sd_est = np.sqrt(var_target * np.sum(weights ** 2))
+    e_max3 = integrate.quad(lambda x: x * 3 * stats.norm.pdf(x) * stats.norm.cdf(x) ** 2, -12, 12)[0]
+    z_gap = (-0.5 - (-0.7)) / sd_est
     return {
+        "Overestimation: standard deviation of a settled estimate:": sd_est,
+        "Overestimation: expected largest of three standard normals:": e_max3,
+        "Overestimation: mean of the largest of three holding estimates:": -0.7 + sd_est * e_max3,
+        "Overestimation: bias of the largest holding estimate:": sd_est * e_max3,
+        "Overestimation: probability a hold beats selling, one way to hold:": stats.norm.sf(z_gap),
+        "Overestimation: probability a hold beats selling, three ways to hold:": 1 - stats.norm.cdf(z_gap) ** 3,
         "Visits to (t=0, q=2): after down": N[0, 2, 1].sum(),
         "Visits to (t=1, q=1): after down": N[1, 1, 1].sum(),
         "Visits to (t=2, q=2): after down": N[2, 2, 1].sum(),
@@ -235,7 +303,26 @@ def _independent_33_4():
         run = delta[t] + gam * lam * run
         adv[t] = run
     mc = (gam ** np.arange(4)) @ r - v[0]
+
+    # Reusing episodes drawn at p_old = 0.5 to estimate the gradient at p_now = 0.2.
+    p_now, p_old = 0.2, 0.5
+    acts = np.array([0, 1, 1])                          # cross, post filled, post missed
+    rew = np.array([-1.0, 1.0, -3.0])
+    pr_old = np.array([1 - p_old, p_old * 0.6, p_old * 0.4])
+    pr_now = np.array([1 - p_now, p_now * 0.6, p_now * 0.4])
+    sc_now = acts - p_now
+    w_is = np.where(acts == 1, p_now / p_old, (1 - p_now) / (1 - p_old))
     return {
+        "Reused batch: policy value now:": pr_now @ rew,
+        "Reused batch: true gradient for the posting logit:": pr_now @ (sc_now * rew),
+        "Reused batch: expected estimate, no baseline:": pr_old @ (sc_now * rew),
+        "Reused batch: expected estimate, baseline b = J of the old policy:": pr_old @ (sc_now * (rew - J)),
+        "Reused batch: mean score under the old policy:": pr_old @ sc_now,
+        "Reused batch: importance weights for a cross and a post:": p_now / p_old,
+        "Reused batch: expected estimate with importance weights:": pr_old @ (w_is * sc_now * rew),
+        "Reused batch: expected estimate with importance weights and b:": pr_old @ (w_is * sc_now * (rew - J)),
+        "Reused batch: variance per episode, fresh episodes:": pr_now @ (sc_now * rew) ** 2 - (pr_now @ (sc_now * rew)) ** 2,
+        "Reused batch: variance per episode, weighted old batch:": pr_old @ (w_is * sc_now * rew) ** 2 - (pr_old @ (w_is * sc_now * rew)) ** 2,
         "Expected reward of posting:": post,
         "Policy value J:": J,
         "Exact gradient dJ/dtheta_post:": grad,
@@ -279,7 +366,38 @@ def _independent_33_5():
     a = np.array([1.05, 1.21, 0.98, 1.30, 1.12])
     b = np.array([1.10, 0.95, 1.02, 1.25, 0.99])
     se = np.sqrt(a.var(ddof=1) / 5 + b.var(ddof=1) / 5)
+
+    # Lagging critic at t = 2: the old policy sold the last lot (-0.5) with probability 0.8 and otherwise
+    # carried it through one more move to the 2-tick penalty sale.
+    from scipy import optimize
+    rho = 0.6
+
+    def v_old(m):
+        drift = (2 * rho - 1) if m == 1 else (1 - 2 * rho)
+        return 0.8 * -0.5 + 0.2 * (drift - 2.0)
+
+    moves = [(rho, 1.0, 1), (1 - rho, -1.0, 0)]          # after an up move: (probability, reward, next move)
+    q_seen = sum(pr * (rw + v_old(m)) for pr, rw, m in moves)
+    td_lag = sum(pr * (rw + v_old(m) + 0.40) for pr, rw, m in moves)
+    td_ok = sum(pr * (rw - 0.5 + 0.40) for pr, rw, m in moves)
+    td_sell = -0.5 + 0.40
+    ph = p[0]
+
+    def logit_step(td_hold):
+        # expected change in the hold logit: sum over actions of pi(a) * alpha * E[delta | a] * (1[a = hold] - pi(hold))
+        return ph * 0.05 * td_hold * (1 - ph) + (1 - ph) * 0.05 * td_sell * (0 - ph)
+
+    err2 = sum(pr * (v_old(m) + 0.5) for pr, rw, m in moves)
+    lam_rev = optimize.brentq(lambda lam: (2 * rho - 1) + (1 - lam) * err2, 0.0, 1.0)
     return {
+        "Lagging critic: value of holding as the critic sees it:": q_seen,
+        "Lagging critic: expected TD error after holding:": td_lag,
+        "Lagging critic: expected TD error after selling:": td_sell,
+        "Lagging critic: expected change in the hold logit per visit:": logit_step(td_lag),
+        "Accurate critic: expected change in the hold logit per visit:": logit_step(td_ok),
+        "Lagging critic: expected error at t = 2:": err2,
+        "Lagging critic: error carried into the advantage at lambda = 0.95:": 0.05 * err2,
+        "Lagging critic: the preference reverses for lambda below:": lam_rev,
         "Clipped surrogate L_CLIP:": lclip,
         "Unclipped surrogate:": unclipped.mean(),
         "Samples with zero policy gradient:": flat,
@@ -329,7 +447,40 @@ def _independent_33_6():
     t2 = np.mean(last[:, 1] == 0)
     pay1 = np.mean([R[x, y] for x, y in last])
     pay2 = np.mean([R[y, x] for x, y in last])
+
+    # From round 301 provider 2 always quotes Wide; provider 1 continues on the same stream with sample
+    # averages (qa, na) and, for comparison, a constant step size of 0.1 (qc), both on the same draws.
+    qa, na, qc = q[0].copy(), n[0].copy(), q[0].copy()
+    first = {"avg": 0, "const": 0}
+    pays = {"avg": 0.0, "const": 0.0}
+    wide_at = {}
+    for rnd in range(450):
+        s = (1103515245 * s + 12345) % M
+        explore = s / M < 0.1
+        if explore:
+            s = (1103515245 * s + 12345) % M
+            coin = 1 if s / M < 0.5 else 0
+        a_avg = coin if explore else int(qa[1] > qa[0])
+        a_con = coin if explore else int(qc[1] > qc[0])
+        na[a_avg] += 1
+        qa[a_avg] += (R[a_avg, 1] - qa[a_avg]) / na[a_avg]
+        qc[a_con] += 0.1 * (R[a_con, 1] - qc[a_con])
+        if not first["avg"] and qa[0] > qa[1]:
+            first["avg"] = rnd + 1
+        if not first["const"] and qc[0] > qc[1]:
+            first["const"] = rnd + 1
+        if rnd < 400:
+            pays["avg"] += R[a_avg, 1]
+            pays["const"] += R[a_con, 1]
+        if rnd + 1 in (100, 400):
+            wide_at[rnd + 1] = qa[1]
     return {
+        "Provider 2 replaced: rounds until sample averages prefer Tight (0 = not within 450):": first["avg"],
+        "Provider 2 replaced: rounds until a constant step of 0.1 prefers Tight (0 = not within 450):": first["const"],
+        "Provider 2 replaced: mean payoff over 400 rounds, sample averages:": pays["avg"] / 400,
+        "Provider 2 replaced: mean payoff over 400 rounds, constant step:": pays["const"] / 400,
+        "Provider 2 replaced: Wide estimate after 100 rounds:": wide_at[100],
+        "Provider 2 replaced: Wide estimate after 400 rounds:": wide_at[400],
         "Mixed equilibrium probability of Tight:": p,
         "Expected payoff per period in the mixed equilibrium:": p * R[1, 0] + (1 - p) * R[1, 1],
         "After 50 rounds, provider 1 estimates Tight and Wide at:": q50[0, 1],
@@ -385,7 +536,53 @@ def _independent_33_7():
         dA, dB = r - A, r * r - B
         D.append((B * dA - 0.5 * A * dB) / (B - A * A) ** 1.5)
         A, B = A + 0.1 * dA, B + 0.1 * dB
+
+    # A cost model linear in size, 0.5 * k ticks, against the market's 0.5 * k^2.
+    def solve_cost(cost, fixed=None):
+        Vc, pc = {}, {}
+        for t in (2, 1, 0):
+            for q in (1, 2):
+                for m in (0, 1):
+                    if t == 0 and q == 1:
+                        continue
+                    pu = rho if m else 1 - rho
+                    vals = []
+                    for k in range(q + 1):
+                        h = q - k
+                        tot = 0.0
+                        for up, pr in ((1, pu), (0, 1 - pu)):
+                            rr = -cost(k) + h * (1 if up else -1) - (pen * h if t == 2 else 0.0)
+                            tot += pr * (rr + (0.0 if (t == 2 or h == 0) else Vc[(t + 1, h, up)]))
+                        vals.append(tot)
+                    k = fixed[(t, q, m)] if fixed else int(np.argmax(np.round(vals, 12)))
+                    Vc[(t, q, m)], pc[(t, q, m)] = vals[k], k
+        return Vc, pc
+
+    def lin_cost(k):
+        return 0.5 * k
+
+    def quad_cost(k):
+        return 0.5 * k * k
+
+    VL, PL = solve_cost(lin_cost)
+    VT, _ = solve_cost(quad_cost, PL)
+    VB, PB = solve_cost(quad_cost)
+    VBL, _ = solve_cost(lin_cost, PB)
+    s0, s1 = (0, 2, 0), (0, 2, 1)
     return {
+        "Linear cost model: states where the policy differs:": sum(PB[s] != PL[s] for s in PB),
+        "Linear cost model: value it believes after a down move:": VL[s0],
+        "Linear cost model: value it believes after an up move:": VL[s1],
+        "Linear cost model: true value after a down move:": VT[s0],
+        "Linear cost model: true value after an up move:": VT[s1],
+        "Linear cost model: average true shortfall of its policy:": -(VT[s0] + VT[s1]) / 2,
+        "Linear cost model: average true shortfall of the optimum:": -(VB[s0] + VB[s1]) / 2,
+        "Linear cost model: optimum valued under it, after a down move:": VBL[s0],
+        "Linear cost model: optimum valued under it, after an up move:": VBL[s1],
+        "Linear cost model: its policy's edge under its own model, after a down move:": VL[s0] - VBL[s0],
+        "Linear cost model: its policy's edge under its own model, after an up move:": VL[s1] - VBL[s1],
+        "Linear cost model: its policy's loss under the market's costs, after a down move:": VB[s0] - VT[s0],
+        "Linear cost model: its policy's loss under the market's costs, after an up move:": VB[s1] - VT[s1],
         "Optimal values after down and after up:": V0[(0, 2, 1)],
         "Shaped values after down and after up:": Vs[(0, 2, 1)],
         "States where the shaped policy differs:": sum(P0[s] != Ps[s] for s in P0),
@@ -434,7 +631,30 @@ def _independent_33_8():
     q = np.array([-1.25, 1.0, 0.0])
     sm = np.exp(q) / np.exp(q).sum()
     grad = sm - np.array([0.75, 0.25, 0.0])
+
+    # Footprint: fills 0.1 lower in each state at the target's posting rates.
+    from scipy import stats
+    fill_fp = fill - 0.1
+    v_fp = ps @ (pi_post * (fill_fp + (1 - fill_fp) * miss) + (1 - pi_post) * cross)
+    # Distribution of w * r under the behaviour policy at the logged fill rates: enumerate (state, action, outcome).
+    terms = []
+    for st in (0, 1):
+        for act, p_mu, p_pi in ((1, mu_post[st], pi_post[st]), (0, 1 - mu_post[st], 1 - pi_post[st])):
+            outcomes = [(fill[st], 1.0), (1 - fill[st], miss[st])] if act else [(1.0, cross[st])]
+            for p_out, rew in outcomes:
+                terms.append((ps[st] * p_mu * p_out, p_pi / p_mu * rew))
+    pr = np.array([t_[0] for t_ in terms])
+    x = np.array([t_[1] for t_ in terms])
+    sd_dec = np.sqrt(pr @ x ** 2 - (pr @ x) ** 2)
+    se_live = np.sqrt(stats.binom.var(200, 0.65)) / 200
     return {
+        "Footprint: true value of the target:": v_fp,
+        "Footprint: bias of the OIS estimate:": v_pi - v_fp,
+        "Footprint: OIS standard deviation per decision:": sd_dec,
+        "Footprint: bias in standard errors, 200 decisions:": (v_pi - v_fp) / (sd_dec / np.sqrt(200)),
+        "Footprint: bias in standard errors, 2,000 decisions:": (v_pi - v_fp) / (sd_dec / np.sqrt(2000)),
+        "Footprint: standard error of a live calm fill rate, 200 posts:": se_live,
+        "Footprint: live test z-statistic:": 0.1 / se_live,
         "Exact value of the behaviour policy:": v_mu,
         "Exact value of the target policy:": v_pi,
         "Average logged reward, an estimate of the behaviour policy:": R.mean(),
@@ -523,7 +743,39 @@ def _independent_33_9():
     F = np.array(F)
     se = F.std(axis=0, ddof=1) / np.sqrt(200)
     d1, d2 = F[:, 1] - F[:, 0], F[:, 2] - F[:, 0]
+
+    # Stale feed: the DP policy sees the move before last. Enumerate (move before arrival, move at
+    # arrival) and the five later moves, and apply the policy to the lagged move.
+    import itertools
+    trans = np.array([[rho, 1 - rho], [1 - rho, rho]])        # row: last move (1 = up, 0 = down), column: repeat or reverse
+    two_step = np.linalg.matrix_power(np.array([[rho, 1 - rho], [1 - rho, rho]]), 2)
+    lag_drift = two_step[0, 0] - two_step[0, 1]
+    g1 = g2 = 0.0
+    for m_prev, m_now in itertools.product((0, 1), repeat=2):
+        p_hist = 0.5 * trans[0, 0 if m_prev == m_now else 1]
+        for path in itertools.product((0, 1), repeat=T):
+            pr, seen, last, q, g = p_hist, m_prev, m_now, X, 0.0
+            for t, up in enumerate(path):
+                k = Pd[(t, q, seen)]
+                pr *= rho if up == last else 1 - rho
+                g += -eta * k * k + (q - k) * (2 * up - 1)
+                q, seen, last = q - k, last, up
+            g -= pen * q
+            g1 += pr * g
+            g2 += pr * g * g
+    fresh = -(Vd[(0, X, 0)] + Vd[(0, X, 1)]) / 2
+    twap_cost = -(Vt[(0, X, 0)] + Vt[(0, X, 1)]) / 2
+    stale, stale_sd = -g1, np.sqrt(g2 - g1 * g1)
     return {
+        "Fresh feed: drift signalled by the last move:": trans[0, 0] - trans[0, 1],
+        "Stale feed: drift signalled by the move before last:": lag_drift,
+        "Stale feed: exact expected shortfall of the DP policy:": stale,
+        "Stale feed: rise in expected shortfall:": stale - fresh,
+        "Stale feed: gain over TWAP:": twap_cost - stale,
+        "Fresh feed: gain over TWAP:": twap_cost - fresh,
+        "Stale feed: share of the gain that survives:": (twap_cost - stale) / (twap_cost - fresh),
+        "Stale feed: standard deviation of shortfall:": stale_sd,
+        "Stale feed: orders to see the rise at two standard errors:": (2 * stale_sd / (stale - fresh)) ** 2,
         "Exact DP value, start after down:": Vd[(0, X, 0)],
         "Exact DP value, start after up:": Vd[(0, X, 1)],
         "Exact TWAP value, start after down:": Vt[(0, X, 0)],

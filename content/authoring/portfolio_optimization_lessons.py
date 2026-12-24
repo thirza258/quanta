@@ -35,7 +35,9 @@ $$\hat\Sigma=(1-\delta)\,S+\delta\,\bar m\,I_p,\qquad \bar m=\operatorname{tr}(S
 where $I_p$ is the $p\times p$ identity matrix.
 Because the target is a multiple of $I_p$, the eigenvectors are unchanged and each eigenvalue moves linearly toward the average, $\hat\lambda_k=(1-\delta)\lambda_k+\delta\bar m$. The trace is preserved, the smallest eigenvalue rises and the condition number falls, so $\hat\Sigma$ is always invertible and well conditioned. The paper chooses $\delta$ to minimize expected squared Frobenius loss. Stated without derivation, with $\lVert M\rVert^2=\operatorname{tr}(MM^\top)/p$ and $T$ demeaned observation vectors $x_t$, the estimated intensity is
 $$d^2=\lVert S-\bar m I_p\rVert^2,\qquad \bar b^2=\frac{1}{T^2}\sum_{t=1}^{T}\lVert x_tx_t^\top-S\rVert^2,\qquad b^2=\min(\bar b^2,d^2),\qquad \delta^*=b^2/d^2 .$$
-Here $\bar b^2$ estimates how noisy $S$ is and $d^2$ how far $S$ sits from the target: noisier data, or a sample already close to the target, both call for more shrinkage. The price of this target is that it treats all variances as interchangeable. That suits a large universe of stocks with similar risk. For asset classes with very different volatilities it also pulls every variance toward the average, which changes the risk estimate itself, not only its noise. A common alternative keeps each asset's own variance and shrinks only the correlations, for example toward their average, which is called a constant-correlation target.""",
+Here $\bar b^2$ estimates how noisy $S$ is and $d^2$ how far $S$ sits from the target: noisier data, or a sample already close to the target, both call for more shrinkage. The price of this target is that it treats all variances as interchangeable. That suits a large universe of stocks with similar risk. For asset classes with very different volatilities it also pulls every variance toward the average, which changes the risk estimate itself, not only its noise. A common alternative keeps each asset's own variance and shrinks only the correlations, for example toward their average, which is called a constant-correlation target.
+
+**Evidence.** Theoretical model: Merton's frontier algebra and the shrinkage formula applied to fictional inputs. No figure in this lesson, including the failure case in the workflow, is estimated from market data.""",
         "case": r"""The fictional Cedar multi-asset fund holds three sleeves: IDX equities, SBN bonds and gold. Its annual inputs are expected returns of 9%, 6% and 4%, volatilities of 20%, 7% and 15%, and correlations of 0.1 (equity–bond), 0.2 (equity–gold) and 0.3 (bond–gold). The riskless rate is 3%.
 
 **Step 1: the covariance matrix and its inverse.** $\Sigma_{ij}=\rho_{ij}\sigma_i\sigma_j$ gives variances 0.0400, 0.0049 and 0.0225, and covariances 0.00140 (equity–bond), 0.00600 (equity–gold) and 0.00315 (bond–gold). The determinant is $\det\Sigma=3.8455\times10^{-6}$, and the cofactors divided by it give
@@ -93,6 +95,8 @@ Both scikit-learn estimators demean the data and divide by $T$, not $T-1$. Keep 
 - Using a scaled-identity target for a few heterogeneous asset classes, as in Step 7. Prefer shrinking correlations, or standardize the returns, shrink the correlation matrix, and scale back.
 - Reading the in-sample frontier as attainable. Its volatilities are optimistic because the weights were fitted to the same estimates.
 - Mixing units: annual means with a monthly covariance matrix changes $B$, $A$ and the tangency portfolio, not just their scale.
+
+**When the model fails.** The closed form takes $\Sigma$ as known. Suppose a short sample had put the equity–gold correlation at 0.9 instead of 0.2, with every other input unchanged. The condition number rises from 9.6562 to 32.4411. The tangency formula still applies, because $A-Cr=8.5495>0$, but it now returns 116.91% equities, 137.42% bonds and −154.33% gold, a gross exposure of 4.0866 times capital. That is long equities and bonds against a large short in gold, the direction in which the noisy matrix sees the least risk. The one-point rise in the equity mean that moved the Step 6 weights by about three points now moves equities by 12.29 points and gold by −15.43. If the correlation of 0.2 is the truth, the damage is large: the portfolio plans a volatility of 10.5932% but carries 29.4958%, and its Sharpe ratio is 0.3253 instead of the planned 0.9057, well below the 0.5131 of the true tangency portfolio in Step 4. Two of the diagnostics above flag the problem before any trade: the condition number, which more than tripled, and the one-point bump, which moved a weight by more than fifteen points.
 
 **What to report.** The estimation window and frequency, the covariance estimator with its target and intensity, the riskless rate, whether shorts were allowed, the GMV and tangency weights, the condition number, and the weight changes under the bumps above. None of this is a recommendation to hold any portfolio.""",
         "formula": 'w(m)=\\frac{B\\,\\Sigma^{-1}\\mathbf 1-A\\,\\Sigma^{-1}\\mu}{D}+\\frac{C\\,\\Sigma^{-1}\\mu-A\\,\\Sigma^{-1}\\mathbf 1}{D}\\,m,\\qquad \\sigma^2(m)=\\frac{Cm^2-2Am+B}{D},\\qquad w_T=\\frac{\\Sigma^{-1}(\\mu-r\\mathbf 1)}{A-Cr},\\qquad \\hat\\Sigma=(1-\\delta)S+\\delta\\,\\frac{\\operatorname{tr}S}{p}\\,I',
@@ -288,7 +292,37 @@ print("Correlation-shrunk GMV percent:", pct(z1[0] / zc), pct(z1[1] / zc), pct(z
 print("Correlation-shrunk GMV bond weight percent:", pct(z1[1] / zc))
 ze = mul(invc, m1 - rf, m2 - rf, m3 - rf)
 zs = ze[0] + ze[1] + ze[2]
-print("Correlation-shrunk tangency percent:", pct(ze[0] / zs), pct(ze[1] / zs), pct(ze[2] / zs))""",
+print("Correlation-shrunk tangency percent:", pct(ze[0] / zs), pct(ze[1] / zs), pct(ze[2] / zs))
+
+# When the model fails: a short sample puts the equity-gold correlation at 0.9 instead of 0.2.
+n13 = 0.9 * v1 * v3
+N = [s11, s12, n13, s22, s23, s33]
+evn = eigs(N)
+print("Near-singular condition number:", f"{evn[0] / evn[2]:.4f}")
+invn = inv3(s11, s12, n13, s22, s23, s33)
+ne = mul(invn, m1 - rf, m2 - rf, m3 - rf)
+ns = ne[0] + ne[1] + ne[2]
+n1 = ne[0] / ns
+n2 = ne[1] / ns
+n3 = ne[2] / ns
+print("Near-singular A - C rf:", f"{ns:.4f}")
+print("Near-singular tangency percent:", pct(n1), pct(n2), pct(n3))
+print("Near-singular tangency equity weight percent:", pct(n1))
+print("Near-singular tangency bond weight percent:", pct(n2))
+print("Near-singular tangency gold weight percent:", pct(n3))
+print("Near-singular gross exposure:", f"{abs(n1) + abs(n2) + abs(n3):.4f}")
+nb = mul(invn, m1 + 0.01 - rf, m2 - rf, m3 - rf)
+nbs = nb[0] + nb[1] + nb[2]
+print("Near-singular equity weight change after the bump, points:", f"{(nb[0] / nbs - n1) * 100:.2f}")
+print("Near-singular gold weight change after the bump, points:", f"{(nb[2] / nbs - n3) * 100:.2f}")
+# Planned risk uses the noisy matrix; realized risk uses the matrix of Step 1.
+nm = n1 * m1 + n2 * m2 + n3 * m3
+nvp = sqrt(pvar(N, n1, n2, n3))
+nvr = sqrt(pvar(S, n1, n2, n3))
+print("Near-singular planned volatility percent:", f"{nvp * 100:.4f}")
+print("Near-singular realized volatility percent:", f"{nvr * 100:.4f}")
+print("Near-singular planned Sharpe ratio:", f"{(nm - rf) / nvp:.4f}")
+print("Near-singular realized Sharpe ratio:", f"{(nm - rf) / nvr:.4f}")""",
         "expected": None,
         "task": "Cedar's committee revises the expected returns to 8% for equities, 5.5% for bonds and 4.5% for gold, keeps the volatilities (20%, 7%, 15%) and correlations (0.1, 0.2, 0.3), and uses a riskless rate of 2.5%. Compute A, B, C and D; the GMV weights, mean and volatility; the tangency weights and Sharpe ratio; and the frontier weights and volatility at a 6.5% target, with the two-fund weight on the tangency portfolio. Then shrink the covariance matrix with a fixed δ = 0.2 toward the scaled identity and recompute the GMV weights and the bond's volatility. Explain why the GMV portfolio is identical to the one in the worked example, and what drives the change in its bond weight after shrinkage.",
         "solution": "The covariance matrix and its inverse are unchanged, so C = 220.5131. With the new means, A = 12.4023, B = 0.721801 and D = BC − A² = 5.3497. The GMV weights are Σ⁻¹1/C = 7.40%, 86.53% and 6.07%, the same as before, with mean A/C = 5.6243% and volatility √(1/C) = 6.7342%. The tangency denominator is A − Cr = 12.4023 − 220.5131 × 0.025 = 6.8895 > 0, and the weights are 17.51%, 86.34% and −3.86%, with mean 5.9764%, volatility 7.1035% and Sharpe ratio √(B − 2Ar + Cr²) = √0.239507 = 0.4894. At a 6.5% target the frontier weights are 32.56%, 86.06% and −18.61%, with volatility 8.7726%; the two-fund weight is λ = (0.065 − 0.056243)/(0.059764 − 0.056243) = 2.4868 on the tangency portfolio and −1.4868 on the GMV, because the target lies far beyond the tangency mean. Shrinkage: the average variance is 0.022467, so the shrunk bond variance is 0.8 × 0.0049 + 0.2 × 0.022467 = 0.008413, a volatility of 9.17%, and the shrunk GMV is 13.07%, 68.99% and 17.95%. The GMV portfolio depends only on Σ, through Σ⁻¹1/C, so revising the means cannot move it. Its bond weight falls after shrinkage mainly because the scaled-identity target raises the bond's estimated volatility from 7% to 9.17%, not because the correlations changed; shrinking only the correlations would leave it near 86%.",
@@ -337,7 +371,9 @@ because $\Sigma^{-1}\pi=\delta_\pi w_{\text{ref}}$ and $\Sigma^{-1}\mathbf 1$ is
 
 **Constraints break the closed form and act as shrinkage.** Mandates impose long-only limits and caps, so the posterior mean goes into a numerical optimizer, and the tilt is no longer confined to the view assets. Jagannathan and Ma (2003) showed what a nonnegativity constraint does for the minimum-variance problem. Write it as $\min\tfrac12 w^\top Sw$ subject to $\mathbf 1^\top w=1$ and $w\ge0$. The Karush–Kuhn–Tucker conditions are $Sw=\lambda_0\mathbf 1+\lambda$, with $\lambda\ge0$ and $\lambda_iw_i=0$. Define
 $$\tilde S=S-\big(\lambda\mathbf 1^\top+\mathbf 1\lambda^\top\big).$$
-Then $\tilde Sw=Sw-\lambda(\mathbf 1^\top w)-\mathbf 1(\lambda^\top w)=\lambda_0\mathbf 1$, because $\mathbf 1^\top w=1$ and $\lambda^\top w=0$. So the constrained portfolio is the unconstrained GMV of $\tilde S$. Each asset at its zero bound has all its covariances lowered by its multiplier, and its variance by twice the multiplier. The optimizer wanted to short that asset because its estimated covariances were high, and the constraint quietly shrinks them. Upper bounds work the other way and raise a capped asset's covariances. In their sample of U.S. stocks, constrained minimum-variance portfolios built from the plain sample covariance matrix performed about as well as those built from factor models or shrinkage estimators. The title of their paper puts it in one line: imposing the wrong constraints helps.""",
+Then $\tilde Sw=Sw-\lambda(\mathbf 1^\top w)-\mathbf 1(\lambda^\top w)=\lambda_0\mathbf 1$, because $\mathbf 1^\top w=1$ and $\lambda^\top w=0$. So the constrained portfolio is the unconstrained GMV of $\tilde S$. Each asset at its zero bound has all its covariances lowered by its multiplier, and its variance by twice the multiplier. The optimizer wanted to short that asset because its estimated covariances were high, and the constraint quietly shrinks them. Upper bounds work the other way and raise a capped asset's covariances. In their sample of U.S. stocks, constrained minimum-variance portfolios built from the plain sample covariance matrix performed about as well as those built from factor models or shrinkage estimators. The title of their paper puts it in one line: imposing the wrong constraints helps.
+
+**Evidence.** Theoretical model: the Black–Litterman update and the Jagannathan–Ma identity evaluated at fictional inputs, including the failure case in the workflow. The finding that constrained minimum-variance portfolios built from the sample covariance matrix performed about as well as factor-model and shrinkage portfolios rests on historical observations of U.S. stocks reported by Jagannathan and Ma.""",
         "case": r"""The Cedar multi-asset fund uses the covariance matrix of Lesson 31.1: volatilities of 20%, 7% and 15% for IDX equities, SBN bonds and gold, with correlations of 0.1, 0.2 and 0.3. Its strategic benchmark is 50% equities, 35% bonds and 15% gold, with $\delta=2.5$ and $\tau=0.05$. All returns are annual excess returns over 3%.
 
 **Step 1: reverse optimization.** $\Sigma w_{\text{ref}}=(0.021390,\ 0.0028875,\ 0.0074775)$, so $\pi=(5.3475\%,\ 0.7219\%,\ 1.8694\%)$. The benchmark has volatility 11.3257% and excess return 3.2068%, so its Sharpe ratio is 0.2831, and dividing its excess return by its variance recovers $\delta=2.5000$. Compare these with Cedar's own estimates from Lesson 31.1, which are 6%, 3% and 1% in excess of cash. The house expects 2.28 points more from bonds than the benchmark implies. Feeding the house means straight into an optimizer would give the 91% bond tangency portfolio of Lesson 31.1.
@@ -387,6 +423,8 @@ The confidence line applies the single-view mapping row by row. With several ove
 - Stating confidence without a track record. Any confidence of 90% or more puts the weights close to the full-confidence ceiling, which may be large when $P\Sigma P^\top$ is small, as with two highly correlated assets.
 - Double-counting evidence: two views built from the same signal, entered with a diagonal $\Omega$, as if their errors were independent.
 - Reading the constrained weights as Black–Litterman weights. Once bounds bind, assets outside every view move too, through the multipliers.
+
+**When the model fails.** A mis-set confidence does little harm when the view barely disagrees with equilibrium, as in Step 2. Suppose the analyst holds instead that gold will beat equities by 2 points: the same $P$ with $Q=-0.02$, a disagreement of −5.4781 points against $P\pi=3.4781\%$. Stated at 90% confidence, the view moves the weights to 10.95% equities, 35.00% bonds and 54.05% gold; at the default 50% they are 28.30%, 35.00% and 36.70%. The two settings make different claims. The standard deviation of the view's error, $\sqrt\Omega$, is 1.6750 points at 90% and 5.0249 at 50%. If equilibrium is right and the view carries no information, the 90% tilt costs 0.9627 points of certainty-equivalent return a year, against 0.2971 at 50%. If the view is exactly right, it earns 1.1766 points against 0.8914. The extra confidence therefore buys 0.2852 points when the view is right and costs 0.6656 when it carries no information. The check that would have caught the setting is the track record the failure modes call for, read against $\sqrt\Omega$. A claim that the view's error has a standard deviation of only 1.6750 points needs a long record across many views, because each year's realized spread scatters around its expectation with a standard deviation of 22.4722 points.
 
 **What to report.** The benchmark and its date, $\delta$ and how it was set, $\tau$ and the $\Omega$ rule, each view's $Q$, $P\pi$ and confidence, the posterior means, the unconstrained and constrained weights, and the binding constraints with their multipliers. These are model outputs under stated assumptions, not recommendations.""",
         "formula": '\\pi=\\delta\\Sigma w_{\\text{ref}},\\qquad E[R]=\\pi+\\tau\\Sigma P^\\top(\\tau P\\Sigma P^\\top+\\Omega)^{-1}(Q-P\\pi),\\qquad \\Omega=\\tau P\\Sigma P^\\top\\frac{1-c}{c},\\qquad \\tilde S=S-(\\lambda\\mathbf 1^\\top+\\mathbf 1\\lambda^\\top)',
@@ -543,7 +581,41 @@ z = mul(gv, 1.0, 1.0, 1.0)
 zc = z[0] + z[1] + z[2]
 print("Unconstrained GMV under adjusted matrix percent:", pct(z[0] / zc), pct(z[1] / zc), pct(z[2] / zc))
 print("Adjusted bond-gold correlation:", f"{g23 / sqrt(s22 * g33):.4f}")
-print("Adjusted gold volatility percent:", f"{sqrt(g33) * 100:.4f}")""",
+print("Adjusted gold volatility percent:", f"{sqrt(g33) * 100:.4f}")
+
+# When the model fails: the view "gold beats equities by 2 points" (same P, Q = -0.02),
+# stated at 90 percent confidence instead of the default 50 percent.
+Qg = -0.02
+print("Contrary view disagreement percent:", f"{(Qg - ppi) * 100:.4f}")
+
+def contrary(cf):
+    # Posterior weights, sqrt(Omega), and the certainty-equivalent change of the tilt t
+    # when the true spread is P pi (no information) or Qg (view right): t (true - P pi) - delta/2 t^2 P Sigma P'.
+    omc = tau * psp * (1 - cf) / cf
+    gn = tau * (Qg - ppi) / (tau * psp + omc)
+    wc = weights([pi1 + sp1 * gn, pi2 + sp2 * gn, pi3 + sp3 * gn])
+    tl = wc[0] - wm1
+    loss = 0.5 * delta * tl * tl * psp
+    gain = tl * (Qg - ppi) - loss
+    return [wc[0], wc[1], wc[2], sqrt(omc), loss, gain]
+
+c90 = contrary(0.9)
+c50 = contrary(0.5)
+print("Confidence 90 weights percent:", pct(c90[0]), pct(c90[1]), pct(c90[2]))
+print("Confidence 90 equity weight percent:", pct(c90[0]))
+print("Confidence 90 gold weight percent:", pct(c90[2]))
+print("Confidence 50 weights percent:", pct(c50[0]), pct(c50[1]), pct(c50[2]))
+print("Confidence 50 equity weight percent:", pct(c50[0]))
+print("Confidence 50 gold weight percent:", pct(c50[2]))
+print("Confidence 90 sqrt(Omega) percent:", f"{c90[3] * 100:.4f}")
+print("Confidence 50 sqrt(Omega) percent:", f"{c50[3] * 100:.4f}")
+print("Confidence 90 loss if equilibrium is right, points:", f"{c90[4] * 100:.4f}")
+print("Confidence 50 loss if equilibrium is right, points:", f"{c50[4] * 100:.4f}")
+print("Confidence 90 gain if the view is right, points:", f"{c90[5] * 100:.4f}")
+print("Confidence 50 gain if the view is right, points:", f"{c50[5] * 100:.4f}")
+print("Extra gain from 90 percent if the view is right, points:", f"{(c90[5] - c50[5]) * 100:.4f}")
+print("Extra loss from 90 percent if equilibrium is right, points:", f"{(c90[4] - c50[4]) * 100:.4f}")
+print("Sd of a one-year realized spread percent:", f"{sqrt(psp) * 100:.4f}")""",
         "expected": None,
         "task": "A second fictional Cedar fund uses the same covariance matrix (volatilities 20%, 7% and 15%; correlations 0.1, 0.2 and 0.3) with a benchmark of 40% equities, 45% bonds and 15% gold, δ = 3 and τ = 0.05. Its analyst holds one absolute view: gold's excess return will be 3%, at 50% confidence. Compute π, P π and the disagreement, Ω, the posterior excess returns, the unconstrained posterior weights and their sum. Then, for the minimum-variance part, suppose a noisy sample puts the bond–gold correlation at 0.7: compute the unconstrained GMV, the long-only GMV, gold's multiplier and the bond–gold correlation implied by the adjusted matrix. Explain why only gold's weight changed and why the weights no longer sum to one.",
         "solution": "Σw_ref = (0.017530, 0.0032375, 0.0071925), so π = 3 × Σw_ref = (5.2590%, 0.971%, 2.1578%). The view has P = (0, 0, 1), so Pπ = 2.1578% and the disagreement is Q − Pπ = 3% − 2.1578% = +0.8422 points, bullish on gold. At 50% confidence Ω = τPΣPᵀ = 0.05 × 0.0225 = 0.001125. The posterior is π + ΣPᵀ(Q − Pπ)/(2 × 0.0225), because τ cancels, which gives 5.3713%, 1.0302% and 2.5789%. The weights (δΣ)⁻¹E[R] are 40.00%, 45.00% and 21.24%, summing to 106.24%. The tilt (τ/δ)(Q − Pπ)/(2τ × 0.0225) = 0.0624 lies along P = (0, 0, 1), so only gold's weight moves; an absolute view adds 6.24% of new exposure instead of moving it between assets, so the budget is not preserved, and a mandate that requires full investment must add the constraint and re-optimize. With a bond–gold correlation of 0.7, the unconstrained GMV is 9.38%, 111.50% and −20.88%. Long-only, gold goes to zero and the two-asset GMV is 8.31% equities and 91.69% bonds, as before, because gold no longer enters. Both free entries of Sw equal 0.004609, gold's entry is 0.007238, so λ = 0.002629 ≥ 0. Lowering gold's covariances by λ and its variance by 2λ gives an adjusted bond–gold correlation of (0.00735 − 0.002629)/√(0.0049 × 0.017243) = 0.5136: the constraint shrinks the noisy 0.7 toward lower values.",
@@ -591,7 +663,9 @@ Each step minimizes a smooth, strictly convex function exactly along one coordin
 - **Quasi-diagonalization.** Reorder the assets by the leaves of the resulting tree, so that similar assets sit next to each other and the large covariances lie near the diagonal.
 - **Recursive bisection.** Split the ordered list into two halves. Give each half the inverse-variance portfolio of its members and compute that portfolio's variance $V$. Allocate $\alpha=1-V_1/(V_1+V_2)$ to the first half and $(1-\alpha)$ to the second, then repeat inside each half until single assets remain.
 
-The halving is by position in the ordered list, not along the branches of the tree, so the tree only sets the order. When both halves are single assets, $\alpha$ splits their capital in proportion to inverse variance; when only one half is a single asset, its variance is compared with the other half's cluster variance. HRP keeps every weight positive and works even when $\Sigma$ is singular. In the paper's Monte Carlo experiments it produced lower out-of-sample variance than the critical line algorithm, whose in-sample objective is minimum variance. It ignores expected returns, its tree can change when one correlation estimate moves, and single linkage tends to chain assets into long, unbalanced clusters.""",
+The halving is by position in the ordered list, not along the branches of the tree, so the tree only sets the order. When both halves are single assets, $\alpha$ splits their capital in proportion to inverse variance; when only one half is a single asset, its variance is compared with the other half's cluster variance. HRP keeps every weight positive and works even when $\Sigma$ is singular. In the paper's Monte Carlo experiments it produced lower out-of-sample variance than the critical line algorithm, whose in-sample objective is minimum variance. It ignores expected returns, its tree can change when one correlation estimate moves, and single linkage tends to chain assets into long, unbalanced clusters.
+
+**Evidence.** Theoretical model: Euler's decomposition, the ERC iteration and HRP evaluated at fictional inputs, including the failure case in the workflow. The out-of-sample variance comparison quoted from López de Prado (2016) comes from his Monte Carlo experiments, a synthetic experiment, not from market data.""",
         "case": r"""Cedar's three sleeves keep the inputs of Lesson 31.1: volatilities of 20%, 7% and 15% for IDX equities, SBN bonds and gold, correlations of 0.1, 0.2 and 0.3, expected returns of 9%, 6% and 4%, and a riskless rate of 3%.
 
 **Step 1: inverse volatility.** The weights are proportional to 1/0.20, 1/0.07 and 1/0.15, giving 19.27%, 55.05% and 25.69%, with volatility 7.8967%. The risk shares are 30.95%, 33.33% and 35.71%, which are not equal. Gold correlates 0.2 and 0.3 with the other two sleeves while equities correlate 0.1 and 0.2, so gold contributes more than its volatility alone suggests.
@@ -662,6 +736,8 @@ Pass `pdist(d)`, the condensed Euclidean distances between the columns of $d$, t
 - Levering a bond-heavy portfolio without modelling margin, financing costs and the cash needed when collateral is called. Leverage turns a covariance estimate into a funding commitment.
 - Trusting equal risk shares out of sample. They are equal only under the covariance matrix that produced them, and correlations shift in stress.
 - Single-linkage chaining. One asset with moderate correlation to everything can link clusters that have little in common, and the halving then mixes them.
+
+**When the model fails.** HRP's weights depend on the leaf order, and the order can jump. Raise the SBN–gold correlation from 0.3 and keep every other input. At 0.49, SBN–UST is still the closest pair, at 0.722706 against 0.723947 for SBN–gold. The order is still equity, gold, SBN, UST, and the weights are exactly those of Step 5, because neither half's variance contains the SBN–gold covariance. The first merge flips at 0.4916. At 0.50, SBN and gold merge first, at 0.717007; UST joins them at 0.723462 and equities join last at 0.924930, so the order becomes equity, UST, SBN, gold. The merge distances hardly moved, but the halves changed: {equity, UST} against {SBN, gold}. UST rises from 57.98% to 68.05%, a jump of 10.07 points, while SBN falls to 22.74%, gold to 4.95% and equities to 4.25%. A move of 0.01 in one correlation moved a tenth of the fund's capital. The ±0.05 re-run in the diagnostics above catches this only near the threshold; from 0.3 it shows nothing. Add stress-sized moves, and print the margin between the first merge and its nearest rival, here 0.130061 at the Step 5 inputs, which shrinks to zero as the correlation approaches the threshold.
 
 **What to report.** The covariance window and estimator, the risk budgets, the weights, the risk shares with their largest deviation, the volatility next to the GMV and equal-weight volatilities, the leverage and its financing assumptions, and, for HRP, the linkage matrix, the order and each split's $\alpha$. None of these is a recommendation.""",
         "formula": '\\text{RC}_i=\\frac{w_i(\\Sigma w)_i}{\\sqrt{w^\\top\\Sigma w}},\\qquad y_i\\leftarrow\\frac{-c_i+\\sqrt{c_i^2+4\\Sigma_{ii}b_i}}{2\\Sigma_{ii}},\\ \\ c_i=\\sum_{j\\ne i}\\Sigma_{ij}y_j,\\qquad d_{ij}=\\sqrt{\\tfrac12(1-\\rho_{ij})},\\qquad \\alpha=1-\\frac{V_1}{V_1+V_2}',
@@ -870,7 +946,65 @@ print("HRP volatility percent:", f"{sqrt(var_h) * 100:.4f}")
 tiv = 0.0
 for i in range(4):
     tiv += 1 / cov4(i, i)
-print("Inverse-variance UST weight percent:", f"{1 / cov4(3, 3) / tiv * 100:.2f}")""",
+print("Inverse-variance UST weight percent:", f"{1 / cov4(3, 3) / tiv * 100:.2f}")
+
+# When the model fails: raise the SBN-gold correlation from 0.3 and watch the first merge.
+def rx(i, j, val):
+    out = r4[i][j]
+    if i == 1:
+        if j == 2:
+            out = val
+    if i == 2:
+        if j == 1:
+            out = val
+    return out
+
+def dtx(i, j, val):
+    acc = 0.0
+    for kk in range(4):
+        acc += (sqrt(0.5 * (1 - rx(kk, i, val))) - sqrt(0.5 * (1 - rx(kk, j, val)))) ** 2
+    return sqrt(acc)
+
+print("SBN-gold 0.49, d-tilde SBN-gold:", f"{dtx(1, 2, 0.49):.6f}")
+print("SBN-gold 0.49, d-tilde SBN-UST:", f"{dtx(1, 3, 0.49):.6f}")
+print("SBN-gold 0.50, d-tilde SBN-gold:", f"{dtx(1, 2, 0.5):.6f}")
+print("SBN-gold 0.50, d-tilde SBN-UST:", f"{dtx(1, 3, 0.5):.6f}")
+lo = 0.3
+hi = 0.6
+for it in range(40):
+    mid = (lo + hi) / 2
+    if dtx(1, 2, mid) > dtx(1, 3, mid):
+        lo = mid
+    else:
+        hi = mid
+print("SBN-gold correlation at which the first merge flips:", f"{(lo + hi) / 2:.4f}")
+# At 0.50: SBN + gold first; UST joins them next; equities last. Leaf order: equity, UST, SBN, gold.
+print("SBN-gold 0.50, UST to the SBN-gold cluster:", f"{min(dtx(1, 3, 0.5), dtx(2, 3, 0.5)):.6f}")
+print("SBN-gold 0.50, equities to the other three:", f"{min(min(dtx(0, 1, 0.5), dtx(0, 2, 0.5)), dtx(0, 3, 0.5)):.6f}")
+
+def hrp_split(o0, o1, o2, o3, val):
+    # Bisection weights for a given leaf order, with the SBN-gold correlation set to val.
+    def cvx(i, j):
+        return rx(i, j, val) * v4[i] * v4[j]
+    def cvar(i, j):
+        wi = cvx(j, j) / (cvx(i, i) + cvx(j, j))
+        wj = 1 - wi
+        return wi * wi * cvx(i, i) + wj * wj * cvx(j, j) + 2 * wi * wj * cvx(i, j)
+    al = 1 - cvar(o0, o1) / (cvar(o0, o1) + cvar(o2, o3))
+    bl = cvx(o1, o1) / (cvx(o0, o0) + cvx(o1, o1))
+    br = cvx(o3, o3) / (cvx(o2, o2) + cvx(o3, o3))
+    return [al * bl, al * (1 - bl), (1 - al) * br, (1 - al) * (1 - br)]
+
+w49 = hrp_split(0, 2, 1, 3, 0.49)
+w50 = hrp_split(0, 3, 1, 2, 0.5)
+print("SBN-gold 0.49, HRP UST weight percent:", f"{w49[3] * 100:.2f}")
+print("SBN-gold 0.49, HRP SBN weight percent:", f"{w49[2] * 100:.2f}")
+print("SBN-gold 0.50, HRP equity weight percent:", f"{w50[0] * 100:.2f}")
+print("SBN-gold 0.50, HRP UST weight percent:", f"{w50[1] * 100:.2f}")
+print("SBN-gold 0.50, HRP SBN weight percent:", f"{w50[2] * 100:.2f}")
+print("SBN-gold 0.50, HRP gold weight percent:", f"{w50[3] * 100:.2f}")
+print("Change in UST weight from the flip, points:", f"{(w50[1] - w49[3]) * 100:.2f}")
+print("Gap between the first merge and SBN-gold at the Step 5 inputs:", f"{dtil(1, 2) - dtil(1, 3):.6f}")""",
         "expected": None,
         "task": "Cedar's committee wants a risk budget instead of equal risk: 50% of the variance from equities and 25% each from bonds and gold, with the same three-asset inputs (volatilities 20%, 7%, 15%; correlations 0.1, 0.2, 0.3). Use the coordinate update with b = (0.5, 0.25, 0.25) to find the weights, check the risk shares, and give the volatility. Then redo the four-asset HRP with USD Treasury correlations changed to −0.1 with equities, 0.6 with SBN and 0.2 with gold (UST volatility still 5%): give the three merge distances, the order, the top-split α and the weights. Explain why the risk-budget portfolio has more equity than the ERC portfolio, and why HRP's weights moved so little.",
         "solution": "Risk budget: 200 sweeps of y_i = (−c_i + √(c_i² + 4Σ_ii b_i))/(2Σ_ii) with b = (0.5, 0.25, 0.25), then normalizing, give weights of 27.53% equities, 50.53% bonds and 21.94% gold. Their variance shares are 50.00%, 25.00% and 25.00%, and the volatility is 8.4731%, above the ERC's 7.9009% because more of the budget sits in the most volatile asset. Equities get more weight because the committee gave them the larger budget, and the first-order condition y_i(Σy)_i = b_i then requires equities to carry half of the variance, yet only 27.53%, not 50%, because each unit of equity carries about 1.8 times the portfolio's average risk per unit. HRP: d(SBN, UST) = √(0.5 × 0.4) = 0.447214, and the d-tilde entries give a first merge of SBN–UST at 0.637716. Gold joins the bond cluster at 0.857780, which is below equity–gold at 0.904539 and equity–cluster at 0.994155, and equities join last at 0.904539. The order is still equity, gold, SBN, UST. The left cluster variance is again 0.017165; the right cluster's inverse-variance weights are 33.78% SBN and 66.22% UST, with variance 0.002595, so α = 1 − 0.017165/(0.017165 + 0.002595) = 0.131325. The weights are 4.73% equities, 8.40% gold, 29.35% SBN and 57.52% UST, with volatility 5.0389%. They barely move because the order did not change, and within each half HRP uses only variances; the correlation change enters only through the right cluster's variance, which rose from 0.002438 to 0.002595 and shifted about 0.7 points to the left half.",
@@ -915,7 +1049,9 @@ The long-only MDP is likewise the long-only GMV of $R$, rescaled. Three properti
 
 **Why 1/N is hard to beat.** DeMiguel, Garlappi and Uppal (2009) compared 14 optimized allocation models with equal weights across seven empirical datasets. None was consistently better than 1/N out of sample in Sharpe ratio, certainty-equivalent return or turnover. Calibrated to U.S. equity data, they estimated that sample-based mean–variance needs an estimation window of around 3,000 months with 25 assets, and about 6,000 months with 50, to beat 1/N. A back-of-envelope heuristic, which is not their derivation, suggests why the window must be long. If the sample mean $\hat\mu$ of $T$ observations is normal with covariance $\Sigma/T$, then
 $$E\big[\hat\mu^\top\Sigma^{-1}\hat\mu\big]=\theta^2+\frac{N}{T},\qquad \theta^2=\mu^\top\Sigma^{-1}\mu .$$
-The squared Sharpe ratio the optimizer believes it can earn is inflated by $N/T$, the estimation noise. Until $N/T$ is small next to $\theta^2$, the optimizer is mostly fitting noise. With a true annual Sharpe ratio of 0.5, the monthly $\theta^2$ is about 0.02, so $N/T$ only falls below $\theta^2$ after about fifty times $N$ months.""",
+The squared Sharpe ratio the optimizer believes it can earn is inflated by $N/T$, the estimation noise. Until $N/T$ is small next to $\theta^2$, the optimizer is mostly fitting noise. With a true annual Sharpe ratio of 0.5, the monthly $\theta^2$ is about 0.02, so $N/T$ only falls below $\theta^2$ after about fifty times $N$ months.
+
+**Evidence.** Theoretical model: the GMV, MDP and certificate calculations, including the failure case in the workflow, use fictional inputs, and the $N/T$ heuristic is a theoretical argument. Clarke, de Silva and Thorley's risk comparison and DeMiguel, Garlappi and Uppal's comparison of optimizers with 1/N rest on historical observations; the 3,000- and 6,000-month windows come from a model calibrated to U.S. equity data.""",
         "case": r"""Cedar's three sleeves keep the inputs of Lesson 31.1: volatilities of 20%, 7% and 15% for IDX equities, SBN bonds and gold, and correlations of 0.1, 0.2 and 0.3.
 
 **Step 1: the minimum-variance portfolio.** $\Sigma^{-1}\mathbf 1$, normalized, gives 7.40%, 86.53% and 6.07%, with volatility 6.7342%. The risk shares are 7.40%, 86.53% and 6.07%, identical to the weights, as the first-order condition predicts. Both effective numbers are 1.3193, so this is close to a one-asset portfolio. The correlations of the three sleeves with the portfolio are 0.3367, 0.9620 and 0.4489, which equal $\sigma_{\text{GMV}}/\sigma_i$: for example, 6.7342/7 = 0.9620. The diversification ratio is only 1.2544. All weights are positive, so the long-only GMV is the same portfolio.
@@ -962,6 +1098,8 @@ Solvers return tiny weights, on the order of 1e-20 (solver noise), for assets at
 - Reading a high DR as protection. DR is computed from the same correlations that rise in stress, so it can fall exactly when it matters.
 - Forgetting that the MDP embeds a view: it is the tangency portfolio only if every asset offers the same Sharpe ratio.
 - Comparing optimizers with 1/N in sample. The optimizer always wins there, because it was fitted to the same data.
+
+**When the model fails.** A minimum-variance portfolio is only as good as the variance it trusts most. Keep the weights of Steps 1 to 3, but suppose the bond sleeve's true volatility is 14%, twice the estimate, with the correlations unchanged. The GMV, 86.53% in bonds, now has a volatility of 12.6699%, above 1/N at 11.1704% and the MDP at 10.9530%: the minimum-variance portfolio has become the riskiest of the three. Re-optimized on the true matrix, the GMV would hold 20.91%, 45.70% and 33.39%, with a volatility of 10.7919%. The ranking turns well before the volatility doubles. The estimated GMV is riskier than the MDP once the bond's true volatility passes 9.66%, and riskier than 1/N once it passes 11.72%. The diagnostics above give the warning in advance. An effective number of risk contributors of 1.3193 and a bond risk share of 86.53% say that the portfolio's risk rests on a single estimate, and re-estimating on a shifted or stressed window tests that estimate directly.
 
 **What to report.** The estimation window, the weights, the volatility, DR, $N_w$, $N_p$, the largest risk share, the binding constraints with their multipliers, the turnover since the last rebalance and an out-of-sample comparison with 1/N. Do not present any of these as a recommendation.""",
         "formula": '\\text{DR}(w)=\\frac{w^\\top\\sigma}{\\sqrt{w^\\top\\Sigma w}},\\qquad w_{\\text{MDP}}\\propto\\Sigma^{-1}\\sigma=D^{-1}R^{-1}\\mathbf 1,\\qquad N_w=\\frac{1}{\\sum_i w_i^2},\\qquad N_p=\\frac{1}{\\sum_i p_i^2},\\qquad E\\big[\\hat\\mu^\\top\\Sigma^{-1}\\hat\\mu\\big]=\\theta^2+\\frac{N}{T}',
@@ -1075,7 +1213,41 @@ print("Long-only GMV effective number of positions:", f"{1 / (w0 * w0 + w1 * w1 
 theta2 = 0.5 * 0.5 / 12
 print("Monthly squared Sharpe ratio:", f"{theta2:.6f}")
 print("Months for N/T = theta^2 with N = 3:", f"{3 / theta2:.0f}")
-print("Months for N/T = theta^2 with N = 25:", f"{25 / theta2:.0f}")""",
+print("Months for N/T = theta^2 with N = 25:", f"{25 / theta2:.0f}")
+
+# When the model fails: the bond sleeve's true volatility is vb, not 7%; correlations unchanged.
+def svar(w, vb):
+    a = w[0] * v[0]
+    b = w[1] * vb
+    c = w[2] * v[2]
+    return a * a + b * b + c * c + 2 * (r12 * a * b + r13 * a * c + r23 * b * c)
+
+gw = [g[0] / tg, g[1] / tg, g[2] / tg]
+mw = [m[0] / tm, m[1] / tm, m[2] / tm]
+ew = [1 / 3, 1 / 3, 1 / 3]
+print("Bond vol 14%, GMV volatility percent:", f"{sqrt(svar(gw, 0.14)) * 100:.4f}")
+print("Bond vol 14%, MDP volatility percent:", f"{sqrt(svar(mw, 0.14)) * 100:.4f}")
+print("Bond vol 14%, 1/N volatility percent:", f"{sqrt(svar(ew, 0.14)) * 100:.4f}")
+gt = rowsum(inv3(v[0] * v[0], r12 * v[0] * 0.14, r13 * v[0] * v[2], 0.14 * 0.14, r23 * 0.14 * v[2], v[2] * v[2]))
+tt = gt[0] + gt[1] + gt[2]
+print("Bond vol 14%, re-optimized GMV percent:", f"{gt[0] / tt * 100:.2f}", f"{gt[1] / tt * 100:.2f}", f"{gt[2] / tt * 100:.2f}")
+print("Bond vol 14%, re-optimized GMV bond weight percent:", f"{gt[1] / tt * 100:.2f}")
+print("Bond vol 14%, re-optimized GMV volatility percent:", f"{sqrt(1 / tt) * 100:.4f}")
+
+def crossing(other):
+    # Bond volatility at which the estimated GMV becomes as risky as another portfolio (bisection).
+    lo = 0.07
+    hi = 0.2
+    for it in range(40):
+        mid = (lo + hi) / 2
+        if svar(gw, mid) < svar(other, mid):
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+print("Bond volatility at which the GMV matches the MDP percent:", f"{crossing(mw) * 100:.2f}")
+print("Bond volatility at which the GMV matches 1/N percent:", f"{crossing(ew) * 100:.2f}")""",
         "expected": None,
         "task": "In a flight-to-quality regime, Cedar's risk team re-estimates the equity–bond correlation at −0.2 and keeps the other inputs (volatilities 20%, 7%, 15%; equity–gold 0.2; bond–gold 0.3). For the GMV, the MDP and 1/N, compute the weights, the volatility, the diversification ratio, the effective number of positions, the risk shares and the effective number of risk contributors, and check whether any long-only constraint binds. Then explain why the GMV risk shares equal its weights, why all three assets have the same correlation with the MDP, and which portfolio gained most from the negative correlation.",
         "solution": "GMV: Σ⁻¹1 normalized gives 15.09% equities, 84.16% bonds and 0.75% gold, with volatility 6.1032%, DR 1.4782 and an effective number of positions of 1.3677. Its risk shares are 15.09%, 84.16% and 0.75%, so the effective number of risk contributors is also 1.3677. All weights are positive, so the long-only GMV is the same, but gold is close to its bound. MDP: the correlation-matrix GMV gives risk shares of 42.33%, 40.93% and 16.74%, and rescaling by 1/σ gives weights of 23.31%, 64.40% and 12.29%. The volatility is 6.7433%, DR is 1.6332 (the maximum), N_w is 2.0655 and N_p is 2.6687, and every asset's correlation with the MDP is 0.6123 = 1/1.6332. 1/N: volatility 9.4340%, DR 1.4840, N_w 3, risk shares 53.93%, 6.55% and 39.51%, and N_p 2.2158. The GMV risk shares equal its weights because the first-order condition makes every marginal variance (Σw)_i equal to σ²_GMV, so w_i(Σw)_i/σ² = w_i. The MDP correlations are equal because Σw ∝ σ, so corr(i, MDP) = (Σw)_i/(σ_iσ_p) is the same for every i and equals 1/DR. The negative equity–bond correlation makes equities a hedge for bonds: the GMV doubles its equity weight to 15.09%. Which portfolio gained most depends on the measure. By diversification ratio it is the GMV, from 1.2544 to 1.4782 (+0.224, against +0.165 for the MDP and +0.072 for 1/N). By volatility it is the MDP, from 7.8827% to 6.7433% (−1.14 points, against −0.63 for the GMV and −0.48 for 1/N).",
@@ -1123,7 +1295,9 @@ At full Kelly with $\theta=0.3$, the chance of being behind cash after ten years
 $$g(\hat f)=g(f^*)-\tfrac12\,e^\top\Sigma^{-1}e .$$
 The loss is quadratic in the error and weighted by $\Sigma^{-1}$, the same amplification as in Lesson 31.1: errors along low-variance directions cost the most. For a fraction $c$ of the estimated Kelly vector, $g=r+c(\hat\mu-r\mathbf 1)^\top\Sigma^{-1}(\mu-r\mathbf 1)-\tfrac12c^2(\hat\mu-r\mathbf 1)^\top\Sigma^{-1}(\hat\mu-r\mathbf 1)$. When the means are overstated, a fraction below one recovers part of the loss.
 
-**Good and bad properties.** MacLean, Thorp and Ziemba (2011) summarize the commonly cited good and bad properties of the criterion. The main good property is that Kelly maximizes the limiting exponential growth rate of wealth. The main bad property is that its suggested wagers may be very large, so it can be very risky in the short term; in continuous-time settings, growth falls to the riskless rate at twice the Kelly wager. Fractional Kelly gives up some growth to reduce that short-term risk. None of this makes Kelly sizing a source of return: it is an optimal response to inputs you have to estimate.""",
+**Good and bad properties.** MacLean, Thorp and Ziemba (2011) summarize the commonly cited good and bad properties of the criterion. The main good property is that Kelly maximizes the limiting exponential growth rate of wealth. The main bad property is that its suggested wagers may be very large, so it can be very risky in the short term; in continuous-time settings, growth falls to the riskless rate at twice the Kelly wager. Fractional Kelly gives up some growth to reduce that short-term risk. None of this makes Kelly sizing a source of return: it is an optimal response to inputs you have to estimate.
+
+**Evidence.** Theoretical model: the continuous-time growth of rebalanced lognormal portfolios, evaluated at fictional inputs, including the failure case in the workflow. The properties quoted from MacLean, Thorp and Ziemba are theoretical results, not estimates from market data.""",
         "case": r"""Cedar's research desk sizes a position in IDX equities against cash, with an expected return of 9%, a riskless rate of 3% and volatility of 20%, and then repeats the exercise for the fund's three sleeves (Lesson 31.1 inputs). Returns are lognormal and rebalancing is continuous.
 
 **Step 1: one asset.** The Sharpe ratio is 0.06/0.20 = 0.30 and the Kelly fraction is $f^*=0.06/0.04=1.5$, so 150% of wealth in equities, financed by borrowing half the capital. The growth rates are:
@@ -1170,6 +1344,8 @@ The scenario version uses each period's actual return, so a single crash scenari
 - Applying the continuous-time formula to positions that gap or can lose more than the margin posted. In discrete time, a levered position can lose more than 100% of capital, and the logarithm then has no value.
 - Ignoring correlation risk. Kelly leverage on assets believed to be independent multiplies the damage when they move together.
 - Mixing up Kelly fractions and capital weights: 623.79% in bonds is a leverage decision that needs a financing source, margin rules and counterparties.
+
+**When the model fails.** Kelly turns a low volatility into leverage, so an understated volatility oversizes the position just as an overstated mean does. Keep the means and correlations of Step 3, but suppose the bond sleeve's true volatility is 10.5% rather than 7%. The Kelly fractions sized on 7% then grow at only 4.4216% a year, not the 16.1617% the desk expects. The Kelly fractions for the true matrix hold 266.08% in bonds instead of 623.79% and would grow at 11.0472%. The position sized on 7% sits close to the cliff named in the failure modes: full Kelly grows no faster than cash once the bond's true volatility reaches 10.85%, an error of about half the estimate. Half Kelly on the same wrong inputs grows at 9.9363%, much closer to the true optimum, which is the practical case for fractional Kelly. The diagnostic that catches the error is the break-even volatility: report, for the position you hold, the bond volatility at which its growth falls to the riskless rate, 10.85% here, and ask whether the data can rule it out. A second check extends the list above from means to volatilities: recompute $g$ with each volatility raised by its standard error.
 
 **What to report.** The inputs and their standard errors, the borrowing rate, $f^*$ with its net and gross exposure, the chosen fraction $c$ with its growth, volatility and probability of trailing cash over the horizon, and the growth loss under plausible errors in the means. These are model outputs, not advice to take any position.""",
         "formula": 'g(f)=r+f^\\top(\\mu-r\\mathbf 1)-\\tfrac12f^\\top\\Sigma f,\\qquad f^*=\\Sigma^{-1}(\\mu-r\\mathbf 1),\\qquad g(cf^*)=r+\\big(c-\\tfrac12c^2\\big)\\theta^2,\\qquad g(\\hat f)=g(f^*)-\\tfrac12e^\\top\\Sigma^{-1}e',
@@ -1279,7 +1455,32 @@ hfe = [0.5 * fe[0], 0.5 * fe[1], 0.5 * fe[2]]
 print("True growth, half Kelly on inflated means:", f"{g3(hfe, m1, m2, m3) * 100:.4f}")
 ones = mul(inv, 1.0, 1.0, 1.0)
 C = ones[0] + ones[1] + ones[2]
-print("Loss formula 0.5 e' Sigma^-1 e, points:", f"{0.5 * 0.02 * 0.02 * C * 100:.4f}")""",
+print("Loss formula 0.5 e' Sigma^-1 e, points:", f"{0.5 * 0.02 * 0.02 * C * 100:.4f}")
+
+# When the model fails: the bond sleeve's true volatility is vb, not 7%; means and correlations unchanged.
+def gtrue(f, vb):
+    a = f[0] * v1
+    b = f[1] * vb
+    c = f[2] * v3
+    q = a * a + b * b + c * c + 2 * (0.1 * a * b + 0.2 * a * c + 0.3 * b * c)
+    return r + f[0] * (m1 - r) + f[1] * (m2 - r) + f[2] * (m3 - r) - 0.5 * q
+
+print("Bond vol 10.5%, true growth of full Kelly percent:", f"{gtrue(fk, 0.105) * 100:.4f}")
+print("Bond vol 10.5%, true growth of half Kelly percent:", f"{gtrue(half, 0.105) * 100:.4f}")
+tinv = inv3(s11, 0.1 * v1 * 0.105, s13, 0.105 * 0.105, 0.3 * 0.105 * v3, s33)
+ft = mul(tinv, m1 - r, m2 - r, m3 - r)
+print("Bond vol 10.5%, true Kelly fractions percent:", f"{ft[0] * 100:.2f}", f"{ft[1] * 100:.2f}", f"{ft[2] * 100:.2f}")
+print("Bond vol 10.5%, true Kelly bond fraction percent:", f"{ft[1] * 100:.2f}")
+print("Bond vol 10.5%, true optimal growth percent:", f"{gtrue(ft, 0.105) * 100:.4f}")
+lo = 0.07
+hi = 0.2
+for it in range(40):
+    mid = (lo + hi) / 2
+    if gtrue(fk, mid) > r:
+        lo = mid
+    else:
+        hi = mid
+print("Bond volatility at which full Kelly grows at the riskless rate percent:", f"{(lo + hi) / 2 * 100:.2f}")""",
         "expected": None,
         "task": "Repeat the analysis for a fictional sleeve with expected return 10%, volatility 25% and a riskless rate of 4%. Compute the Kelly fraction and the growth rate at half, full and double Kelly, and the probability of trailing cash after ten years at half and full Kelly. Then suppose the true mean is 8%: compute the true growth of full and half Kelly sized on 10%, the true optimum and the loss formula. Finally, recompute the three-asset Cedar Kelly vector with a riskless rate of 4% (means 9%, 6%, 4%; Lesson 31.1 covariance), its net and gross exposure and its growth rate. Explain why gold's Kelly fraction is negative and why the exposures fell when the riskless rate rose.",
         "solution": "Single asset: f* = 0.06/0.0625 = 0.96 and the Sharpe ratio is 0.24. Growth is 4% + 0.48 × 6% − ½(0.48²)(0.0625) = 6.16% at half Kelly, 4% + 0.96 × 6% − ½(0.9216)(0.0625) = 6.88% at full Kelly and 4.00% at double Kelly. The probability of trailing cash after ten years is Φ(−0.75 × 0.24 × √10) = Φ(−0.569) = 0.2846 at half Kelly and Φ(−0.5 × 0.24 × √10) = Φ(−0.379) = 0.3522 at full Kelly. With a true mean of 8%, full Kelly sized on 10% earns 4% + 0.96 × 4% − 2.88% = 4.96%, and half Kelly earns 4% + 0.48 × 4% − 0.72% = 5.20%. The true optimum f = 0.04/0.0625 = 0.64 earns 5.28%, and the loss formula ½(0.02²)/0.0625 = 0.32 points matches the full-Kelly shortfall. Three assets at r = 4%: f* = Σ⁻¹μ − 0.04Σ⁻¹1 = (123.89%, 432.97%, −93.65%), a net exposure of 4.6321 and a gross exposure of 6.5052. θ² = B − 2Ar + Cr² = 0.148541, so g = 4% + ½ × 0.148541 = 11.43%. Gold's fraction is negative because its 4% mean is now no excess return at all, while it is positively correlated with both other sleeves: shorting it hedges them at no cost in expected return. The exposures fell because every excess return fell by one point, and the Kelly vector moves by −0.01 × Σ⁻¹1, which removes the most from the low-variance bond.",
@@ -1322,7 +1523,9 @@ When expected returns are constant, the aim is simply $m$. The trade rate $a/\la
 
 **Convex formulations and their limits.** Lobo, Fazel and Boyd (2007) show that linear transaction costs, together with bounds on variance and on shortfall probabilities, can be handled by convex optimization, so the globally optimal portfolio is computed quickly. A fixed fee per traded asset, or discount breakpoints, makes the problem non-convex. For that case they give a convex relaxation that bounds the optimum from above and a heuristic that solves a small number of convex problems, and they report that the gap between the two was small in their numerical experiments. In the self-financing form, costs come out of the budget: $\mathbf 1^\top w+\kappa^\top|w-w_0|\le1$, a convex constraint because $\kappa\ge0$.
 
-**Turnover limits versus cost penalties.** A turnover cap is a blunt instrument: it limits how much you trade, not what you pay. A cost penalty prices each trade, so cheap, liquid assets move more than expensive ones. Many mandates use both: the penalty for day-to-day decisions and the cap as a hard backstop.""",
+**Turnover limits versus cost penalties.** A turnover cap is a blunt instrument: it limits how much you trade, not what you pay. A cost penalty prices each trade, so cheap, liquid assets move more than expensive ones. Many mandates use both: the penalty for day-to-day decisions and the cap as a hard backstop.
+
+**Evidence.** Theoretical model: the no-trade band, partial adjustment and the Gârleanu–Pedersen rate evaluated at fictional inputs, including the decaying signal in the workflow. The small gap between the bound and the heuristic is what Lobo, Fazel and Boyd report from their numerical experiments, which this lesson does not reproduce.""",
         "case": r"""Cedar's IDX equity sleeve has an expected excess return of 6% a year and volatility of 20%. With risk aversion $\gamma=4$, its Markowitz weight is 0.06/(4 × 0.04) = 0.375. After a rally the sleeve sits at 60% of the fund. Work monthly: an excess return of 0.5% and a variance of 0.04/12 per month, a quadratic cost with $\lambda=10$ (so a trade of $\Delta x$ costs $\tfrac{\lambda}{2}\sigma^2\Delta x^2$), and a monthly discount rate of $\rho=0.25\%$.
 
 **Step 1: the two adjustment rates.** The aim weight is 0.3750. The Gârleanu–Pedersen constant is $a=4.6245$, so the dynamic trade rate is $a/\lambda=0.4625$: close 46% of the gap each month, with a half-life of 1.12 months. The one-period rate $\gamma/(\gamma+\lambda)$ is only 0.2857, with a half-life of 2.06 months.
@@ -1373,6 +1576,8 @@ Any budget left after costs is held as cash at zero excess return. A fixed fee p
 - Using one-period bands for a long-horizon investor without considering how long each position is held.
 - Treating the turnover cap as a cost model. It blocks large trades but does not price small ones.
 - Assuming the quoted spread is the whole cost. Orders larger than the displayed depth also pay impact.
+
+**When the model fails.** The worked example holds expected returns constant, so the aim never moves. Suppose instead that the sleeve starts at its aim of 37.5% and a research signal adds 0.5% to this month's expected excess return, then halves every month. A rule that ignores costs in its decisions and trades to each month's Markowitz weight buys up to 75% at once and loses 18.77 basis points of discounted value against never trading. The dynamic rate of Step 1, aimed at each month's Markowitz weight as if the signal were permanent, buys to 54.84% in the first month and gains 3.32 basis points. Even the slower one-period rate does better, at 4.38. The best plan for this signal, from the Bellman recursion of Step 2 with the signal's decay included, buys only to 48.49% in the first month and gains 4.99. The dynamic rate gives up 33.4% of the attainable gain because its aim ignores how fast the signal fades, which is what Gârleanu and Pedersen's aim portfolio accounts for. The diagnostic is to compare the signal's half-life, one month here, with the trade half-life of 1.12 months. When the two are close, the position is bought and then sold back within months, paying impact both ways, and the remedy is a smaller aim, not faster trading.
 
 **What to report.** The cost model and its calibration window, the trade rate or band per asset, the turnover and cost per rebalance, the frictionless and cost-aware objectives, and the backtest with costs at several multiples.""",
         "formula": '\\underline w=\\frac{\\mu-\\kappa}{\\gamma\\sigma^2},\\quad \\overline w=\\frac{\\mu+\\kappa}{\\gamma\\sigma^2},\\qquad x_t=x_{t-1}+\\frac a\\lambda(\\text{aim}_t-x_{t-1}),\\qquad a=\\frac{-(\\gamma(1-\\rho)+\\lambda\\rho)+\\sqrt{(\\gamma(1-\\rho)+\\lambda\\rho)^2+4\\gamma\\lambda(1-\\rho)^2}}{2(1-\\rho)}',
@@ -1473,7 +1678,49 @@ def best(start):
 
 print("Grid optimum from 0.25:", f"{best(0.25):.5f}")
 print("Grid optimum from 0.38:", f"{best(0.38):.5f}")
-print("Grid optimum from 0.60:", f"{best(0.60):.5f}")""",
+print("Grid optimum from 0.60:", f"{best(0.60):.5f}")
+
+# When the model fails: expected returns are not constant. Start at the aim, 0.375, and let a
+# signal add 0.5% to this month's expected excess return, halving every month.
+# Optimal rule for this signal, from the Bellman recursion of Step 2 (A, B, c are its stationary values):
+# x_t = c x_{t-1} + (1 - rho)(mu_t + B + beta s_{t+1}) / den, with B_t = B + beta s_t.
+den = L + (1 - rho) * (G + A)
+beta = L * (1 - rho) / (den - L * (1 - rho) * 0.5)
+
+def signal_gain(k, plan):
+    # Discounted objective over 240 months relative to holding 0.375 throughout.
+    # plan 0: trade at rate k toward this month's Markowitz weight; plan 1: the optimal rule.
+    x = aim
+    v = 0.0
+    disc = 1.0
+    s = 0.005
+    first = 0.0
+    for t in range(240):
+        mt = mu + s
+        xn = x + k * (mt / G - x)
+        if plan == 1:
+            xn = c * x + (1 - rho) * (mt + B + beta * s * 0.5) / den
+        if t == 0:
+            first = xn
+        v = v + disc * (1 - rho) * (mt * xn - G / 2 * xn * xn) - disc * L / 2 * (xn - x) * (xn - x)
+        v = v - disc * (1 - rho) * (mt * aim - G / 2 * aim * aim)
+        disc = disc * (1 - rho)
+        x = xn
+        s = s * 0.5
+    return [v, first]
+
+sg_chase = signal_gain(1.0, 0)
+sg_dyn = signal_gain(rate_gp, 0)
+sg_my = signal_gain(rate_my, 0)
+sg_opt = signal_gain(0.0, 1)
+print("Signal case, gain bp, trading to each month's Markowitz weight:", f"{sg_chase[0] * 10000:.2f}")
+print("Signal case, gain bp, dynamic rate toward each month's Markowitz weight:", f"{sg_dyn[0] * 10000:.2f}")
+print("Signal case, gain bp, one-period rate toward each month's Markowitz weight:", f"{sg_my[0] * 10000:.2f}")
+print("Signal case, gain bp, optimal rule for the decaying signal:", f"{sg_opt[0] * 10000:.2f}")
+print("Signal case, first-month weight, Markowitz:", f"{sg_chase[1]:.4f}")
+print("Signal case, first-month weight, dynamic rate:", f"{sg_dyn[1]:.4f}")
+print("Signal case, first-month weight, optimal rule:", f"{sg_opt[1]:.4f}")
+print("Signal case, share of the attainable gain lost by the dynamic rate percent:", f"{(1 - sg_dyn[0] / sg_opt[0]) * 100:.1f}")""",
         "expected": None,
         "task": "Cedar's trading desk doubles its impact estimate to λ = 20, keeping γ = 4, ρ = 0.25% a month and the IDX sleeve's monthly inputs (excess return 0.5%, variance 0.04/12). Compute the Gârleanu–Pedersen constant a, the dynamic and one-period trade rates, the dynamic half-life and the weight after one month starting from 60%. Then apply the dynamic rate to a fund at 50/40/10 whose target is the ERC portfolio 20.17/55.28/24.55, and report the weights, the first-month turnover and the full-rebalance turnover. Finally, for a sleeve with expected excess return 5%, volatility 25%, γ = 3 and a proportional cost of 1%, compute the frictionless target and the no-trade band, and state what to do from 20%, 30% and 40%.",
         "solution": 'With λ = 20, γ(1−ρ) + λρ = 3.99 + 0.05 = 4.04, and a = (−4.04 + √(4.04² + 4 × 4 × 20 × 0.9975²))/(2 × 0.9975) = 7.1456. The dynamic trade rate is a/λ = 0.3573, against a one-period rate of 4/24 = 0.1667, and the half-life is ln 0.5/ln(1 − 0.3573) = 1.57 months. From 60%, the weight after one month is 0.60 + 0.3573 × (0.375 − 0.60) = 0.5196. Doubling the impact cost cut the rate from 0.4625 to 0.3573, by about a quarter rather than by half, because the dynamic investor still values the persistent benefit of each trade. Three assets: w₁ = w₀ + 0.3573 × (target − w₀) = 39.34%, 45.46% and 15.20%. The first-month turnover is 21.31% against 59.66% for a full rebalance. Band: the target is 0.05/(3 × 0.0625) = 0.2667, and the band is (0.05 ∓ 0.01)/0.1875 = [0.2133, 0.3200]. From 20%, buy up to 21.33%, the lower edge. From 30%, do nothing. From 40%, sell down to 32.00%, the upper edge, not to the 26.67% target.',
@@ -1520,7 +1767,9 @@ The robust portfolio therefore lies on the ordinary efficient frontier, further 
 
 **Over-conservatism.** The worst case is taken over the whole set, so its size matters. A 95% interval for one mean is $\pm1.96$ standard errors, but a 95% joint ellipsoid for $n$ means has radius $\sqrt{\chi^2_n(0.95)}$: 2.45 for two assets and 5.60 for twenty. When $\Sigma_\mu$ is proportional to $\Sigma$, a growing radius raises $\gamma_{\text{eff}}$ and every robust portfolio converges to the fully invested minimum-variance portfolio, which ignores $\hat\mu$ entirely. Without a budget constraint the limit is all cash instead. Robust optimization of $\mu$ alone also takes $\Sigma$ as exact, so it does nothing about the errors in $\Sigma$ that Lesson 31.1 addressed with shrinkage. Choose $\kappa$ from an out-of-sample test, not only from a confidence level.
 
-**Resampling, an alternative.** Another heuristic re-estimates the inputs on many samples simulated from $(\hat\mu,\hat\Sigma)$, optimizes each sample and averages the weights. The averaged weights are smoother than a single optimization, and averaging preserves convex constraints such as a budget or long-only limits. But the average is not the solution of any stated optimization problem, so there is no objective it is known to optimize. The robust counterpart, by contrast, is the exact solution of a stated worst-case problem.""",
+**Resampling, an alternative.** Another heuristic re-estimates the inputs on many samples simulated from $(\hat\mu,\hat\Sigma)$, optimizes each sample and averages the weights. The averaged weights are smoother than a single optimization, and averaging preserves convex constraints such as a budget or long-only limits. But the average is not the solution of any stated optimization problem, so there is no objective it is known to optimize. The robust counterpart, by contrast, is the exact solution of a stated worst-case problem.
+
+**Evidence.** Theoretical model: the robust counterparts and the effective risk aversion evaluated at fictional inputs, including the failure case in the workflow. The sampling figures in the workflow come from a synthetic experiment, a Monte Carlo simulation of 4,000 samples with a stated seed.""",
         "case": r"""Cedar's investment committee chooses a fully invested split between IDX equities and SBN bonds from 60 months of data: estimated annual means 9% and 6%, volatilities 20% and 7%, correlation 0.1, and risk aversion $\gamma=4$. The covariance is treated as known, and the mean's error covariance is $\Sigma_\mu=\Sigma/5$.
 
 **Step 1: how uncertain are the means?** The standard error of the equity mean is $\sigma_e/\sqrt5=8.94\%$, and that of the bond mean is 3.13%. Five years of data cannot distinguish a 9% equity mean from zero at conventional confidence. For reference, the minimum-variance portfolio holds 8.31% in equities.
@@ -1578,6 +1827,8 @@ With the Cedar pair as the true model ($\gamma=4$, $\kappa=1$, five years), the 
 - Using a box with wide per-asset bounds, which assumes every mean is simultaneously at its worst.
 - Ignoring the uncertainty in $\Sigma$ while guarding heavily against errors in $\mu$.
 - Calling a portfolio robust because it survived one uncertainty set. A different set, or a model error outside it, can still break it.
+
+**When the model fails.** The worst case is taken over the set, not over the world. With two means, the ellipsoid with $\kappa=1$ is only a 39.35% joint confidence region, so the true means lie outside it with probability 0.6065. For a portfolio fixed in advance, the true mean falls below the worst-case mean with probability 0.1587, the chance that a standard normal variable exceeds one. Suppose the bond mean, not the equity mean, is the one that is wrong: its true value is two standard errors below the estimate, at −0.26%, a miss at a Mahalanobis distance of 2.0101, outside the set. The robust portfolio moved toward bonds, so it now earns a true mean of 1.14%, far below its worst-case mean of 3.35%, and an objective of 0.18%. The nominal portfolio earns 2.16% and 0.97%. Guarding against one set has added exposure to an error the set treated as implausible. The calibration list above names the first diagnostic: report the confidence level that each $\kappa$ implies. The second is a stress test: evaluate the chosen portfolio at means outside the set, one asset at a time, before relying on its worst case.
 
 **What to report.** The uncertainty set and how it was calibrated, $\kappa$ with its implied confidence level, the nominal and robust weights, $\gamma_{\text{eff}}$ where it applies, the worst-case means and the out-of-sample comparison with nominal, minimum-variance and 1/N portfolios.""",
         "formula": '\\min_{\\mu\\in\\mathcal U_{\\text{ell}}}\\mu^\\top w=\\hat\\mu^\\top w-\\kappa\\sqrt{w^\\top\\Sigma_\\mu w},\\qquad \\min_{\\mu\\in\\mathcal U_{\\text{box}}}\\mu^\\top w=\\hat\\mu^\\top w-\\delta^\\top|w|,\\qquad \\gamma_{\\text{eff}}=\\gamma+\\frac{\\kappa}{\\sqrt T\\,\\sigma_p}\\ \\text{ when }\\Sigma_\\mu=\\Sigma/T',
@@ -1675,7 +1926,35 @@ print("Robust equity weight percent, 95% ellipsoid:", f"{search(4.0, k95, 0) * 1
 
 # Step 5: other uncertainty sets at gamma = 4.
 print("Robust equity weight percent, diagonal Sigma_mu:", f"{search(4.0, 1.0, 1) * 100:.2f}")
-print("Robust equity weight percent, one-standard-error box:", f"{abs(search(4.0, 1.0, 2)) * 100:.2f}")""",
+print("Robust equity weight percent, one-standard-error box:", f"{abs(search(4.0, 1.0, 2)) * 100:.2f}")
+
+# When the model fails: the true bond mean is two standard errors below its estimate.
+from math import exp
+
+def phi(x):
+    sign = 1.0
+    z = x
+    if z < 0:
+        sign = -1.0
+        z = -z
+    t = 1.0 / (1.0 + 0.2316419 * z)
+    poly = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+    return 0.5 + sign * (0.5 - 0.3989422804014327 * exp(-0.5 * z * z) * poly)
+
+print("Joint confidence level of the kappa = 1 ellipsoid percent:", f"{(1 - exp(-0.5)) * 100:.2f}")
+print("Probability the true means lie outside the kappa = 1 ellipsoid:", f"{exp(-0.5):.4f}")
+print("Probability a fixed portfolio's true mean is below its worst case:", f"{phi(-1.0):.4f}")
+miss = 2 * v_b / sqrt(years)
+mb_true = m_b - miss
+det = s_ee * s_bb - s_eb * s_eb
+print("Bond-miss true bond mean percent:", f"{mb_true * 100:.2f}")
+print("Bond-miss Mahalanobis distance:", f"{miss * sqrt(years * s_ee / det):.4f}")
+tr_mean = wr * m_e + (1 - wr) * mb_true
+tn_mean = wn * m_e + (1 - wn) * mb_true
+print("Bond-miss true mean, robust weights percent:", f"{tr_mean * 100:.2f}")
+print("Bond-miss true mean, nominal weights percent:", f"{tn_mean * 100:.2f}")
+print("Bond-miss objective, robust weights percent:", f"{(tr_mean - 2.0 * vol(wr) * vol(wr)) * 100:.2f}")
+print("Bond-miss objective, nominal weights percent:", f"{(tn_mean - 2.0 * vol(wn) * vol(wn)) * 100:.2f}")""",
         "expected": None,
         "task": "Cedar's committee extends its history to 120 months, so Σ_μ = Σ/10 with the same estimates (means 9% and 6%, volatilities 20% and 7%, correlation 0.1, γ = 4). Compute the standard errors of the two means, the nominal and robust (κ = 1) equity weights, the robust portfolio's volatility, the effective risk aversion and the worst-case portfolio mean, and confirm that the nominal formula at the effective risk aversion reproduces the robust weight. Repeat the robust weight for a 95% joint ellipsoid. Explain why the robust weights moved toward the nominal weight, and what happens as the history grows without limit.",
         "solution": 'The standard errors are 20%/√10 = 6.32% for equities and 7%/√10 = 2.21% for bonds. The nominal equity weight does not depend on the data length: 26.13%. The robust optimum with κ = 1 is 16.68%, with volatility 7.0027%. The effective risk aversion is 4 + 1/(√10 × 0.070027) = 8.5158, and the nominal formula at γ = 8.5158 gives ((0.03/8.5158) + 0.0035)/0.0421 = 16.68%, the same weight. The worst-case portfolio mean is 0.1668 × 9% + 0.8332 × 6% − 7.0027%/√10 = 6.50% − 2.21% = 4.29%. With κ = √(−2 ln 0.05) = 2.4477, the robust weight is 12.97%, against 11.87% with five years. The weights moved toward the nominal 26.13% because the penalty κσ_p/√T shrinks like one over the square root of the data length, so γ_eff falls from 10.45 to 8.52. As the history grows without limit, γ_eff tends to γ and the robust portfolio tends to the nominal one. That limit assumes the true means stay constant over the whole history, which a longer sample makes less plausible.',
@@ -1719,7 +1998,9 @@ The value function has the same shape as the utility function, scaled by a const
 $$\Delta=L(L-1)\,(R-r)\,W .$$
 For $L$ between 0 and 1 the trade has the opposite sign to the excess return $R-r$: the investor sells after rises and buys after falls. For leveraged ($L>1$) and inverse ($L<0$) positions it has the same sign: they buy after rises and sell after falls. That is why levered constant-proportion strategies add to market moves.
 
-**Model predictive control.** Closed-form rules ignore costs, constraints and changing forecasts. Boyd and coauthors (2017) describe single-period optimization, in which each period's trades solve a convex problem that trades off expected return, risk, transaction cost and holding cost such as the borrowing cost of a short. Their multi-period version plans a sequence of trades over a horizon $H$ with estimates of future quantities, executes only the first trade, and re-plans at the next period with new information. The single-period method traces back to Markowitz, and the multi-period method to model predictive control. The paper deliberately does not address how the forecasts are made: the methods are presented as good ways to exploit predictions, however they are produced. Planning ahead matters most when costs are high or forecasts decay over time. In those cases a trade that looks attractive for one period may not repay its cost before the signal fades, the same logic as Gârleanu and Pedersen's aim portfolio in Lesson 31.6.""",
+**Model predictive control.** Closed-form rules ignore costs, constraints and changing forecasts. Boyd and coauthors (2017) describe single-period optimization, in which each period's trades solve a convex problem that trades off expected return, risk, transaction cost and holding cost such as the borrowing cost of a short. Their multi-period version plans a sequence of trades over a horizon $H$ with estimates of future quantities, executes only the first trade, and re-plans at the next period with new information. The single-period method traces back to Markowitz, and the multi-period method to model predictive control. The paper deliberately does not address how the forecasts are made: the methods are presented as good ways to exploit predictions, however they are produced. Planning ahead matters most when costs are high or forecasts decay over time. In those cases a trade that looks attractive for one period may not repay its cost before the signal fades, the same logic as Gârleanu and Pedersen's aim portfolio in Lesson 31.6.
+
+**Evidence.** Theoretical model: Merton's and Samuelson's results and the binomial trees, including the mean-reverting tree in the workflow, use fictional parameters. No figure in this lesson is estimated from market data.""",
         "case": r"""Cedar's long-horizon sleeve uses the IDX equity inputs of Lesson 31.5: an expected return of 9%, a riskless rate of 3% and volatility of 20%.
 
 **Step 1: Merton fractions.** $x^*=0.06/(\gamma\times0.04)$ gives 0.7500 at $\gamma=2$, 0.3750 at $\gamma=4$ and 0.1875 at $\gamma=8$. The certainty-equivalent returns, $\text{CE}=3\%+0.09/(2\gamma)$, are 5.2500%, 4.1250% and 3.5625%. For all three sleeves at $\gamma=4$, $\tfrac14\Sigma^{-1}(\mu-r\mathbf 1)$ gives 35.05% equities, 155.95% bonds and −20.07% gold, a risky total of 1.7093 times capital. That is the Lesson 31.5 Kelly vector divided by four, and it still calls for leverage because the bond sleeve's volatility is so low.
@@ -1765,6 +2046,8 @@ Here `mu_fc` is a list of $H$ per-period forecast vectors and `Sigma` is per per
 - Treating planned trades as commitments. Only the first trade is executed; the rest exist to price the future consequences of today's trade.
 - Raising risk because the horizon is long, using a falling shortfall probability as the reason.
 - Running a levered or inverse constant-proportion rule without recognizing that it must buy after rises and sell after falls, in size, at the same time as other users of the same rule.
+
+**When the model fails.** Samuelson's result needs returns that are independent from year to year. Keep the tree of Step 2, but let returns mean-revert: after an up year the chance of another up year is 0.4, and after a down year it is 0.6. Each year's return still has a mean of 9% and a volatility of 20%, so the one-period calculation of Step 2, which sees only each year's distribution, still holds 0.4071 every year. Backward induction with $\gamma=4$ instead gives a second-year fraction of 0.1386 after an up year and 0.6820 after a down year. The first-year fraction is 0.4693, which is 0.0621 above the one-period answer. That is a hedging demand: equities pay off in the state in which next year's prospects are worse. Most of the value lies elsewhere. Per unit of starting wealth, the two-year certainty-equivalent wealth is 1.0951 for the optimal policy and 1.0895 for holding 0.4071 in both years, a loss of 0.5595 points. Adapting the second-year fraction alone recovers all of it but 0.0279 points. The horizon matters only through the predictability, as the principle says. The diagnostic is the first-order autocorrelation of annual returns, −0.2000 in this tree, and it is weak evidence: with 50 independent annual returns its standard error is about 0.1414.
 
 **What to report.** The utility or objective and the reason for its risk aversion, the planning horizon, the forecast decay assumptions, the executed and planned trades, the cost per rebalance, and a comparison with single-period optimization and with the constant-proportion rule.""",
         "formula": 'x^*=\\frac{1}{\\gamma}\\Sigma^{-1}(\\mu-r\\mathbf 1),\\qquad V_{T-1}(W)=W^{1-\\gamma}J,\\qquad \\text{CE}=r+\\frac{\\theta^2}{2\\gamma},\\qquad \\Delta=L(L-1)(R-r)W',
@@ -1903,7 +2186,50 @@ for yrs in [1, 5, 25]:
 # is L (L - 1) (R - r) of starting wealth.
 for lev in [0.375, 1.5]:
     print("Fraction", lev, "trade after +29%, share of wealth:", f"{lev * (lev - 1) * (up - r):.4f}")
-    print("Fraction", lev, "trade after -11%, share of wealth:", f"{lev * (lev - 1) * (dn - r):.4f}")""",
+    print("Fraction", lev, "trade after -11%, share of wealth:", f"{lev * (lev - 1) * (dn - r):.4f}")
+
+# When the model fails: returns mean-revert. Each year is still +29% or -11%, but after an up year
+# the chance of another up year is 0.4, and after a down year 0.6. Gamma = 4, closed forms only.
+def crra_frac(p, ja, jb):
+    # Fraction maximizing p ja A^-3 + (1 - p) jb B^-3, A and B the up and down wealth relatives;
+    # ja = jb = 1 is the one-period problem, and node values ja, jb give the first year.
+    kk = exp(log(p * ja * (up - r) / ((1 - p) * jb * (r - dn))) / 4)
+    return (1 + r) * (kk - 1) / ((up - r) + (r - dn) * kk)
+
+def jval(p, x):
+    # Scaled value of the last year: E[(1 + r + x (R - r))^-3] / (-3) with up-probability p.
+    a = 1 + r + x * (up - r)
+    b = 1 + r + x * (dn - r)
+    return (p / (a * a * a) + (1 - p) / (b * b * b)) / (-3)
+
+def ce2(x1v, xa, xb):
+    # Two-year certainty-equivalent terminal wealth for first-year fraction x1v and second-year
+    # fractions xa after an up year and xb after a down year.
+    w_up = 1 + r + x1v * (up - r)
+    w_dn = 1 + r + x1v * (dn - r)
+    ev = 0.5 * jval(0.4, xa) / (w_up * w_up * w_up) + 0.5 * jval(0.6, xb) / (w_dn * w_dn * w_dn)
+    return exp(log(-3 * ev) / (-3))
+
+x_iid = crra_frac(0.5, 1.0, 1.0)
+xa_mr = crra_frac(0.4, 1.0, 1.0)
+xb_mr = crra_frac(0.6, 1.0, 1.0)
+x1_mr = crra_frac(0.5, jval(0.4, xa_mr), jval(0.6, xb_mr))
+print("Mean reversion, second-year fraction after an up year:", f"{xa_mr:.4f}")
+print("Mean reversion, second-year fraction after a down year:", f"{xb_mr:.4f}")
+print("Mean reversion, first-year fraction:", f"{x1_mr:.4f}")
+print("Mean reversion, hedging demand:", f"{x1_mr - x_iid:.4f}")
+ce_opt = ce2(x1_mr, xa_mr, xb_mr)
+ce_const = ce2(x_iid, x_iid, x_iid)
+ce_adapt = ce2(x_iid, xa_mr, xb_mr)
+print("Mean reversion, two-year CE wealth, optimal policy:", f"{ce_opt:.4f}")
+print("Mean reversion, two-year CE wealth, constant one-period fraction:", f"{ce_const:.4f}")
+print("Mean reversion, loss of the constant fraction, points:", f"{(ce_opt - ce_const) * 100:.4f}")
+print("Mean reversion, loss left after adapting only in year two, points:", f"{(ce_opt - ce_adapt) * 100:.4f}")
+m_after_up = 0.4 * up + 0.6 * dn
+m_after_dn = 0.6 * up + 0.4 * dn
+cov12 = 0.5 * (up - mu) * (m_after_up - mu) + 0.5 * (dn - mu) * (m_after_dn - mu)
+print("Mean reversion, first-order autocorrelation of annual returns:", f"{cov12 / (s * s):.4f}")
+print("Standard error of an autocorrelation from 50 independent annual returns:", f"{1 / sqrt(50):.4f}")""",
         "expected": None,
         "task": "A fictional sleeve returns +25% or −5% each year with equal probability, the riskless rate is 2% and γ = 3. Compute the sleeve's mean and volatility, Merton's continuous-time fraction, and the one-period binomial fraction from the closed form. Explain why the two-period first-year fraction must equal the one-period fraction, and why the binomial and Merton answers differ. Then compute the rebalancing trade, as a share of starting wealth, that keeps the binomial fraction constant after an up year and after a down year, and say whether the rule buys or sells into each move.",
         "solution": "The mean is ½(25%) + ½(−5%) = 10% and the volatility ½(25% + 5%) = 15%. Merton's fraction is (0.10 − 0.02)/(3 × 0.0225) = 1.1852. For the binomial, k = (0.23/0.07)^(1/3) = 1.4867 and x = 1.02 × (1.4867 − 1)/(0.23 + 0.07 × 1.4867) = 1.4859. Wealth in the down state is 1.02 − 1.4859 × 0.07 = 0.916 of the start, still positive. With CRRA utility and i.i.d. returns, the second-year value function is W^(1−γ) times a constant, so the first-year problem has the same shape as the one-period problem and the same answer, 1.4859. The answers differ because Merton's formula assumes continuous rebalancing of a diffusion, while here the position is held for a whole year and the binomial's worst year is a 5% loss, so leverage is less dangerous than under a lognormal diffusion. The rebalancing trade is L(L − 1)(R − r): after the up year it is 1.4859 × 0.4859 × (0.25 − 0.02) = +0.1661 of starting wealth, a purchase. After the down year it is 1.4859 × 0.4859 × (−0.05 − 0.02) = −0.0505, a sale. Because the fraction exceeds one, the rule buys into rises and sells into falls.",
@@ -1951,7 +2277,9 @@ With step size $\eta=1/L$, where $L=\gamma\lambda_{\max}(\Sigma)+\lambda_t$ is t
 
 **Certificates and shadow prices.** At the optimum, the Karush–Kuhn–Tucker conditions say that every asset strictly between its bounds has the same gradient, equal to the budget multiplier $\nu$. An asset at its cap has gradient $\nu+\lambda_i$, where $\lambda_i\ge0$ is the cap's multiplier, and an asset at zero has gradient at most $\nu$. Checking these conditions certifies the answer independently of the algorithm that produced it. The multiplier is also a price: relaxing the cap by $\epsilon$ raises the optimal objective by about $\lambda_i\epsilon$. That tells a committee what the safety buffer below the legal limit costs.
 
-**Evaluation.** A single optimization proves nothing about performance. The engine has to run walk-forward: at each rebalancing date it uses only data available then, trades, pays costs and records the next period's return. The comparison is against 1/N and minimum variance on the same dates with the same costs, the test DeMiguel, Garlappi and Uppal applied in Lesson 31.4. Differences in Sharpe ratio between such strategies are usually small next to their sampling error, so report confidence intervals, not just point estimates.""",
+**Evaluation.** A single optimization proves nothing about performance. The engine has to run walk-forward: at each rebalancing date it uses only data available then, trades, pays costs and records the next period's return. The comparison is against 1/N and minimum variance on the same dates with the same costs, the test DeMiguel, Garlappi and Uppal applied in Lesson 31.4. Differences in Sharpe ratio between such strategies are usually small next to their sampling error, so report confidence intervals, not just point estimates.
+
+**Evidence.** Theoretical model: every figure in the worked example and in the failure case in the workflow comes from fictional inputs, not from market data. The 10% single-issuer limit is quoted from the text of POJK 23/POJK.04/2016, and the case's treatment of the SBN and gold sleeves is an illustrative assumption, not a finding.""",
         "case": r"""Cedar's fund holds four sleeves: IDX equities, SBN bonds, gold and the bonds of one corporate issuer (CB), with volatilities of 20%, 7%, 15% and 8%. The first three keep the course correlations (0.1, 0.2, 0.3), and CB's correlations with them are 0.3, 0.6 and 0.1. The current weights are 45%, 35%, 10.2% and 9.8%, and the reference weights 40/40/10/10. The manager sets the CB cap at 9.5%, a buffer below the 10% rule. The case assumes, for illustration only, that the single-issuer limit applies to CB and not to the SBN sleeve of government securities or to the gold sleeve. This lesson does not establish how POJK 23 treats those holdings, and the actual treatment must be checked in the consolidated rules.
 
 **Step 1: shrink.** The six correlations average 0.2667. Shrinking each one 30% toward that average, with volatilities unchanged, turns the SBN–CB correlation of 0.6 into 0.5000.
@@ -2011,7 +2339,9 @@ Here `P` is a $k\times n$ array of view portfolios and `q` a length-$k$ array of
 - Look-ahead: estimating $\Sigma$ or setting views with data from after the rebalancing date.
 - Setting the cap exactly at the legal limit, so drift alone produces a breach.
 - Tuning $\delta$, $\tau$, the shrinkage and $\lambda_t$ on the whole sample and then reporting that sample's performance.
-- Presenting a backtest as evidence that the engine will earn more than 1/N. It is evidence about one sample and one set of choices.""",
+- Presenting a backtest as evidence that the engine will earn more than 1/N. It is evidence about one sample and one set of choices.
+
+**When the model fails.** Every check in Step 4 can pass while the inputs disagree with each other. Suppose the optimizer is run with $\gamma=3.5$ while the equilibrium returns were calibrated with $\delta=2.5$. The capped rebalance becomes 37.24% equities, 41.75% SBN, 11.50% gold and 9.50% CB. Its certificate still holds: the three uncapped sleeves share the gradient −0.008623, and the cap's multiplier, 0.008103, is positive. The solution is optimal for the problem as stated; the problem itself is what is wrong. Only the first diagnostic catches it: rerun with no views, no turnover penalty and the cap removed, because the reference portfolio itself holds CB at 10%, above the 9.5% cap. The engine should then return 40/40/10/10. It returns 29.12% equities, 44.87% SBN, 9.07% gold and 16.93% CB, the mix derived in Lesson 31.2: five-sevenths of the reference portfolio plus two-sevenths of the minimum-variance portfolio, which holds 34.27% in CB. Without the cap, the mismatch alone, with no view at all, would put CB far past the 10% limit.""",
         "formula": '\\max_w\\ \\mu^\\top w-\\frac{\\gamma}{2}w^\\top\\Sigma w-\\frac{\\lambda_t}{2}\\|w-w_0\\|_2^2\\ \\ \\text{s.t.}\\ \\mathbf 1^\\top w=1,\\ 0\\le w\\le u;\\qquad w^{(k+1)}=\\Pi\\big(w^{(k)}+\\eta\\nabla f\\big),\\ \\ \\Pi(y)_i=\\min(\\max(y_i-\\theta,0),u_i)',
         "language": 'python',
         "code": r"""from math import sqrt
@@ -2131,7 +2461,53 @@ print("CB within 10% of NAV:", w[3] <= 0.10)
 # Step 6: drift. With CB flat, how far must the rest fall before CB reaches 10% of NAV?
 fall = 1 - (w[3] / 0.10 - w[3]) / (1 - w[3])
 print("Fall in other assets that lifts CB to 10 percent:", f"{fall * 100:.2f}")
-print("CB outperformance of the fund that lifts CB to 10 percent:", f"{(0.10 / w[3] - 1) * 100:.2f}")""",
+print("CB outperformance of the fund that lifts CB to 10 percent:", f"{(0.10 / w[3] - 1) * 100:.2f}")
+
+# When the model fails: the optimizer runs with gamma = 3.5 while pi was calibrated with delta = 2.5.
+# Exact solves instead of projected gradient: CB fixed at its cap, the other three free (active set).
+def inv3(a11, a12, a13, a22, a23, a33):
+    c11 = a22 * a33 - a23 * a23
+    c12 = a23 * a13 - a12 * a33
+    c13 = a12 * a23 - a22 * a13
+    c22 = a11 * a33 - a13 * a13
+    c23 = a12 * a13 - a11 * a23
+    c33 = a11 * a22 - a12 * a12
+    det = a11 * c11 + a12 * c12 + a13 * c13
+    return [det, c11 / det, c12 / det, c13 / det, c22 / det, c23 / det, c33 / det]
+
+def mul(m, x1, x2, x3):
+    return [m[1] * x1 + m[2] * x2 + m[3] * x3, m[2] * x1 + m[4] * x2 + m[5] * x3, m[3] * x1 + m[5] * x2 + m[6] * x3]
+
+g2 = 3.5
+hi = inv3(g2 * S[0][0] + lt, g2 * S[0][1], g2 * S[0][2], g2 * S[1][1] + lt, g2 * S[1][2], g2 * S[2][2] + lt)
+r1 = mul(hi, mu[0] + lt * w0[0] - g2 * S[0][3] * 0.095, mu[1] + lt * w0[1] - g2 * S[1][3] * 0.095, mu[2] + lt * w0[2] - g2 * S[2][3] * 0.095)
+r2 = mul(hi, 1.0, 1.0, 1.0)
+nu = (r1[0] + r1[1] + r1[2] - (1 - 0.095)) / (r2[0] + r2[1] + r2[2])
+wg = [r1[0] - nu * r2[0], r1[1] - nu * r2[1], r1[2] - nu * r2[2], 0.095]
+s3 = sv(wg)
+gg = [mu[0] - g2 * s3[0] - lt * (wg[0] - w0[0]), mu[1] - g2 * s3[1] - lt * (wg[1] - w0[1]),
+      mu[2] - g2 * s3[2] - lt * (wg[2] - w0[2]), mu[3] - g2 * s3[3] - lt * (wg[3] - w0[3])]
+print("Gamma 3.5 capped weights percent:", f"{wg[0] * 100:.2f}", f"{wg[1] * 100:.2f}", f"{wg[2] * 100:.2f}", f"{wg[3] * 100:.2f}")
+print("Gamma 3.5 capped equity weight percent:", f"{wg[0] * 100:.2f}")
+print("Gamma 3.5 capped SBN weight percent:", f"{wg[1] * 100:.2f}")
+print("Gamma 3.5 capped gold weight percent:", f"{wg[2] * 100:.2f}")
+print("Gamma 3.5 gradients of uncapped assets:", f"{gg[0]:.6f}", f"{gg[1]:.6f}", f"{gg[2]:.6f}")
+print("Gamma 3.5 equity gradient:", f"{gg[0]:.6f}")
+print("Gamma 3.5 cap multiplier:", f"{gg[3] - gg[0]:.6f}")
+# The unit test: no views, no turnover penalty, no cap. With S^-1 pi = delta wref, the budget-constrained
+# optimum is (delta/gamma) wref + (1 - delta/gamma) GMV. GMV = S^-1 1 / (1' S^-1 1), by block elimination.
+ia = inv3(S[0][0], S[0][1], S[0][2], S[1][1], S[1][2], S[2][2])
+u1 = mul(ia, 1.0, 1.0, 1.0)
+q1 = mul(ia, S[0][3], S[1][3], S[2][3])
+yb = (1 - (S[0][3] * u1[0] + S[1][3] * u1[1] + S[2][3] * u1[2])) / (S[3][3] - (S[0][3] * q1[0] + S[1][3] * q1[1] + S[2][3] * q1[2]))
+xg = [u1[0] - yb * q1[0], u1[1] - yb * q1[1], u1[2] - yb * q1[2], yb]
+cg = xg[0] + xg[1] + xg[2] + xg[3]
+a = delta / g2
+ut = [a * wref[0] + (1 - a) * xg[0] / cg, a * wref[1] + (1 - a) * xg[1] / cg, a * wref[2] + (1 - a) * xg[2] / cg, a * wref[3] + (1 - a) * xg[3] / cg]
+print("Four-asset GMV CB weight percent:", f"{xg[3] / cg * 100:.2f}")
+print("No-view unit test at gamma 3.5, weights percent:", f"{ut[0] * 100:.2f}", f"{ut[1] * 100:.2f}", f"{ut[2] * 100:.2f}", f"{ut[3] * 100:.2f}")
+print("No-view unit test at gamma 3.5, equity weight percent:", f"{ut[0] * 100:.2f}")
+print("No-view unit test at gamma 3.5, CB weight percent:", f"{ut[3] * 100:.2f}")""",
         "expected": None,
         "task": r"""Build the rebalancing engine in Python on your own computer (numpy, scipy and cvxpy), on returns data you cite with source and dates or on synthetic data from a generator you document with its seed. Start with the worksheet: change the research view to "CB beats SBN by 1.5%" and lower the CB cap to 9.0%. Report the posterior excess returns and spread, the uncapped and capped weights, the cap's multiplier and the first-order cost of the now one-point buffer, the volatility and risk shares, the turnover, and the drift that would lift CB to 10% of NAV. Then build the full engine and score it against this rubric. Each criterion earns full marks only when its evidence is in your notebook or test output.
 

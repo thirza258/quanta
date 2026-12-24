@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define QS_ABI_VERSION 4
+#define QS_ABI_VERSION 5
 
 int qs_abi_version(void);
 const char* qs_last_error(void);
@@ -312,6 +312,20 @@ int qs_book_accounts(const qs_book* book, qs_book_account* out, int64_t capacity
 /* The event log in the documented binary format; qs_book_load replays one. */
 int qs_book_save(const qs_book* book, uint8_t* out, size_t capacity, size_t* length);
 int qs_book_load(const uint8_t* log, size_t length, qs_book** book);
+
+/* Call-auction uncrossing (docs/MARKET_SIMULATOR.md, "Call auctions"); the
+ * Python reference is backend/quanta/domain/marketsim/auction.py.
+ * orders: count rows of five values (key, side 1 buy or 2 sell, quantity,
+ * price with 0 for a market order, owner); keys are unique and a lower key is
+ * earlier. summary receives five values: crossed (0 or 1), price, volume,
+ * imbalance D(p) - S(p), and the deciding rule (0 none, 1 volume, 2 imbalance,
+ * 3 pressure, 4 reference). allocations and residual receive (key, quantity)
+ * rows and pairs (buy key, sell key, quantity) rows; each buffer must hold
+ * count rows (none when count is 0). counts receives the rows written to
+ * allocations, pairs and residual. Nothing is written on an error. */
+int qs_auction_uncross(const int64_t* orders, int64_t count, int64_t tick, int64_t reference,
+                       int64_t* summary, int64_t* allocations, int64_t* pairs,
+                       int64_t* residual, int64_t* counts);
 
 #ifdef __cplusplus
 }

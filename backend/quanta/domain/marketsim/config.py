@@ -43,6 +43,7 @@ MAX_QUANTITY = 1_000_000_000  # the book's
 MAX_USER_ORDERS = 200
 MAX_TICKS = 1_000  # offsets in ticks: limit, stop and peg offsets
 MAX_EXTERNAL_EVENTS = 5_000  # events of an external stream (docs/MARKET_SIMULATOR.md)
+MAX_SIGNAL_POINTS = 5_000  # target positions of a signal agent's schedule
 FEE_LIMITS = {"maker_bps": (-10, 100), "taker_bps": (0, 100), "per_order": (0, 1_000_000)}
 
 # Order types by name, with the book's codes.
@@ -124,6 +125,22 @@ class AgentBase(_Model):
     execution: Literal["passive", "aggressive"] = "aggressive"
     max_open_orders: int = Field(20, ge=1, le=200)
     seed: int | None = Field(None, ge=0, le=2**63 - 1)
+    # Risk tolerance, the same for every kind: the loss, as a fraction of capital and
+    # marked to the price hint before fees, at which the agent cancels its orders and
+    # from then on only reduces its position. Unset, the agent has no loss limit.
+    max_loss: float | None = Field(None, gt=0, le=1, allow_inf_nan=False)
+
+    @model_serializer(mode="wrap")
+    def _without_unset_risk(self, handler):
+        """Leave `max_loss` out while unset, so every configuration made before it
+        dumps, and so digests, exactly as before."""
+        data = handler(self)
+        if isinstance(data, dict):
+            if self.max_loss is None:
+                data.pop("max_loss", None)
+            if getattr(self, "source", None) is None:
+                data.pop("source", None)
+        return data
 
 
 class _Display(_Model):
@@ -243,6 +260,48 @@ class MeanReversionTrader(_Signal):
     kind: Literal["mean_reversion"] = "mean_reversion"
 
 
+class SignalPoint(_Model):
+    at_ms: int = Field(ge=0, le=MAX_SESSION_S * 1000)
+    target: int = Field(ge=-100_000_000, le=100_000_000)  # shares; negative is short
+
+
+class SignalSource(_Model):
+    """Where a schedule came from when Quanta built it from a registered model version
+    (services/model_signals.py). Informational: the schedule alone drives the agent."""
+
+    model_id: str = Field(min_length=1, max_length=64)
+    model_version_id: str = Field(min_length=1, max_length=64)
+    version: int = Field(ge=1)
+    stage: str = Field(max_length=32)
+    dataset_version_id: str = Field(min_length=1, max_length=64)
+    signals_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bars: int = Field(ge=1, le=MAX_SIGNAL_POINTS)
+    bar_ms: int = Field(ge=1, le=3_600_000)
+    first_bar: str = Field(max_length=40)
+    last_bar: str = Field(max_length=40)
+    synthetic: bool
+
+
+class SignalAgent(_Routing, AgentBase):
+    """An external signal: a schedule of target positions by time. At each decision the
+    agent trades toward the latest target it can see (after `data_delay_ms`), at most
+    `size` per decision, by its execution style. Before the first point the target is 0."""
+
+    kind: Literal["signal"] = "signal"
+    points: list[SignalPoint] = Field(min_length=1, max_length=MAX_SIGNAL_POINTS)
+    size: int = Field(100, ge=1, le=MAX_SIZE)
+    source: SignalSource | None = None
+
+    @model_validator(mode="after")
+    def _schedule(self):
+        times = [p.at_ms for p in self.points]
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise ValueError("signal points must be in strictly increasing at_ms order")
+        if any(abs(p.target) > self.max_inventory for p in self.points):
+            raise ValueError("every signal target must be within max_inventory")
+        return self
+
+
 class RetailFlow(_Routing, AgentBase):
     """Poisson arrivals of market and limit orders from many small accounts. The
     "market" share uses `aggressive_type`, the rest `passive_type`; a pegged order
@@ -270,7 +329,8 @@ Agent = Annotated[
     | ShortfallAgent
     | MomentumTrader
     | MeanReversionTrader
-    | RetailFlow,
+    | RetailFlow
+    | SignalAgent,
     Field(discriminator="kind"),
 ]
 
@@ -651,6 +711,15 @@ class SimulationConfig(_Model):
                 value = getattr(agent, name, None)
                 if value is not None and value % lot:
                     raise ValueError(f"{agent.name}: {name} must be a multiple of lot_size {lot}")
+            if isinstance(agent, SignalAgent):
+                if any(p.target % lot for p in agent.points):
+                    raise ValueError(
+                        f"{agent.name}: every target must be a multiple of lot_size {lot}"
+                    )
+                if agent.points[-1].at_ms > self.session.end_s * 1000:
+                    raise ValueError(
+                        f"{agent.name}: every signal point must be at or before the session's end"
+                    )
         names = [agent.name for agent in self.agents]
         if self.user is not None:
             names.append(self.user.name)

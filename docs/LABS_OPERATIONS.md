@@ -256,7 +256,43 @@ Every exercise has learning objectives, prerequisite lessons from `content/catal
 
 Course and lesson pages link to the exercises (PRD §16, modules attached to courses; `features/labs/components/CourseLabs.tsx`). A lesson page lists the exercises that name the lesson as a prerequisite. A course page lists each lab that names the course in `related_courses`, and each lab with an exercise built on one of the course's lessons, with those exercises and a link to all of the lab's exercises. Both read the listing above once per page load and show nothing when the API cannot be reached.
 
-The routes are read-only and need no sign-in. `backend/tests/test_lab_exercises.py` checks that every prerequisite is a lesson, every endpoint a route of the app, every page a route of the web app, and every reference a citation in its doc. It checks that every request body is accepted whole by its route's model. It also runs at least one guided exercise per lab end to end (five in all), from the exercise's own steps, and asserts each of its evaluation criteria by id. Each such exercise names its test in `verified_by`.
+The content routes are read-only and need no sign-in; grading (below) reads the caller's results. `backend/tests/test_lab_exercises.py` checks that every prerequisite is a lesson, every endpoint a route of the app, every page a route of the web app, and every reference a citation in its doc. It checks that every request body is accepted whole by its route's model. It also runs at least one guided exercise per lab end to end (five in all), from the exercise's own steps, and asserts each of its evaluation criteria by id. Each such exercise names its test in `verified_by`.
+
+### Challenge grading
+
+A challenge is graded against the learner's own results (PRD §16 challenge mode; `backend/quanta/services/lab_grading.py`).
+
+**What a challenge declares.**
+- Its `submission` slots name what to link: a source (`simulation`, `run` or `risk_report`), an optional role (`tuning`, `reported`, `original`, `reproduction`…) and a minimum count.
+- A criterion's optional `check` is a declarative test over a linked result's JSON. Its `path` uses dotted keys, `[n]`, `[*]` (list items or object values) and `[field=value]`.
+
+**The operators.**
+- `le`, `ge`, `eq`, `is_null`, `exists`: every value at the path compares.
+- `count_ge`: at least N non-null values.
+- `gt_path`: one value exceeds another in the same result.
+- `sum_close`: the values sum to a total, within a relative tolerance.
+- `same`: one value across links, optionally only some `fields`.
+- `distinct`: a different value in each link.
+- `differ_only_in`: identical once the `allowed` parts are removed; `agents[kind=pov]` removes only the POV agents.
+- `disjoint`: no shared value between two roles, such as tuning seeds and reported seeds.
+
+The model refuses a check whose source and role no slot asks for, and any check outside a challenge.
+
+| Route | Does |
+| --- | --- |
+| `POST /api/v1/labs/exercises/{exercise_id}/evaluate` | `{"links": [{source, id, role?}]}` (at most 20): loads each result through its owner-scoped service (another owner's id is a 404) and grades every check |
+| `GET /api/v1/labs/exercises/{exercise_id}/evaluations` | The caller's evaluations of the exercise, newest first |
+
+**Statuses.**
+- A checked criterion is `pass`, `fail` (with the values that failed) or `missing` (fewer links than it needs).
+- A criterion without a check is `self`: the learner assesses it, and it never counts as passed.
+- The evaluation is `passed` when every checked criterion passes, `failed` when one fails, and `incomplete` otherwise.
+
+**The record.** Each evaluation is kept as an `artifact` row of kind `exercise_evaluation`. Its provenance holds the links, the catalogue version and every criterion's status and detail, and it is hashed with its owner and id. Like every lab write, the request is in the audit log.
+
+**What is graded today.** The six challenges grade 15 criteria between them, from their own constraints. Examples: the inventory bound on every reported seed; tuning and reported seeds disjoint; a controlled stress (only the POV seller and the band differ); at least 24 deflated configurations on zero-drift data; three distinct cost levels with everything else fixed; scenario attribution summing to its total; at least four shocks, and a loss beyond the 99% historical VaR; a pinned, identical reproduction of a snapshot run.
+
+**Where.** The exercise page has a "Grade your results" panel (`ExerciseDetail.tsx`, `features/labs/model/grading.ts`). Tests: `backend/tests/test_lab_grading.py` and `grading.test.ts`.
 
 The Docker image copies the exercises with the catalogue (`backend/Dockerfile`).
 

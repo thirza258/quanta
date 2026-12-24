@@ -83,11 +83,100 @@ class Step(_Strict):
         return self
 
 
+# A path into a linked result's JSON: dotted keys, each optionally followed by [n],
+# [*] (every item) or [field=value] (the items whose field has that value).
+PATH = r"^[A-Za-z0-9_]+(\[(\*|[0-9]+|[A-Za-z0-9_]+=[^\]]+)\])?(\.[A-Za-z0-9_]+(\[(\*|[0-9]+|[A-Za-z0-9_]+=[^\]]+)\])?)*$"
+Source = Literal["simulation", "run", "risk_report"]
+CheckOp = Literal[
+    "le",
+    "ge",
+    "eq",
+    "is_null",
+    "exists",
+    "count_ge",
+    "gt_path",
+    "sum_close",
+    "same",
+    "distinct",
+    "differ_only_in",
+    "disjoint",
+]
+
+
+class Check(_Strict):
+    """A criterion's automatic test against the learner's linked results (PRD §16
+    challenge mode; services/lab_grading.py). `role` limits it to links given that role.
+
+    - `le`, `ge`, `eq`: every value at `path` of every linked result compares with `value`;
+      `is_null` and `exists` need no value.
+    - `count_ge`: `path` selects at least `value` non-null values in every linked result.
+    - `gt_path`: the value at `path` exceeds the value at `other`, in every linked result.
+    - `sum_close`: the numbers at `path` sum to the value at `total`, within `tolerance`
+      (relative to the total, with a floor of 1).
+    - `same`: `path` holds the same value in every linked result; with `fields`, only
+      those keys of the object at `path` are compared.
+    - `distinct`: `path` holds a different value in each linked result.
+    - `differ_only_in`: the objects at `path` are identical once the parts the `allowed`
+      paths select are removed (`agents[kind=pov]` removes only the POV agents).
+    - `disjoint`: no value at `path` of the `role` links is a value of the `other_role` links.
+    """
+
+    source: Source
+    op: CheckOp
+    path: str = Field(pattern=PATH, max_length=200)
+    role: str | None = Field(None, pattern=SLUG, max_length=40)
+    value: float | int | str | bool | None = None
+    total: str | None = Field(None, pattern=PATH, max_length=200)
+    other: str | None = Field(None, pattern=PATH, max_length=200)
+    tolerance: float = Field(1e-9, ge=0, le=1)
+    allowed: list[Annotated[str, Field(pattern=PATH, max_length=200)]] = Field(
+        default_factory=list, max_length=12
+    )
+    other_role: str | None = Field(None, pattern=SLUG, max_length=40)
+    fields: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_]+$", max_length=60)]] = Field(
+        default_factory=list, max_length=12
+    )
+    min_links: int = Field(1, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def complete(self):
+        if self.op in ("le", "ge", "count_ge") and not isinstance(self.value, (int, float)):
+            raise ValueError(f"A {self.op} check compares with a number.")
+        if self.op == "gt_path" and not self.other:
+            raise ValueError("A gt_path check names the other path.")
+        if self.op == "eq" and self.value is None:
+            raise ValueError("An eq check names its value (use is_null for null).")
+        if self.op == "sum_close" and not self.total:
+            raise ValueError("A sum_close check names its total.")
+        if self.op in ("same", "distinct", "differ_only_in") and self.min_links < 2:
+            raise ValueError(f"A {self.op} check compares at least two links.")
+        if self.op == "differ_only_in" and not self.allowed:
+            raise ValueError("A differ_only_in check names the keys allowed to differ.")
+        if self.op == "disjoint" and not (self.role and self.other_role):
+            raise ValueError("A disjoint check names both roles.")
+        if self.fields and self.op != "same":
+            raise ValueError("Only a same check compares named fields.")
+        return self
+
+
+class SubmissionSlot(_Strict):
+    """A result a challenge asks the learner to link for grading: its source, the role
+    the checks read it under, and how many are needed."""
+
+    source: Source
+    role: str | None = Field(None, pattern=SLUG, max_length=40)
+    text: str = Text
+    min: int = Field(1, ge=1, le=20)
+
+
 class Criterion(_Strict):
-    """An objective, checkable statement about the outputs."""
+    """An objective, checkable statement about the outputs. A challenge's criterion may
+    carry a `check` that grades it against the learner's linked results; one without a
+    check is assessed by the learner."""
 
     id: str = Field(pattern=SLUG, max_length=60)
     text: str = Text
+    check: Check | None = None
 
 
 class Exercise(_Strict):
@@ -112,6 +201,8 @@ class Exercise(_Strict):
     constraints: list[Line] = Field(default_factory=list, max_length=8)
     # The test that runs this exercise end to end, as `path::function`, when one does.
     verified_by: str | None = Field(None, pattern=TEST)
+    # Challenge mode: the results to link for automatic grading (services/lab_grading.py).
+    submission: list[SubmissionSlot] = Field(default_factory=list, max_length=6)
 
     @model_validator(mode="after")
     def complete(self):
@@ -124,6 +215,23 @@ class Exercise(_Strict):
             raise ValueError(f"{self.id}: a research exercise names what to vary.")
         if self.mode == "challenge" and not self.constraints:
             raise ValueError(f"{self.id}: a challenge names its constraints.")
+        checks = [c.check for c in self.evaluation_criteria if c.check]
+        if self.mode != "challenge" and (checks or self.submission):
+            raise ValueError(f"{self.id}: only a challenge's criteria are graded automatically.")
+        slots = {(slot.source, slot.role) for slot in self.submission}
+        for check in checks:
+            roles = [r for r in (check.role, check.other_role) if r]
+            needed = [(check.source, r) for r in roles]
+            asked = (
+                all(n in slots for n in needed)
+                if needed
+                else any(source == check.source for source, _ in slots)
+            )
+            if not asked:
+                raise ValueError(
+                    f"{self.id}: a check reads {check.source} results {roles or ''}, which "
+                    "no submission slot asks for."
+                )
         return self
 
 
@@ -182,6 +290,8 @@ def _summary(exercise: Exercise) -> dict:
         "estimated_minutes": exercise.estimated_minutes,
         "prerequisites": exercise.prerequisites,
         "verified": exercise.verified_by is not None,
+        # How many criteria the challenge grades automatically against linked results.
+        "graded": sum(1 for c in exercise.evaluation_criteria if c.check),
     }
 
 

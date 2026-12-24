@@ -38,18 +38,60 @@ C_LAB = (
 )
 
 
-def _rotate(index, rows):
-    """Place each key by a hash of its prompt, so position carries no information."""
+# The exams of the advanced courses. Version 2 (2026-12-25): every key is placed by a
+# balanced, course-level assignment (balanced_positions) instead of a hash of each prompt,
+# which had left some courses with most keys in one position. The new option order makes
+# attempts on version 1 a different exam, so the version moved. The translated catalogs
+# follow the English option order by position: after any change to it, run
+# content/scripts/realign_locales.py (frontend/src/i8n/README.md).
+EXAM_VERSION = 2
+
+
+def _rotate(index, rows, positions=None):
+    """Place each key. With `positions` (balanced_positions), key i goes to positions[i] and
+    the two distractors keep a hash-chosen order; without, a hash of the prompt picks the
+    rotation (the validator's single-lesson build)."""
     out = []
-    for prompt, correct, wrong1, wrong2, explanation in rows:
-        options = [correct, wrong1, wrong2]
-        shift = int(hashlib.sha256(prompt.encode()).hexdigest(), 16) % 3
-        options = options[shift:] + options[:shift]
+    for i, (prompt, correct, wrong1, wrong2, explanation) in enumerate(rows):
+        digest = int(hashlib.sha256(prompt.encode()).hexdigest(), 16)
+        if positions is None:
+            options = [correct, wrong1, wrong2]
+            shift = digest % 3
+            options = options[shift:] + options[:shift]
+        else:
+            options = [wrong1, wrong2] if digest % 2 == 0 else [wrong2, wrong1]
+            options.insert(positions[i], correct)
         out.append((prompt, options, options.index(correct), explanation))
     return out
 
 
-def build_lesson(spec, number):
+def _shuffled(pool, seed):
+    """A deterministic Fisher-Yates shuffle keyed by sha256, independent of `random`."""
+    pool = list(pool)
+    for j in range(len(pool) - 1, 0, -1):
+        k = int(hashlib.sha256(f"{seed}:{j}".encode()).hexdigest(), 16) % (j + 1)
+        pool[j], pool[k] = pool[k], pool[j]
+    return pool
+
+
+def balanced_positions(course_id, lessons):
+    """Key positions for every question of a course, balanced within each use: practice
+    (questions 1 and 2 of each lesson), the final (question 3) and the checkpoints
+    (question 4). Each use gets an even pool of positions in a seeded order, so the counts
+    differ by at most one and the order carries no pattern a learner could exploit."""
+    groups = {"practice": [], "final": [], "checkpoint": []}
+    for li, spec in enumerate(lessons):
+        for qi in range(len(spec["questions"])):
+            groups["practice" if qi < 2 else "final" if qi == 2 else "checkpoint"].append((li, qi))
+    positions = [[0] * len(spec["questions"]) for spec in lessons]
+    for name, slots in groups.items():
+        pool = _shuffled([k % 3 for k in range(len(slots))], f"{course_id}:{name}")
+        for (li, qi), position in zip(slots, pool):
+            positions[li][qi] = position
+    return positions
+
+
+def build_lesson(spec, number, positions=None):
     """Build one study() lesson from a spliced draft dictionary."""
     language = spec.get("language", "python")
     workflow = spec["workflow"] + (C_LAB if language == "c" else PYTHON_LAB)
@@ -65,7 +107,7 @@ def build_lesson(spec, number):
         "" if language == "c" else spec["code"],
         spec["task"],
         spec["solution"],
-        _rotate(number, spec["questions"]),
+        _rotate(number, spec["questions"], positions),
         spec["references"],
     )
     if language == "c":
@@ -94,7 +136,8 @@ def build_lesson(spec, number):
 def build_course(meta, lessons):
     """Assemble modules, units, checkpoints and the final for one advanced course."""
     assert len(lessons) == 9, meta["id"]
-    modules = [build_lesson(spec, i) for i, spec in enumerate(lessons, 1)]
+    positions = balanced_positions(meta["id"], lessons)
+    modules = [build_lesson(spec, i, positions[i - 1]) for i, spec in enumerate(lessons, 1)]
     assert [m["part"] for m in modules] == ["1"] * 4 + ["2"] * 4 + ["3"], meta["id"]
     parts = meta["parts"]
     checkpoints = checkpoints_for(modules, parts, 2)
@@ -117,5 +160,5 @@ def build_course(meta, lessons):
         "references": [{"title": t, "url": u} for t, u in meta["references"]],
         "resources": meta["resources"],
     }
-    track = finish(track, checkpoints, version=1)
+    track = finish(track, checkpoints, version=EXAM_VERSION, checkpoint_version=EXAM_VERSION)
     return track

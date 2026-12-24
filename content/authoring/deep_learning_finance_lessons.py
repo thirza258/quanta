@@ -34,7 +34,9 @@ The backward pass costs a small constant multiple of the forward pass, whatever 
 - **Dropout** zeroes a random fraction of hidden units on each training step and rescales the survivors; at prediction time all units are used.
 - **Early stopping** keeps the parameters from the epoch with the lowest loss on a validation fold. With time-ordered data that fold comes after the training period and before the test period, and the test period plays no part in picking the epoch. A randomly shuffled validation fold leaks, because neighbouring days share regimes and overlapping labels (Lesson 7.7).
 
-**Low signal-to-noise.** Most of a daily return's variance is unpredictable, so a flexible model finds structure in noise. For ordinary least squares with $k$ regressors, an intercept and $n$ observations of a target with no predictable component, the in-sample $R^2$ has expectation $k/(n-1)$. A network has more effective freedom than its input count suggests. Gu, Kelly and Xiu (2020) compared machine-learning methods for measuring US equity risk premiums, identified trees and neural networks as the best performers, and traced the gains to nonlinear interactions among predictors. The authors report that network performance peaks at three hidden layers and then declines, with an out-of-sample $R^2$ of 0.33% for one hidden layer (NN1) against 0.40% for three (NN3): extra depth buys little when the signal is this weak.""",
+**Low signal-to-noise.** Most of a daily return's variance is unpredictable, so a flexible model finds structure in noise. For ordinary least squares with $k$ regressors, an intercept and $n$ observations of a target with no predictable component, the in-sample $R^2$ has expectation $k/(n-1)$. A network has more effective freedom than its input count suggests. Gu, Kelly and Xiu (2020) compared machine-learning methods for measuring US equity risk premiums, identified trees and neural networks as the best performers, and traced the gains to nonlinear interactions among predictors. The authors report that network performance peaks at three hidden layers and then declines, with an out-of-sample $R^2$ of 0.33% for one hidden layer (NN1) against 0.40% for three (NN3): extra depth buys little when the signal is this weak.
+
+**Evidence.** Synthetic and theoretical: the inputs, weights and target of the worked example and of the learning-rate failure are constructed, and the backpropagation formulas and the noise-only $R^2$ expectation are exact results under the stated assumptions. Historical observations enter only through the cited study, the depth comparison of Gu, Kelly and Xiu (2020) on US equities, as the authors report it.""",
         "case": r"""Cedar Capital's equity desk runs a deliberately tiny MLP on one stock-day. The two inputs are a 20-day momentum z-score, $x_1=0.8$, and a 20-day volatility z-score, $x_2=-0.5$, both standardized with training-period statistics. The target is the next day's return in training standard deviations, $y=0.25$. The weights are $W=\begin{pmatrix}0.4&-0.6\\0.3&0.8\end{pmatrix}$, $b=(0.1,-0.2)$, $v=(0.7,-0.5)$ and $c=0.05$: nine parameters in all.
 
 **Step 1: forward pass.** The pre-activations are $a_1=0.4(0.8)-0.6(-0.5)+0.1=0.72$ and $a_2=0.3(0.8)+0.8(-0.5)-0.2=-0.36$. The hidden activations are $h_1=\tanh 0.72=0.616909$ and $h_2=\tanh(-0.36)=-0.345214$. The prediction is $\hat y=0.7(0.616909)-0.5(-0.345214)+0.05=0.654444$, so the loss is $L=\tfrac12(0.404444)^2=0.081787$.
@@ -100,6 +102,8 @@ print("best epoch:", best_epoch, "validation MSE:", round(best, 4))
 - Choosing the stopping epoch, the width or the learning rate by looking at test-period loss. The test period then becomes another validation fold, and its score no longer estimates future error.
 - Shuffling rows into training and validation folds when labels overlap in time.
 - Reading a low training loss as evidence. The network in the example has nine parameters, and a single row can be fitted exactly.
+
+**When the model fails.** Step 4 behaved because a learning rate of 0.1 kept the step where the loss is close to its linear approximation. Raise the rate to 2.0 and change nothing else. The first-order prediction becomes a fall of 0.726818, nearly nine times the current loss of 0.081787, which no step can deliver because the loss cannot go below zero. The step overshoots: the prediction swings from 0.654444 past the target of 0.25 to −0.8144, and the loss rises to 0.566481. Two more steps at the same rate give 0.662137 and then 3.873412, while the gradient norm grows from 0.6028 to 6.1969, so training is diverging. At a rate of 0.5 the same first step lowers the loss to 0.000480. Step 4's own comparison catches the problem at the first step: the first-order rule predicts a fall and the loss rises instead, so the step has left the region where the approximation holds. In a full training run the same failure shows as a rising training loss and gradient norms that grow by orders of magnitude, and the fix is a smaller rate, checked the same way.
 
 **What to report.** The split dates, the scaler's fitted statistics, the architecture and parameter count, the optimizer and its settings, the seeds, the stopping rule with the chosen epoch, and validation loss beside the baselines. Report the test score once, after every choice is frozen.""",
         "formula": '\\delta_{\\text{out}}=\\hat y-y,\\qquad \\frac{\\partial L}{\\partial v_j}=\\delta_{\\text{out}}h_j,\\qquad \\delta_j=\\delta_{\\text{out}}\\,v_j\\,(1-h_j^2),\\qquad \\frac{\\partial L}{\\partial W_{jk}}=\\delta_j\\,x_k',
@@ -203,7 +207,44 @@ print("Tanh slope, unscaled input:", f"{1 - h1_raw * h1_raw:.2e}")
 k = 8
 n = 251
 print("Parameters in this MLP:", 2 * 2 + 2 + 2 + 1)
-print("Noise-only expected in-sample R-squared percent:", f"{k / (n - 1) * 100:.2f}")""",
+print("Noise-only expected in-sample R-squared percent:", f"{k / (n - 1) * 100:.2f}")
+
+# When the model fails: the same first step with learning rate 2.0, then two more.
+from math import sqrt
+
+def loss_grad(p):
+    # p lists w11, w12, w21, w22, b1, b2, v1, v2, c; returns the loss and its nine gradients.
+    q1 = tanh(p[0] * x1 + p[1] * x2 + p[4])
+    q2 = tanh(p[2] * x1 + p[3] * x2 + p[5])
+    e = p[6] * q1 + p[7] * q2 + p[8] - y
+    e1 = e * p[6] * (1 - q1 * q1)
+    e2 = e * p[7] * (1 - q2 * q2)
+    return [0.5 * e * e, e1 * x1, e1 * x2, e2 * x1, e2 * x2, e1, e2, e * q1, e * q2, e]
+
+def step(p, rate):
+    g = loss_grad(p)
+    return [p[0] - rate * g[1], p[1] - rate * g[2], p[2] - rate * g[3], p[3] - rate * g[4], p[4] - rate * g[5],
+            p[5] - rate * g[6], p[6] - rate * g[7], p[7] - rate * g[8], p[8] - rate * g[9]]
+
+def grad_norm(p):
+    g = loss_grad(p)
+    s = 0.0
+    for j in range(1, 10):
+        s += g[j] * g[j]
+    return sqrt(s)
+
+p0 = [w11, w12, w21, w22, b1, b2, v1, v2, c]
+p1 = step(p0, 2.0)
+p2 = step(p1, 2.0)
+p3 = step(p2, 2.0)
+print("First-order predicted change at learning rate 2.0:", f"{-2.0 * gsq:.6f}")
+print("Prediction after one step at learning rate 2.0:", f"{loss_grad(p1)[9] + y:.4f}")
+print("Loss after one step at learning rate 2.0:", f"{loss_grad(p1)[0]:.6f}")
+print("Loss after two steps at learning rate 2.0:", f"{loss_grad(p2)[0]:.6f}")
+print("Loss after three steps at learning rate 2.0:", f"{loss_grad(p3)[0]:.6f}")
+print("Gradient norm at the start:", f"{grad_norm(p0):.4f}")
+print("Gradient norm after three steps at learning rate 2.0:", f"{grad_norm(p3):.4f}")
+print("Loss after one step at learning rate 0.5:", f"{loss_grad(step(p0, 0.5))[0]:.6f}")""",
         "expected": None,
         "task": "Keep Cedar's weights from the example (W rows 0.4, −0.6 and 0.3, 0.8; b = (0.1, −0.2); v = (0.7, −0.5); c = 0.05) and take a new stock-day: momentum z-score x1 = −0.3, volatility z-score x2 = 1.2 and target y = −0.4. Compute the forward pass, the squared loss, the output error, all nine gradients, a central finite-difference check of the gradient for w22 with ε = 0.0001, and the loss after one SGD step with learning rate 0.05. Then explain why the gradient for w12 is four times the size of the gradient for w11, and what would change if the volatility z-score had been computed with full-sample instead of training-period statistics.",
         "solution": "Pre-activations: a1 = 0.4(−0.3) − 0.6(1.2) + 0.1 = −0.74 and a2 = 0.3(−0.3) + 0.8(1.2) − 0.2 = 0.67, so h1 = tanh(−0.74) = −0.629145 and h2 = tanh(0.67) = 0.584980. The prediction is 0.7(−0.629145) − 0.5(0.584980) + 0.05 = −0.682892, the loss is ½(−0.282892)² = 0.040014 and the output error is −0.282892. Output-layer gradients: v1 0.177980, v2 −0.165486, c −0.282892. Hidden deltas: δ1 = −0.282892 × 0.7 × (1 − 0.629145²) = −0.119641 and δ2 = −0.282892 × (−0.5) × (1 − 0.584980²) = 0.093043. First-layer gradients δj·xk: w11 0.035892, w12 −0.143570, w21 −0.027913, w22 0.111651; bias gradients −0.119641 and 0.093043. The central difference for w22 gives 0.111651, matching backpropagation. After one step with learning rate 0.05 the loss is 0.030776, a fall of 0.009238 against a first-order prediction of 0.009860. The w12 gradient is δ1 × 1.2 and the w11 gradient is δ1 × (−0.3): both share the hidden delta, so their ratio is the ratio of the inputs, 1.2/0.3 = 4, and the sign flips because x1 is negative. Input scale sets gradient scale, which is why features are standardized. With full-sample statistics, the volatility z-score would use the test period's mean and standard deviation; the arithmetic of backpropagation would be unchanged, but every training input would carry test-period information, so the validation and test losses would no longer measure performance on unseen data.",
@@ -252,6 +293,8 @@ An update gate near one keeps the old state, and a reset gate near zero forms th
 - **Stateful** training carries the state from one chunk of a series to the next, cutting the gradient at chunk boundaries. Chunks must then be fed in time order, both in training and in production.
 
 **Where leakage enters.** A window that ends at day $t$ may use inputs up to $t$ only, and its target lies after $t$. Windows whose targets cross the boundary into validation or test must be purged, as in Lessons 7.7 and 5.41. Scaling is fitted on the training period alone. Fitting it on the full sample does more than shift the test inputs: every training input is divided by a volatility that includes the test period.
+
+**Evidence.** Synthetic and theoretical: the returns and weights in this lesson are constructed, and the gate values and gradient products follow from them exactly through the cell equations and the chain rule. The only market evidence is historical, the study summarized in the next paragraph.
 
 **Evidence.** Fischer and Krauss (2018) applied LSTMs to predict out-of-sample directional movements of S&P 500 constituents from 1992 to 2015. The authors report that the LSTMs outperformed a random forest, a deep feed-forward net and logistic regression, that the outperformance against the market was clear from 1992 to 2009, and that from 2010 the excess returns appear to have been arbitraged away, with profitability around zero after transaction costs.""",
         "case": r"""Cedar's research desk feeds four synthetic daily returns of its first asset, already scaled with training-period statistics, $x=(0.5,\,-1.0,\,1.5,\,0.2)$, through one-unit cells with fixed weights. The LSTM uses $(w,u,b)=(0.5,0.2,3.0)$ for the forget gate, $(0.8,-0.3,0)$ for the input gate, $(1.0,0.4,0)$ for the candidate and $(0.6,0.1,0.2)$ for the output gate. Both states start at zero.
@@ -322,6 +365,8 @@ For stateful training, pass the previous chunk's `(h, c)` into the next call and
 - Windows whose target crosses into the validation or test period, or validation windows drawn at random from the whole history.
 - Stateful training with shuffled batches, which carries state between unrelated windows.
 - Deploying a stateless model with less history than it was trained on, so that the first predictions depend on the zero initial state.
+
+**When the model fails.** Step 3's per-step factor of 0.9545 is a property of the inputs as much as of the cell. Feed the same LSTM, forget bias 3.0, the four turbulent test days of Step 5, scaled with the training scaler as they must be: z-scores of −6.1859, 4.6568, −7.2980 and 5.7689. The forget gates on steps 2 to 4 become 0.9952, 0.3760 and 0.9972, so the day at −7.2980 keeps only 0.3760 of the cell. The cell-path product falls to 0.373170 and the per-step factor to 0.7199, against 0.869569 and 0.9545 on the calm sequence, and over 60 steps the cell passes back 2.74e-9 of the gradient instead of 0.0611. The candidate is saturated on all four days, with a magnitude of at least 0.9998. These inputs lie 4.7 to 7.3 training standard deviations from the mean, outside the range a trained network is fitted on, and the long memory measured on calm validation data is gone in this regime. Two diagnostics catch it: the share of inputs with $\lvert z\rvert>4$ against its share in training, and the forget gates on recent data beside those on validation data.
 
 **What to report.** The window length, the target horizon, the split dates with the purge rule, the scaler's statistics, stateless or stateful training with the truncation length, the clipping threshold, the gradient-norm history, the seeds, and validation loss beside the linear and MLP baselines.""",
         "formula": 'c_t=f_t\\,c_{t-1}+i_t\\,g_t,\\qquad h_t=o_t\\tanh(c_t),\\qquad h^{\\text{GRU}}_t=(1-z_t)\\,n_t+z_t\\,h_{t-1},\\qquad \\frac{\\partial h_T}{\\partial h_t}\\Big|_{\\text{RNN}}=\\prod_{s=t+1}^{T}u\\,(1-h_s^2)',
@@ -444,7 +489,48 @@ print("Full-sample mean and sd:", f"{mfull:.4f}", f"{sdfull:.4f}")
 print("Day 9 z-score, training scaler:", f"{(rets[8] - mtr) / sdtr:.4f}")
 print("Day 9 z-score, full-sample scaler:", f"{(rets[8] - mfull) / sdfull:.4f}")
 print("Day 3 z-score, training scaler:", f"{(rets[2] - mtr) / sdtr:.4f}")
-print("Day 3 z-score, full-sample scaler:", f"{(rets[2] - mfull) / sdfull:.4f}")""",
+print("Day 3 z-score, full-sample scaler:", f"{(rets[2] - mfull) / sdfull:.4f}")
+
+# When the model fails: the four turbulent test days, scaled with the training scaler, through the same LSTM.
+def lstm_gates(seq, bf):
+    # Forget gates on steps 2-4 and the smallest candidate magnitude.
+    h = 0.0
+    c = 0.0
+    f2 = 0.0
+    f3 = 0.0
+    f4 = 0.0
+    gmin = 1.0
+    for t in range(4):
+        x = seq[t]
+        f = sig(wf * x + uf * h + bf)
+        i = sig(wi * x + ui * h + bi)
+        g = tanh(wg * x + ug * h + bg)
+        o = sig(wo * x + uo * h + bo)
+        c = f * c + i * g
+        h = o * tanh(c)
+        gmin = min(gmin, abs(g))
+        if t == 1:
+            f2 = f
+        if t == 2:
+            f3 = f
+        if t == 3:
+            f4 = f
+    return [f2, f3, f4, gmin]
+
+zturb = [(rets[8] - mtr) / sdtr, (rets[9] - mtr) / sdtr, (rets[10] - mtr) / sdtr, (rets[11] - mtr) / sdtr]
+tg = lstm_gates(zturb, 3.0)
+tprod = tg[0] * tg[1] * tg[2]
+tstep = exp(log(tprod) / 3)
+print("Turbulent z-score, day 10:", f"{zturb[1]:.4f}")
+print("Turbulent z-score, day 11:", f"{zturb[2]:.4f}")
+print("Turbulent z-score, day 12:", f"{zturb[3]:.4f}")
+print("Turbulent forget gate f2:", f"{tg[0]:.4f}")
+print("Turbulent forget gate f3:", f"{tg[1]:.4f}")
+print("Turbulent forget gate f4:", f"{tg[2]:.4f}")
+print("Turbulent cell path dc4/dc1:", f"{tprod:.6f}")
+print("Turbulent forget factor per step:", f"{tstep:.4f}")
+print("Turbulent forget factor over 60 steps:", f"{exp(60 * log(tstep)):.2e}")
+print("Turbulent smallest candidate magnitude:", f"{tg[3]:.4f}")""",
         "expected": None,
         "task": "Keep every weight from the example and feed the new synthetic sequence x = (−0.8, 0.3, 1.2, −0.5). Compute the LSTM's gates, cell and hidden state at each step, the GRU's final hidden state, the plain recurrent product ∂h4/∂h1 (w = 1.0, u = 0.9), the LSTM forget-gate product f2·f3·f4, and both per-step factors extended to 60 steps. Then lower the LSTM forget bias from 3.0 to 1.0 and recompute the forget-gate product and its 60-step extension. Explain what the comparison says about which lags each cell can learn, and why the forget bias is an initialization choice rather than a fixed property of the LSTM.",
         "solution": "LSTM with forget bias 3.0: step 1 gates f, i, g, o = 0.9309, 0.3452, −0.6640, 0.4305, cell −0.2293, hidden −0.0970; step 2: 0.9581, 0.5669, 0.2554, 0.5915, cell −0.0749, hidden −0.0442; step 3: 0.9732, 0.7258, 0.8282, 0.7141, cell 0.5282, hidden 0.3457; step 4: 0.9437, 0.3767, −0.3467, 0.4836, final cell 0.367861 and final hidden 0.170302. The GRU's final hidden state is 0.174490. The plain recurrent product is ∂h4/∂h1 = 0.299158, or 0.6688 per step, which extends to 3.30e-11 over 60 steps. The LSTM forget-gate product is 0.9581 × 0.9732 × 0.9437 = 0.879939, or 0.9583 per step, which extends to 0.0775 over 60 steps. With a forget bias of 1.0 the gates fall to about 0.76: the product is 0.437009, 0.7589 per step, and 0.437009^20 = 6.45e-8 over 60 steps (the 60 steps are 20 repetitions of the three-step product). That cell also loses long lags, though far more slowly than the plain unit's 3.30e-11. The plain unit's gradient fades at a rate set by u times the tanh slope, which it cannot raise without risking explosion; the LSTM's cell path fades only as fast as the forget gates close, and the network can learn gates near one. The forget bias sets where training starts: a large positive bias starts the cell remembering, but training can still move the gates, and the gates depend on the inputs, so the per-step factor changes from day to day.",
@@ -487,7 +573,9 @@ consecutive days, the **receptive field**. Each layer adds $(k-1)d_i$ days of re
 
 **Where the design came from.** WaveNet (van den Oord et al. 2016) is an autoregressive model of raw audio in which each sample is conditioned on all previous ones; it uses stacks of dilated causal convolutions whose dilations double from layer to layer up to a limit and then repeat, which makes very long contexts affordable. In finance, DeepLOB (Zhang, Zohren and Roberts 2019) applies convolutional filters to the structure of the limit order book across price levels and adds LSTM modules for longer time dependencies. The authors report that it outperformed existing algorithms on a public benchmark order-book dataset, that it delivered stable out-of-sample prediction accuracy on one year of London Stock Exchange quotes, and that it transferred to instruments outside its training set. Prediction accuracy on price moves is not trading profit after costs, and the lesson makes no claim about the latter.
 
-**Leakage beyond padding.** Two more ways a convolutional model reads the future: normalization layers whose statistics are computed over a whole sequence that extends past the decision day, and training windows whose last input falls after the start of the validation period. The perturbation test below catches the first, because a statistic computed over the whole sequence moves earlier outputs when a later input changes. It cannot catch the second, which is a split error: an assertion that every training window ends before the validation period starts is the check for that.""",
+**Leakage beyond padding.** Two more ways a convolutional model reads the future: normalization layers whose statistics are computed over a whole sequence that extends past the decision day, and training windows whose last input falls after the start of the validation period. The perturbation test below catches the first, because a statistic computed over the whole sequence moves earlier outputs when a later input changes. It cannot catch the second, which is a split error: an assertion that every training window ends before the validation period starts is the check for that.
+
+**Evidence.** Synthetic and theoretical: the eight returns and the weights are constructed, and the receptive-field count and the causality argument are exact properties of the architecture. The results of Bai, Kolter and Koltun (2018) and of Zhang, Zohren and Roberts (2019) are empirical findings on the datasets those authors used, in DeepLOB's case historical order-book data.""",
         "case": r"""Cedar's desk runs a toy TCN on eight synthetic daily returns, already scaled with training statistics: $x_0,\dots,x_7=0.3,\,-0.5,\,0.8,\,0.1,\,-0.9,\,0.4,\,1.2,\,-0.2$.
 
 - **Layer 1:** causal, $k=2$, $d=1$: $h_t=\max(0,\;0.6\,x_t-0.4\,x_{t-1}+0.1)$.
@@ -556,6 +644,8 @@ The receptive field here is $1+2(2-1)(1+2+4)=15$ days. The first day that moves 
 - Trimming the wrong end after symmetric padding. With `padding=(k-1)*d`, the causal outputs are the first $T$; dropping the first $(k-1)d$ instead keeps the ones that read the future.
 - A receptive field far longer than the training history, so that most of every training window is padding.
 - Normalizing over a sequence that extends past the decision day.
+
+**When the model fails.** Every convolution in Cedar's TCN is causal, yet the model can still read the future through its inputs. Suppose the desk standardizes each 8-day window by its own mean and standard deviation, as a per-window normalization layer does, instead of using training-period statistics. The window's mean is 0.1500 and its standard deviation 0.6384; raising day 7 from −0.2 to 0.8, the change of Step 4, moves them to 0.2750 and 0.6553. Every standardized input shifts, so all 7 earlier outputs move, against 0 for the TCN of Step 4; day 2's output, for example, goes from 1.7460 to 1.4141. Here all 7 earlier standardized inputs fall when day 7 rises, so a model trained on such windows can infer later returns from earlier positions, and its backtest leaks while the receptive-field formula still says that day 2 depends only on days up to 2. The perturbation test of Step 4 catches the leak at once, provided it perturbs the raw inputs and runs the whole pipeline, normalization included, not the convolutions alone. Normalizing with training-period statistics, as the example does, or with statistics of days up to $t$ only, keeps the count at zero.
 
 **What to report.** The kernel size, dilations, blocks and convolutions per block, the receptive field computed by formula, the padding method, the result of the perturbation test, the window length supplied at training and at inference, and validation loss against the LSTM, linear and zero baselines.""",
         "formula": 'y_t=b+\\sum_{j=0}^{k-1}w_j\\,x_{t-jd},\\qquad r=1+(k-1)\\sum_{i=1}^{L}d_i,\\qquad r_{\\text{two convs per block}}=1+2(k-1)\\sum_{i=1}^{L}d_i',
@@ -653,7 +743,43 @@ for layer in range(12):
         rf2 = rf2 + 2 * (3 - 1) * (2 ** layer)
         need2 += 1
 print("Blocks for 252 days, two convs per block, k = 3:", need2)
-print("Receptive field reached, two convs per block:", rf2)""",
+print("Receptive field reached, two convs per block:", rf2)
+
+# When the model fails: each 8-day window standardized by its own mean and sd, which include later days.
+from math import sqrt
+
+def window_stats(x):
+    m = sum(x) / 8
+    v = 0.0
+    for t in range(8):
+        v += (x[t] - m) ** 2
+    return [m, sqrt(v / 8)]
+
+def standardize(x):
+    st = window_stats(x)
+    m = st[0]
+    s = st[1]
+    return [(x[0] - m) / s, (x[1] - m) / s, (x[2] - m) / s, (x[3] - m) / s,
+            (x[4] - m) / s, (x[5] - m) / s, (x[6] - m) / s, (x[7] - m) / s]
+
+zs = standardize(xs)
+zq = standardize(xq)
+moved_norm = 0
+for t in range(7):
+    if abs(tcn_out(zq, t) - tcn_out(zs, t)) > 1e-12:
+        moved_norm += 1
+print("Window mean, original:", f"{window_stats(xs)[0]:.4f}")
+print("Window sd, original:", f"{window_stats(xs)[1]:.4f}")
+print("Window mean, day 7 raised:", f"{window_stats(xq)[0]:.4f}")
+print("Window sd, day 7 raised:", f"{window_stats(xq)[1]:.4f}")
+fell = 0
+for t in range(7):
+    if zq[t] < zs[t]:
+        fell += 1
+print("Earlier standardized inputs that fall when day 7 rises:", fell)
+print("Window-normalized TCN, earlier outputs moved by day 7:", moved_norm)
+print("Window-normalized day 2 output before:", f"{tcn_out(zs, 2):.4f}")
+print("Window-normalized day 2 output after:", f"{tcn_out(zq, 2):.4f}")""",
         "expected": None,
         "task": "Keep the example's two layers and weights, and feed the new synthetic series x0, …, x7 = −0.4, 0.6, 0.2, −0.7, 0.5, 0.9, −0.3, 0.1. Compute every layer-1 output and every TCN output. Raise day 2 from 0.2 to 1.2 and list which outputs move, and compare that list with the days the receptive field allows. Then raise day 7 from 0.1 to 1.1 and check causality for the TCN and for the centred kernel −0.4·x(t−1) + 0.6·x(t) + 0.3·x(t+1). Finally, give the receptive field if layer 2's dilation were 4 instead of 2, and explain why a perturbation test can move fewer outputs than the receptive field allows but must never move an earlier one.",
         "solution": 'Layer 1, h(t) = max(0, 0.6x(t) − 0.4x(t−1) + 0.1): days 0 to 7 give 0, 0.62, 0, 0, 0.68, 0.44, 0, 0.28; for example h1 = 0.36 + 0.16 + 0.1 = 0.62, and h0 = max(0, −0.24 + 0.1) = 0. The TCN outputs y(t) = 0.5h(t) + 0.7h(t−2) + x(t) are −0.4000, 0.9100, 0.2000, −0.2660, 0.8400, 1.1200, 0.1760 and 0.5480; for example y3 = 0 + 0.7 × 0.62 − 0.7 = −0.266. Raising day 2 to 1.2 can reach days 2 to 5 (r = 4), but only days 2 and 4 move: h2 turns on (0.72 − 0.24 + 0.1 = 0.58), which changes y2 and, through the dilation-2 tap, y4, while h3 stays off (0.6(−0.7) − 0.4x2 + 0.1 < 0 for both values), so y3 and y5 do not move. Raising day 7 moves no earlier TCN output (count 0), while the centred kernel moves day 6, from −0.5100 to −0.2100, because it reads x7 when computing day 6. With dilations 1 and 4, r = 1 + (2 − 1)(1 + 4) = 6 days. A perturbation can move fewer outputs than r allows because a ReLU unit that is off before and after the change passes nothing, so the receptive field is an upper bound on dependence. It can never move an earlier output in a causal network, because no tap reads a later day; any earlier movement means the model reads the future.',
@@ -695,7 +821,9 @@ with the softmax taken across each row. Row $t$ of the weight matrix is a probab
 
 **Patching.** Nie et al. (2023) proposed PatchTST, which splits each series into subseries-level patches that serve as the input tokens, and processes each channel separately with shared weights. With patch length $P$ and stride $S$, a window of $L$ steps yields $\lfloor (L-P)/S\rfloor+1$ patches when the window is not padded at the end, so the attention cost falls roughly by the square of the stride. PatchTST itself pads the end of the window with $S$ copies of the last value before patching, which gives $\lfloor (L-P)/S\rfloor+2$ patches: 42 for $L=336$, $P=16$ and $S=8$, its PatchTST/42 setting, so its attention cost falls by exactly $S^2=64$. The authors report that patching keeps local information inside each token, lets the model attend to a longer history for the same cost, and improved long-term forecasting accuracy significantly against the Transformer-based models they compared.
 
-**The linear-baseline critique.** Zeng et al. (2023) argued that the permutation-invariant nature of self-attention inevitably loses temporal information, even with positional encodings. They introduced one-layer linear models, LTSF-Linear, and report that on nine real-life datasets these outperformed the existing Transformer-based long-term forecasting models in all cases, often by a large margin. The lesson for a quantitative desk is procedural: no attention model enters a comparison without a linear model on the same lookback window, on the same chronological split, as in Lesson 3.15's rolling evaluation. Daily returns, with their weak signal, are a setting where the burden of proof is on the larger model.""",
+**The linear-baseline critique.** Zeng et al. (2023) argued that the permutation-invariant nature of self-attention inevitably loses temporal information, even with positional encodings. They introduced one-layer linear models, LTSF-Linear, and report that on nine real-life datasets these outperformed the existing Transformer-based long-term forecasting models in all cases, often by a large margin. The lesson for a quantitative desk is procedural: no attention model enters a comparison without a linear model on the same lookback window, on the same chronological split, as in Lesson 3.15's rolling evaluation. Daily returns, with their weak signal, are a setting where the burden of proof is on the larger model.
+
+**Evidence.** Synthetic and theoretical: the four days, the projections and the patch settings are constructed, and the attention weights, the masking and the token counts follow exactly from the definitions. The findings of Nie et al. (2023) and Zeng et al. (2023) are empirical results on the historical benchmark series those authors used.""",
         "case": r"""Cedar's desk embeds four days of one asset as two synthetic scaled features, a return z-score and a volume-change z-score: day 1 $(0.5,-0.2)$, day 2 $(-1.0,0.4)$, day 3 $(0.8,0.9)$ and day 4 $(0.3,-0.6)$. With $d=2$, the projections are
 $$W_Q=\begin{pmatrix}0.6&-0.2\\0.3&0.8\end{pmatrix},\quad W_K=\begin{pmatrix}0.5&0.4\\-0.3&0.7\end{pmatrix},\quad W_V=\begin{pmatrix}1.0&0.2\\-0.5&0.6\end{pmatrix},$$
 applied to row vectors, so $q_t=x_tW_Q$.
@@ -757,6 +885,8 @@ print("explicit mask matches is_causal:", torch.allclose(y, y2, atol=1e-6))
 - Patches that straddle the decision day, so that the last token contains the first target day.
 - Normalizing each series with statistics from the whole sequence, including the forecast horizon.
 - Declaring a Transformer better on one split, without a linear baseline and without a measure of the sampling error of the difference.
+
+**When the model fails.** A mask means nothing apart from the function that reads it. Build the causal mask in the convention of `scaled_dot_product_attention`, where `True` means a query may attend, and pass it to `nn.MultiheadAttention`, which reads `True` as blocked. Every query is then barred from itself and the past and may read only later days. On Cedar's four days, day 1 spreads its attention over days 2 to 4 as 0.3177, 0.2964 and 0.3859. Day 2 splits it 0.6289 and 0.3711 between days 3 and 4, so its output becomes (0.4428, 0.3289) instead of the causal (−0.4117, 0.0137), and day 3 copies day 4's value, (0.6000, −0.3000). Day 4 has no later day to read, so its weights are undefined. Trained this way, days 1 to 3 read the day their targets come from, while the last position, the one a live forecast uses, has nothing to attend to. The rows for days 1 to 3 still sum to 1.0000, so a row-sum check on them passes. What catches the reversal on those rows is the recipe's other check, the largest weight on a later day, which is 1.0000 instead of zero, together with the perturbation test of Lesson 32.3.
 
 **What to report.** The lookback, patch length and stride, the number of tokens, the heads and model width, the mask convention with its unit test, the positional encoding, the split dates, and validation loss beside the linear, recurrent and zero baselines, with the spread across seeds.""",
         "formula": '\\text{Attention}(Q,K,V)=\\operatorname{softmax}\\!\\Big(\\frac{QK^\\top}{\\sqrt d}+M\\Big)V,\\qquad M_{ts}=\\begin{cases}0,&s\\le t\\\\-\\infty,&s>t\\end{cases},\\qquad N_{\\text{patch}}=\\Big\\lfloor\\frac{L-P}{S}\\Big\\rfloor+1\\ \\ (\\text{no end padding})',
@@ -852,7 +982,40 @@ print("Reduction factor:", f"{L * L / (n_patch * n_patch):.2f}")
 n_pad = n_patch + 1
 print("Patch tokens with PatchTST end padding:", n_pad)
 print("Attention scores with end padding:", n_pad * n_pad)
-print("Reduction factor with end padding:", f"{L * L / (n_pad * n_pad):.2f}")""",
+print("Reduction factor with end padding:", f"{L * L / (n_pad * n_pad):.2f}")
+
+# When the model fails: a mask built as "True = may attend" but read as "True = blocked".
+# Each query may then attend only to later days; day 4 has none left and is skipped.
+def rev_weights(rows, t):
+    top = -1e9
+    for j in range(4):
+        if j > t:
+            top = max(top, score(rows, t, j))
+    e = idx * 0.0
+    for j in range(4):
+        if j > t:
+            e = np.where(idx == j, exp(score(rows, t, j) - top), e)
+    return e / sum(e)
+
+r1 = rev_weights(X, 0)
+r2 = rev_weights(X, 1)
+r3 = rev_weights(X, 2)
+o2r = output(X, r2)
+o3r = output(X, r3)
+print("Reversed mask, day 1 weight on day 2:", f"{r1[1]:.4f}")
+print("Reversed mask, day 1 weight on day 3:", f"{r1[2]:.4f}")
+print("Reversed mask, day 1 weight on day 4:", f"{r1[3]:.4f}")
+print("Reversed mask, day 2 weight on day 3:", f"{r2[2]:.4f}")
+print("Reversed mask, day 2 weight on day 4:", f"{r2[3]:.4f}")
+print("Reversed mask, day 2 output, first coordinate:", f"{o2r[0]:.4f}")
+print("Reversed mask, day 2 output, second coordinate:", f"{o2r[1]:.4f}")
+print("Reversed mask, day 3 output, first coordinate:", f"{o3r[0]:.4f}")
+print("Reversed mask, day 3 output, second coordinate:", f"{o3r[1]:.4f}")
+print("Reversed mask, row sum day 1:", f"{sum(r1):.4f}")
+print("Reversed mask, row sum day 2:", f"{sum(r2):.4f}")
+print("Reversed mask, row sum day 3:", f"{sum(r3):.4f}")
+late = max(max(r1[1], max(r1[2], r1[3])), max(max(r2[2], r2[3]), r3[3]))
+print("Reversed mask, largest weight on a later day:", f"{late:.4f}")""",
         "expected": None,
         "task": "Keep Cedar's projections and change day 2's features to (0.4, 0.7), leaving days 1, 3 and 4 as in the example. Compute day 2's query and scaled scores, its unmasked weights and the weight it puts on days 3 and 4, the four causal weight rows with their sums, and the causal output for day 2. Then repeat the order test for day 4 with the shuffled order 3, 1, 2, 4, with and without the sinusoidal encoding. Finally, count the tokens and attention scores for a 512-day lookback cut into patches of 32 days with stride 16, without end padding. Explain why the causal mask leaves day 4 unchanged, and what that implies for where a missing mask does its damage in training.",
         "solution": "Day 2's query is (0.4, 0.7)W_Q = (0.4500, 0.4800), and its scaled scores against days 1 to 4 are 0.1190, 0.2174, 0.3638 and 0.0032. Unmasked, its weights are 0.2341, 0.2583, 0.2990 and 0.2085, so 0.5076 of its attention falls on days 3 and 4. The causal rows are: day 1, 1.0000; day 2, 0.4754 and 0.5246; day 3, 0.2977, 0.3174 and 0.3849; day 4, 0.2734, 0.2183, 0.1946 and 0.3137. Each sums to 1.000000. Day 3's row changed too, because day 2's new features change its key. Day 2's causal output is (0.3115, 0.2528). Without an encoding, day 4's output is (0.4313, 0.1458) in both the original and the shuffled order; with the sinusoidal encoding it is (1.0455, −0.3555) in the original order and (1.1305, −0.3742) in the shuffled order. A 512-day lookback with patches of 32 and stride 16 gives (512 − 32)/16 + 1 = 31 tokens and 961 scores, against 262,144 for daily tokens, a reduction by a factor of 272.78. The causal mask leaves day 4 unchanged because day 4 is the last position, so there is nothing after it to mask. In training, every earlier position is also a prediction point whose target lies in the following days; a missing mask lets those positions read their own targets, so the damage sits in the training signal for days 1 to 3, not in the final output.",
@@ -900,7 +1063,9 @@ ELU is $x$ for $x>0$ and $e^x-1$ otherwise. The gated linear unit (GLU) multipli
 $$L_q(y,\hat y_q)=\max\big(q\,(y-\hat y_q),\;(q-1)(y-\hat y_q)\big).$$
 An outcome above the forecast costs $q$ per unit, and one below costs $1-q$. Its expected value is minimized by the true $q$-quantile, so it rewards honest quantiles rather than narrow ones. The TFT sums the loss over its quantile levels (for example 0.1, 0.5 and 0.9) and over horizons. Two checks follow from the definition. The empirical share of outcomes below $\hat y_{0.1}$ should be near 10%, within its sampling error. And quantiles fitted separately can cross, so the outputs must be checked for $\hat y_{0.1}\le\hat y_{0.5}\le\hat y_{0.9}$.
 
-**Evidence and scope.** Lim et al. report significant performance improvements over existing benchmarks on a variety of real-world datasets and show three practical interpretability use-cases. A desk using the TFT for returns faces the same weak signal as every other model in this course, so the comparison against simpler quantile models, such as quantile regression on the same inputs, is what establishes whether the machinery helps.""",
+**Evidence and scope.** Lim et al. report significant performance improvements over existing benchmarks on a variety of real-world datasets and show three practical interpretability use-cases. A desk using the TFT for returns faces the same weak signal as every other model in this course, so the comparison against simpler quantile models, such as quantile regression on the same inputs, is what establishes whether the machinery helps.
+
+**Evidence.** Synthetic and theoretical: the weights, forecasts, outcomes and realized volatilities are constructed, and the GRN, softmax and pinball computations follow exactly from the definitions. The performance findings of Lim et al. (2021) are empirical results on the real-world datasets those authors used, as the previous paragraph reports.""",
         "case": r"""Cedar's desk runs one GRN of width 3 by hand. The input is $a=(0.5,-1.2,0.8)$, the static context is a scalar $c=1$ with $W_3=(0.2,-0.1,0.3)$, $b_2=(0,0.1,-0.1)$, $b_1=b_4=b_5=0$, and the weight matrices are
 $$W_2=\begin{pmatrix}0.4&0.1&-0.3\\-0.2&0.5&0.2\\0.3&-0.4&0.6\end{pmatrix},\quad W_1=\begin{pmatrix}0.5&-0.2&0.1\\0.3&0.4&-0.5\\-0.1&0.2&0.6\end{pmatrix},$$
 $$W_4=\begin{pmatrix}0.6&0&0.2\\-0.3&0.5&0\\0.1&0.1&0.4\end{pmatrix},\quad W_5=\begin{pmatrix}0.7&0.1&0\\0&0.8&-0.2\\0.2&0&0.5\end{pmatrix}.$$
@@ -965,6 +1130,8 @@ For the full architecture, the pytorch-forecasting library provides a `TemporalF
 - A static covariate taken from today's reference data, such as a current sector code, applied to past dates.
 - Judging intervals by coverage alone on a short sample, where very different forecasts look the same (Step 6).
 - Normalizing targets per series with statistics that include the forecast horizon.
+
+**When the model fails.** The input classification carries the whole backtest. Suppose the vendor stamps each day's realized volatility with that day's date, and the desk declares it a known input, so the decoder receives the forecast day's own value, which exists only after that day's close. Take a constructed series of realized volatilities for the eight days of Step 5, 0.6, 1.3, 0.5, 1.5, 0.6, 2.2, 0.8 and 0.5 percent, with 0.7 on the day before day 1, and a model that sets its 10% and 90% quantiles 1.2816 volatility units either side of the median, the normal rule. In the backtest it covers all 8 days, and its total pinball loss is 0.6188 per day against 0.6725 for the forecast of Step 5. Live, tomorrow's value does not exist yet, so the pipeline feeds the latest one, today's. The intervals are then narrow just before the large moves: days 2, 4 and 6 fall outside, coverage is 5 of 8, and the total pinball loss is 0.9029, worse than Step 5's forecast. The first diagnostic above catches the error before any model is trained: record when each value became known and assert that it precedes the forecast date. Here the assertion fails on every row.
 
 **What to report.** The input classification with the evidence date for every known input, the quantile levels and horizons, the pinball loss per quantile and horizon, coverage with standard errors, the crossing rate, and the comparison with simpler quantile models on the same chronological split.""",
         "formula": '\\text{GRN}(a,c)=\\text{LayerNorm}\\big(a+\\sigma(W_4\\eta_1)\\odot W_5\\eta_1\\big),\\quad \\eta_1=W_1\\,\\text{ELU}(W_2a+W_3c+b_2),\\qquad L_q(y,\\hat y_q)=\\max\\big(q(y-\\hat y_q),(q-1)(y-\\hat y_q)\\big)',
@@ -1072,7 +1239,38 @@ n = score(0.5)
 print("Narrow forecast, mean pinball q=0.1:", f"{n[0]:.4f}")
 print("Narrow forecast, mean pinball q=0.9:", f"{n[2]:.4f}")
 print("Narrow forecast, total pinball loss per day:", f"{n[3]:.4f}")
-print("Narrow forecast, days inside:", n[4])""",
+print("Narrow forecast, days inside:", n[4])
+
+# When the model fails: realized volatility (constructed, percent) declared as a known input.
+# Backtest: each day's own value. Live: only the previous day's value exists at forecast time.
+rv = [0.6, 1.3, 0.5, 1.5, 0.6, 2.2, 0.8, 0.5]
+rv_prev = [0.7, 0.6, 1.3, 0.5, 1.5, 0.6, 2.2, 0.8]
+z90 = 1.281552               # normal 90% quantile: q10 and q90 sit z90 volatility units from the median
+
+def score_vol(vol):
+    tot = 0.0
+    inside = 0
+    for t in range(8):
+        lo = med[t] - z90 * vol[t]
+        hi = med[t] + z90 * vol[t]
+        tot += pin(0.1, y[t] - lo) + pin(0.5, y[t] - med[t]) + pin(0.9, y[t] - hi)
+        if y[t] >= lo:
+            if y[t] <= hi:
+                inside += 1
+    return [tot / 8, inside]
+
+bt = score_vol(rv)
+live = score_vol(rv_prev)
+print("Normal 90 percent quantile z:", f"{z90:.4f}")
+print("Leaky backtest, days inside:", bt[1])
+print("Leaky backtest, total pinball loss per day:", f"{bt[0]:.4f}")
+print("Live, days inside:", live[1])
+print("Live, total pinball loss per day:", f"{live[0]:.4f}")
+for t in range(8):
+    if y[t] < med[t] - z90 * rv_prev[t]:
+        print(f"Live miss below the 10% quantile, day {t + 1}:", f"{y[t]:.1f}")
+    if y[t] > med[t] + z90 * rv_prev[t]:
+        print(f"Live miss above the 90% quantile, day {t + 1}:", f"{y[t]:.1f}")""",
         "expected": None,
         "task": "Change Cedar's GRN input to a = (−0.3, 0.9, 0.4) and its static context to c = −1, keeping every weight. Compute η2, η1, the gates, the GLU output, the LayerNorm output and the closed-gate limit. Then compute the selection weights for logits 0.2, 1.0 and −0.5 with the same transformed inputs (0.9, −0.4, 0.2). Finally, score a wider quantile forecast on the eight days of the example, with every half-width multiplied by 1.5: report the mean pinball loss at q = 0.1 and q = 0.9, the total per day and the days inside the interval. Explain why the wider forecast covers more days yet scores worse than the original, and classify the three selection inputs (lagged return, realized volatility and day of week): which may be fed for future days as known inputs, and which stop at the forecast date as observed inputs.",
         "solution": 'With a = (−0.3, 0.9, 0.4) and c = −1, the ELU layer gives η2 = (−0.2953, 0.7900, −0.4566): the first pre-activation is 0.4(−0.3) + 0.1(0.9) − 0.3(0.4) − 0.2 = −0.35, which ELU maps to e^−0.35 − 1 = −0.2953. The linear layer gives η1 = (−0.3513, 0.4557, −0.0865), the gates are (0.4432, 0.5826, 0.4940), and the GLU output is (−0.0888, 0.2225, −0.0561). The residual sum is (−0.3888, 1.1225, 0.3439), and LayerNorm returns (−1.2122, 1.2369, −0.0247), against a closed-gate limit of (−1.2868, 1.1514, 0.1355). The selection weights for logits 0.2, 1.0 and −0.5 are 0.2687, 0.5979 and 0.1334, so realized volatility now dominates, and the combination is 0.2687(0.9) + 0.5979(−0.4) + 0.1334(0.2) = 0.0293. With half-widths multiplied by 1.5, all 8 days fall inside the interval, the mean pinball loss is 0.1850 at q = 0.1 and 0.2050 at q = 0.9, and the total is 0.7525 per day, against 0.6725 for the original forecast. The wider interval covers every day, but each day inside it still pays q or 1 − q times its distance from each quantile, and here the outer quantiles sit so far out that those charges exceed the savings from fewer misses; the pinball loss is minimized in expectation by the true quantiles, so it penalizes intervals that are too wide as well as too narrow. Eight days of 100% coverage against a nominal 80% is about 1.4 standard errors (0.2/0.1414) above target, so coverage alone again proves little. Day of week is a calendar fact, a known input that may be fed for every future day of the horizon. The lagged return and realized volatility are observed inputs: their values stop at the forecast date, and a point-in-time check has to show that every value used was available then.',
@@ -1115,7 +1313,9 @@ It is a cross-entropy over $N$ candidates in which the correct class is the posi
 - **False negatives.** Adjacent days of the same asset share most of a rolling window, so their representations ought to be close. If the batch treats the neighbouring day as a negative, the loss pushes two near-identical days apart, and the gradient concentrates on exactly that pair. The remedy is to exclude negatives within a few days of the anchor, or to count them as positives.
 - **Pretraining on the test period.** An unlabeled encoder trained on the full history has seen the test period's volatility regimes and correlations. The probe's test score then partly measures memory. Pretraining is a fitted transformation, so in a walk-forward design it is refit inside each training period, like the scaler of Lesson 7.8.
 
-**Linear-probe evaluation.** The standard check on a representation, used by SimCLR, freezes the encoder and fits a linear classifier or regressor on top. For time series, the probe must be fitted on earlier days and scored on later ones, and with a few hundred test days the standard error of an accuracy near 50% is a few percentage points, comparable to the effects being measured.""",
+**Linear-probe evaluation.** The standard check on a representation, used by SimCLR, freezes the encoder and fits a linear classifier or regressor on top. For time series, the probe must be fitted on earlier days and scored on later ones, and with a few hundred test days the standard error of an accuracy near 50% is a few percentage points, comparable to the effects being measured.
+
+**Evidence.** Synthetic and theoretical: the similarities, embeddings and labels are constructed, and the loss and its gradients follow exactly from the definitions; the mutual-information bound is the approximate result derived by van den Oord et al. (2018). The findings of Chen et al. (2020), Yue et al. (2022) and Nie et al. (2023) are empirical results on the benchmark datasets those authors used.""",
         "case": r"""Cedar's desk pretrains an encoder on synthetic three-asset return windows and inspects one anchor window.
 
 **Step 1: a clean InfoNCE term.** The anchor's cosine similarity with its positive (another augmented view of the same window) is 0.8. Its three negatives, windows from other assets and distant dates, score 0.3, 0.1 and −0.2. At $\tau=0.1$ the logits are 8, 3, 1 and −2. The positive takes probability 0.9924, and the loss is $-\ln0.9924=0.0077$. The gradient on the positive similarity is $(0.9924-1)/0.1=-0.0764$, and on the first negative it is 0.0669. With $N=4$ candidates, the mutual-information bound reads $\ln4-0.0077=1.3786$ nats. The bound applies to the expected loss, so a single anchor only illustrates it, and it can never exceed $\ln4=1.3863$.
@@ -1164,6 +1364,8 @@ In a real pipeline `z` comes from the encoder applied to the two views, and the 
 - Crops or masks that extend past the window's last day, or windows that straddle the start of the test period.
 - Treating overlapping windows of the same asset as negatives.
 - Choosing the pretext task, augmentations or temperature by looking at test-period probe scores.
+
+**When the model fails.** Step 3's remedy assumed that only the adjacent day is a near-duplicate. With 20-day windows, the same asset's windows at lags 2 to 5 still share 18 to 15 of their 20 days, and a batch built from consecutive dates holds them too. Suppose they score 0.76, 0.74, 0.72 and 0.70 against the anchor, beside the clean negatives at 0.1 and −0.2, so the anchor faces 7 candidates. With Step 3's one-day exclusion, the positive's probability is 0.3292 and the loss is 1.1110. The four overlapping windows take 99.95% of the gradient that pushes negatives away; the lag-2 window alone receives 2.2070, against 0.0669 for a clean negative in Step 1. The bound is 0.8349 nats, well below its ceiling of 1.9459 for 7 candidates. The recipe's default, `exclude=2`, still leaves lags 3 to 5 and a loss of 0.8616. In this batch an exclusion of 5 days brings the loss back to Step 3's 0.0010; in general it must cover the whole overlap, 19 days for 20-day windows, because every lag up to 19 shares days with the anchor. The similarity-by-lag plot in the diagnostics above is the check: similarities close to the positive's at lags beyond the exclusion window mean the window is too short.
 
 **What to report.** The pretraining period for each fold, the pretext task and augmentations, the negative-sampling rule with its exclusion window, the temperature and batch size, the probe's training and test periods, and probe metrics with standard errors beside the raw-feature and random-encoder baselines.""",
         "formula": 'L=-\\ln\\frac{e^{s(z,z^+)/\\tau}}{e^{s(z,z^+)/\\tau}+\\sum_{j}e^{s(z,z^-_j)/\\tau}},\\qquad \\frac{\\partial L}{\\partial s_+}=\\frac{p_+-1}{\\tau},\\qquad \\frac{\\partial L}{\\partial s_j}=\\frac{p_j}{\\tau},\\qquad I\\ge\\ln N-L',
@@ -1252,7 +1454,27 @@ for t in range(8, 12):
 acc = ok_te / 4
 print("Training accuracy:", f"{ok_tr / 8:.4f}")
 print("Test accuracy:", f"{acc:.4f}")
-print("Test accuracy standard error:", f"{sqrt(acc * (1 - acc) / 4):.4f}")""",
+print("Test accuracy standard error:", f"{sqrt(acc * (1 - acc) / 4):.4f}")
+
+# When the model fails: the same asset's windows at lags 2 to 5 also sit in the batch.
+# Step 3's one-day exclusion keeps them as negatives beside the two clean ones.
+lagged = [0.76, 0.74, 0.72, 0.70]
+top2 = s_pos / tau
+ep2 = exp(s_pos / tau - top2)
+el = 0.0
+for sl in lagged:
+    el += exp(sl / tau - top2)
+el35 = el - exp(lagged[0] / tau - top2)
+ec = exp(negs[1] / tau - top2) + exp(negs[2] / tau - top2)
+zz = ep2 + el + ec
+print("Candidates with lags 2 to 5 in the batch:", 1 + len(lagged) + 2)
+print("Probability on the positive, lags 2 to 5 kept:", f"{ep2 / zz:.4f}")
+print("InfoNCE loss, lags 2 to 5 kept:", f"{-log(ep2 / zz):.4f}")
+print("Share of negative gradient on lags 2 to 5 percent:", f"{el / (el + ec) * 100:.2f}")
+print("Gradient on the lag-2 negative:", f"{exp(lagged[0] / tau - top2) / zz / tau:.4f}")
+print("Mutual-information bound, lags 2 to 5 kept:", f"{log(7) + log(ep2 / zz):.4f}")
+print("Bound ceiling with 7 candidates:", f"{log(7):.4f}")
+print("InfoNCE loss, lags 3 to 5 kept:", f"{-log(ep2 / (ep2 + el35 + ec)):.4f}")""",
         "expected": None,
         "task": "Raise the temperature to τ = 0.5 and keep the similarities of the example (positive 0.8; negatives 0.3, 0.1 and −0.2; adjacent-day negative 0.78). Compute the clean loss, the positive's probability, the gradient on the first negative, the loss and gradient with the adjacent-day negative, and the loss with the neighbour excluded. Then keep the probe trained on days 1 to 8 and score it on four new later days with embeddings (0.5, 0.1), (−0.3, 0.4), (0.2, −0.6) and (−0.7, −0.1) and labels 1, 0, 0 and 0. Report the scores, the test accuracy and its plug-in standard error. Explain how the temperature changed the damage done by the adjacent-day negative, and why a perfect score on four days is weak evidence.",
         "solution": "At τ = 0.5 the logits are 1.6, 0.6, 0.2 and −0.4. The positive's probability is 0.5715, the clean loss is −ln 0.5715 = 0.5595, and the gradient on the first negative is 0.4205. With the adjacent-day negative (logit 1.56), the positive's probability falls to 0.4269 and the loss rises to 0.8513; the gradient on that negative is 0.8202, about twice the clean negative's 0.4205, against 67 times at τ = 0.1. Excluding the neighbour gives a loss of 0.3235. The probe's weights are unchanged, (1.0750, 0.0750) with bias −0.1831, and the four new scores are 0.3619, −0.4756, −0.0131 and −0.9431, giving predictions 1, 0, 0 and 0, all correct: test accuracy 1.0000 with a plug-in standard error of √(1 × 0/4) = 0. A higher temperature flattens the softmax, so the gradient is spread across all negatives instead of concentrating on the hardest one; the false negative still raises the loss and is still pushed away, but it no longer dominates training. Low temperatures make contrastive learning sharper and false negatives more damaging. Four correct days out of four is weak evidence because a coin would do it with probability 0.5^4 = 6.25%, and the plug-in standard error of zero is an artefact of the formula at 0% or 100%, not a claim of certainty; an interval such as Wilson's, or simply more test days, is needed.",
@@ -1303,7 +1525,9 @@ The interval for a new point is $\hat y\pm\hat q$. If the calibration scores and
 
 Angelopoulos and Bates discuss the first three, a normalized score, a recent window and weights on recent points, among their extensions for distribution shift and time series. The fourth is the adaptive conformal inference of Gibbs and Candès (2021), who treat the shift as a single parameter re-estimated over time and prove that it achieves the target coverage frequency over long time intervals, whatever the data-generating process. The guarantee of the plain method does not carry over unchanged, so each remedy has to be judged by its own coverage record.
 
-**Cost.** An ensemble of $M$ networks costs $M$ times the training and inference. MC dropout costs $T$ forward passes per prediction but one training run. Split conformal costs a calibration block, which is data the model cannot train on.""",
+**Cost.** An ensemble of $M$ networks costs $M$ times the training and inference. MC dropout costs $T$ forward passes per prediction but one training run. Split conformal costs a calibration block, which is data the model cannot train on.
+
+**Evidence.** Synthetic and theoretical: the member forecasts, residuals and network inputs are constructed, and the mixture variance, the MC-dropout variance with its ceiling and the conformal coverage $k/(n+1)$ are exact results under the stated assumptions. The comparisons of Lakshminarayanan et al. (2017) are empirical results on the datasets those authors used.""",
         "case": r"""Cedar's desk forecasts tomorrow's return of one asset, in percent, with five networks trained from different seeds.
 
 **Step 1: the ensemble's variance.** The members predict means 0.20, 0.05, 0.30, −0.10 and 0.15, and variances 1.10, 0.90, 1.30, 1.00 and 1.20. The mixture mean is 0.1200. The aleatoric part, the mean of the variances, is 1.1000. The epistemic part, the population variance of the means, is 0.0186. The total is 1.1186, a predictive standard deviation of 1.0576%. Only 1.66% of the variance is disagreement between members; the rest is noise every member expects.
@@ -1380,6 +1604,8 @@ Calling `model.train()` before MC sampling would also switch BatchNorm layers to
 - A calibration block drawn at random from the whole history, which mixes future regimes into today's interval.
 - Treating a small epistemic share as proof that the model is right; agreement among members trained on the same data is not validation.
 - Using the naive rank, or an $\alpha$ so small that $k>n$, where the honest interval is unbounded.
+
+**When the model fails.** MC dropout is meant to flag inputs unlike the training data, but with bounded activations its spread has a ceiling. Feed Lesson 32.1's network the unscaled volatility input of its Step 6, 25 instead of a z-score. Both tanh units saturate, the hidden contributions become −0.7000 and −0.5000, and the deterministic output is −1.1500. The MC-dropout variance is 0.740000, a standard deviation of 0.8602 and only 3.42 times the in-range variance of Step 2. Double the input to 50 and the variance is still 0.740000: since $\lvert\tanh\rvert\le1$, it can never exceed $\tfrac{p}{1-p}(v_1^2+v_2^2)=0.740000$, however far the input moves. A desk reading the spread would see a forecast of a fall of 1.15 training standard deviations with moderate uncertainty, produced by a scaling error. The ceiling comes from the bounded activations in the layer that dropout acts on; with ReLU units the contributions grow with the input, and this particular ceiling does not apply. The first diagnostic above watches for a rise in model uncertainty, and here the dropout measure of it rises by a factor of only 3.42. A direct check of each input against its training range flags the day outright, since 25 lies far outside the z-scores seen in training.
 
 **What to report.** The number of members and seeds, aleatoric and epistemic variances over time, the MC-dropout rate and number of passes, the calibration block's dates, the conformal rank and $\hat q$, and coverage by block with standard errors, split by volatility regime.""",
         "formula": '\\sigma_*^2=\\frac1M\\sum_{i}\\sigma_i^2+\\Big(\\frac1M\\sum_{i}\\mu_i^2-\\mu_*^2\\Big),\\qquad \\hat q=s_{(k)},\\ \\ k=\\big\\lceil (n+1)(1-\\alpha)\\big\\rceil,\\qquad P\\big(|Y-\\hat y|\\le\\hat q\\big)\\ge1-\\alpha',
@@ -1467,7 +1693,31 @@ bv = k * (n + 1 - k) / ((n + 1) ** 2 * (n + 2))
 tot_sd = sqrt((bm - bv - bm * bm) / 10 + bv)
 print("Calibration-set coverage sd, Beta(k, n+1-k):", f"{sqrt(bv):.4f}")
 print("Coverage sd over 10 days, both sources:", f"{tot_sd:.4f}")
-print("Gap after the rise, both sources:", f"{(inside_hv / 10 - bm) / tot_sd:.2f}")""",
+print("Gap after the rise, both sources:", f"{(inside_hv / 10 - bm) / tot_sd:.2f}")
+
+# When the model fails: MC dropout on Lesson 32.1's network when the volatility input arrives unscaled.
+# Its hidden units are tanh, so each contribution v_j h_j is bounded by |v_j|.
+from math import exp
+
+def tanh(a):
+    e2 = exp(2 * a)
+    return (e2 - 1) / (e2 + 1)
+
+def mc_far(x2):
+    c1 = 0.7 * tanh(0.4 * 0.8 - 0.6 * x2 + 0.1)
+    c2 = -0.5 * tanh(0.3 * 0.8 + 0.8 * x2 - 0.2)
+    return [c1, c2, 0.05 + c1 + c2, (0.5 / 0.5) * (c1 * c1 + c2 * c2)]
+
+f25 = mc_far(25.0)
+f50 = mc_far(50.0)
+print("Unscaled input 25, hidden contribution 1:", f"{f25[0]:.4f}")
+print("Unscaled input 25, hidden contribution 2:", f"{f25[1]:.4f}")
+print("Unscaled input 25, deterministic output:", f"{f25[2]:.4f}")
+print("Unscaled input 25, MC-dropout variance:", f"{f25[3]:.6f}")
+print("Unscaled input 25, MC-dropout sd:", f"{sqrt(f25[3]):.4f}")
+print("Unscaled input 50, MC-dropout variance:", f"{f50[3]:.6f}")
+print("Variance ceiling p/(1-p) times (v1^2 + v2^2):", f"{(0.5 / 0.5) * (0.7 * 0.7 + 0.5 * 0.5):.6f}")
+print("Ratio to the in-range MC-dropout variance:", f"{f25[3] / mc_var:.2f}")""",
         "expected": None,
         "task": "Cedar's five members now disagree more: their means are 0.6, −0.4, 0.3, 0.9 and −0.2, with the same variances (1.10, 0.90, 1.30, 1.00, 1.20). Compute the mixture mean, the aleatoric and epistemic variances, the epistemic share and the predictive standard deviation. Then build a 90% split-conformal interval from the example's ten calibration residuals: give k, q-hat, the naive rank's quantile, and the exact coverage of each rule. Score it on the ten test residuals of the example, and again with every test residual multiplied by 1.5, reporting each gap from 90% in binomial standard errors. Finally, say what happens to the interval at α = 0.05, and explain why the volatility rise breaks coverage although the conformal guarantee holds for any model.",
         "solution": 'The mixture mean is (0.6 − 0.4 + 0.3 + 0.9 − 0.2)/5 = 0.2400. The aleatoric variance is still 1.1000. The epistemic variance is the population variance of the means, (0.36 + 0.16 + 0.09 + 0.81 + 0.04)/5 − 0.24² = 0.292 − 0.0576 = 0.2344, so the total is 1.3344, the predictive standard deviation 1.1552, and the epistemic share 17.57%, ten times larger than before. For α = 0.1, k = ⌈11 × 0.9⌉ = ⌈9.9⌉ = 10, so q-hat is the largest residual, 2.10, with exact coverage 10/11 = 90.91%. The naive rank ⌈10 × 0.9⌉ = 9 gives 1.62 and coverage 9/11 = 81.82%, well short of 90%. On the ten test days, 9 residuals are within 2.10 (only 2.40 is outside): 90%, a gap of 0.00 standard errors (the standard error at 90% over 10 days is √(0.9 × 0.1/10) = 0.0949). After multiplying by 1.5, 7 of 10 are covered (2.55, 3.60 and 2.925 exceed 2.10), a gap of (0.7 − 0.9)/0.0949 = −2.11 standard errors. At α = 0.05, k = ⌈11 × 0.95⌉ = ⌈10.45⌉ = 11, which exceeds n = 10, so the interval is unbounded: ten calibration points cannot support a 95% interval. The guarantee holds for any model only when the calibration scores and the new score are exchangeable. A volatility rise makes the test residuals systematically larger than the calibration residuals, so the test scores are not draws from the same distribution and the rank argument fails; a volatility-scaled score or a recalibration window that tracks the regime addresses this, and its coverage has to be checked again.',
@@ -1514,7 +1764,9 @@ and chooses the single parameter $T>0$ to minimize log loss (negative log-likeli
 
 **Drift and cadence.** Calibration decays. A regime change can make yesterday's temperature wrong in either direction, so the calibrator is refitted on a rolling recent window at a fixed cadence, and test-fold calibration is monitored per period with its standard error.
 
-**Why it matters for size.** Lesson 5.4 gave the binary-bet Kelly fraction $f^*=p-(1-p)/b$, which for an even-money bet is $2p-1$. Position size is a function of the stated probability, so an overconfident model's sizes are too large on exactly the days it is most certain.""",
+**Why it matters for size.** Lesson 5.4 gave the binary-bet Kelly fraction $f^*=p-(1-p)/b$, which for an even-money bet is $2p-1$. Position size is a function of the stated probability, so an overconfident model's sizes are too large on exactly the days it is most certain.
+
+**Evidence.** Synthetic and theoretical: the logits and outcomes are constructed, and the base-rate failure assumes the constructed law $\sigma(z/3.2-0.6)$, so its figures are expected values under a theoretical model, not estimates. The findings of Guo et al. (2017) and of Niculescu-Mizil and Caruana (2005) are empirical results on the datasets those authors used.""",
         "case": r"""Cedar's desk has a network that predicts whether a stock rises tomorrow. Twelve predictions on a calibration fold, which follows the training period, have logits 2.4, −1.8, 1.2, 3.0, −0.6, 0.9, −2.5, 1.8, 0.3, −1.2, 2.1 and −0.2, and outcomes 1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1 and 0. Eight later test predictions have logits 1.5, −2.2, 2.8, 0.4, −0.9, 1.1, −1.6 and 2.0, and outcomes 1, 0, 0, 1, 0, 1, 1 and 0.
 
 **Step 1: reliability on the calibration fold.** With bins $[0,\tfrac13)$, $[\tfrac13,\tfrac23)$ and $[\tfrac23,1]$, the twelve probabilities fall 3, 3 and 6 to a bin.
@@ -1578,6 +1830,8 @@ For a PyTorch network, the same fit is one parameter: minimize the calibration f
 - Isotonic regression on a few dozen days, which memorizes the calibration fold.
 - Reading a change in ECE from bins of a handful of days as a real improvement or deterioration.
 - Sizing positions from uncalibrated probabilities, or from probabilities calibrated in a different regime.
+
+**When the model fails.** Temperature scaling corrects confidence around one half; it cannot correct a shift. Suppose that in a new quarter up days become rarer while the logits keep their ranking, so the true probability follows the constructed law $\sigma(z/3.2-0.6)$. Refitting the temperature, the remedy for drift above, on a long calibration fold from that quarter amounts to minimizing the expected log loss. On the worksheet's grid the twelve calibration logits give $T=4.90$, with an expected log loss of 0.6778 against 0.6404 for the true probabilities. The mean predicted probability is 0.5225 while the mean true probability is 0.3944. No temperature on the grid brings the mean prediction below 0.5220, and none can move a probability across one half, because $z/T$ keeps the sign of $z$. Of the 7 days with positive logits, 4 have true probabilities below one half, so an even-money Kelly rule bets long on them at any temperature. On day 1 it stakes 0.2401 of capital, where the true probability of 0.5374 supports 0.0749. The diagnostic is calibration in the large: compare the mean predicted probability with the observed up rate in each test period. Platt scaling, whose intercept absorbs the shift, is the remedy; here $a=1/3.2$ and $b=-0.6$ recover the true probabilities by construction.
 
 **What to report.** The calibration and test dates, the ECE definition and bins, the reliability table with counts and standard errors, the fitted temperature and its history, test-fold ECE, log loss and Brier score before and after, and how probabilities map to position size.""",
         "formula": 'p_T=\\sigma(z/T),\\qquad \\hat T=\\arg\\min_{T>0}\\;-\\frac1n\\sum_i\\Big[y_i\\ln p_T(z_i)+(1-y_i)\\ln\\big(1-p_T(z_i)\\big)\\Big],\\qquad \\text{ECE}=\\sum_b\\frac{n_b}{n}\\big|\\bar y_b-\\bar p_b\\big|',
@@ -1698,7 +1952,60 @@ print("Standard error of a 3-day bin frequency near one half:", f"{sqrt(0.25 / 3
 p_raw = sig(zc[0])
 p_cal = sig(zc[0] / best_t)
 print("Day 1 probability raw and scaled:", f"{p_raw:.4f}", f"{p_cal:.4f}")
-print("Day 1 even-money Kelly fraction raw and scaled:", f"{2 * p_raw - 1:.4f}", f"{2 * p_cal - 1:.4f}")""",
+print("Day 1 even-money Kelly fraction raw and scaled:", f"{2 * p_raw - 1:.4f}", f"{2 * p_cal - 1:.4f}")
+
+# When the model fails: up days become rarer. The true probability follows the constructed law sig(z / 3.2 - 0.6).
+# Refitting T on a long fold from that quarter amounts to minimizing the expected log loss under that law.
+qv = idx * 0.0
+for i in range(12):
+    qv = np.where(idx == i, sig(zc[i] / 3.2 - 0.6), qv)
+
+def exp_nll(temp):
+    s = 0.0
+    for i in range(12):
+        p = sig(zc[i] / temp)
+        s += -(qv[i] * log(p) + (1 - qv[i]) * log(1 - p))
+    return s / 12
+
+shift_t = 1.0
+shift_best = 1e9
+low_mean = 1.0
+for g in range(91):
+    temp = 0.5 + 0.05 * g
+    v = exp_nll(temp)
+    if v < shift_best:
+        shift_best = v
+        shift_t = temp
+    mp = 0.0
+    for i in range(12):
+        mp += sig(zc[i] / temp) / 12
+    low_mean = min(low_mean, mp)
+true_ll = 0.0
+mean_p = 0.0
+mean_q = 0.0
+n_pos = 0
+bad_longs = 0
+for i in range(12):
+    q = sig(zc[i] / 3.2 - 0.6)
+    true_ll += -(q * log(q) + (1 - q) * log(1 - q)) / 12
+    mean_p += sig(zc[i] / shift_t) / 12
+    mean_q += q / 12
+    if zc[i] > 0:
+        n_pos += 1
+        if q < 0.5:
+            bad_longs += 1
+print("Base-rate shift, refitted temperature:", f"{shift_t:.2f}")
+print("Base-rate shift, expected log loss at that temperature:", f"{shift_best:.4f}")
+print("Base-rate shift, expected log loss of the true probabilities:", f"{true_ll:.4f}")
+print("Base-rate shift, mean predicted probability:", f"{mean_p:.4f}")
+print("Base-rate shift, mean true probability:", f"{mean_q:.4f}")
+print("Base-rate shift, lowest mean predicted probability on the grid:", f"{low_mean:.4f}")
+print("Base-rate shift, days with positive logits:", n_pos)
+print("Base-rate shift, of which true probability below one half:", bad_longs)
+print("Base-rate shift, day 1 scaled probability:", f"{sig(zc[0] / shift_t):.4f}")
+print("Base-rate shift, day 1 Kelly fraction, scaled:", f"{2 * sig(zc[0] / shift_t) - 1:.4f}")
+print("Base-rate shift, day 1 true probability:", f"{sig(zc[0] / 3.2 - 0.6):.4f}")
+print("Base-rate shift, day 1 Kelly fraction, true:", f"{2 * sig(zc[0] / 3.2 - 0.6) - 1:.4f}")""",
         "expected": None,
         "task": "A quarter later, Cedar's network produces the same logits on a new calibration fold and a new test fold, but the outcomes differ: calibration outcomes 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1 for the twelve logits of the example, and test outcomes 1, 0, 1, 0, 1, 0, 0, 1 for its eight test logits. Compute the calibration-fold reliability bins, ECE and log loss, fit the temperature on the same grid, and report the in-sample ECE after scaling. Then report the test fold's ECE, log loss, Brier score and accuracy before and after scaling, and day 1's scaled probability and even-money Kelly fraction. Explain why scaling helped on the calibration fold but not on the test fold, and what that implies for the recalibration cadence.",
         "solution": "On the new calibration fold the bins again hold 3, 3 and 6 predictions: the low bin has mean prediction 0.1497 and frequency 0.3333, the middle bin 0.4597 and 0.6667, the high bin 0.8497 and 0.6667. The ECE is 0.1891 and the log loss 0.7495. The grid selects T = 2.75, which lowers the calibration log loss to 0.6475 and the in-sample ECE to 0.0989. On the test fold, ECE moves from 0.1792 to 0.1808, log loss rises from 0.5272 to 0.5658, the Brier score from 0.1895 to 0.1899, and accuracy stays at 0.6250. Day 1's probability becomes σ(2.4/2.75) = 0.7053, an even-money Kelly fraction of 0.4106 against 0.8337 raw. Scaling helped on the calibration fold because T was chosen there. On the test fold the raw model was already reasonably calibrated (its confident predictions were mostly right), so a temperature fitted to an overconfident quarter made the test probabilities too timid, and the log loss rose. With eight test days none of these changes is distinguishable from noise, but the pattern is what calibration drift looks like: the right temperature changes from one period to the next. The implication is to refit T on a recent rolling window at a fixed cadence, monitor test-period log loss and reliability with standard errors, and size positions only from probabilities calibrated in a comparable regime.",
@@ -1740,7 +2047,9 @@ print("Day 1 even-money Kelly fraction raw and scaled:", f"{2 * p_raw - 1:.4f}",
 
 **Pooling across assets.** Sirignano and Cont (2019) applied deep learning to a high-frequency database of billions of US equity quotes and transactions. They report that a universal model trained on all stocks outperformed asset-specific models and kept its accuracy on stocks outside the training sample, and that longer price and order-flow histories improved accuracy, while standard normalizations by volatility, price level or average spread did not improve training. Their data are high-frequency order flow, far larger than a daily panel, so the result motivates pooling but does not show that it helps for daily returns. A pooled panel still splits by date: Lesson 4.12 keeps all stocks of one date on the same side of a split, because they share that date's shocks.
 
-**Statistics of the result.** With per-fold gains $g_k$ (baseline loss minus model loss) over $K$ folds, the mean gain $\bar g$ has standard error $s_g/\sqrt K$, where $s_g$ is the sample standard deviation with divisor $K-1$. With few folds, and overlapping labels inside each test block, this standard error is itself rough. Running several seeds per configuration shows how much of a difference is optimizer noise. The final metric is net of costs: a model whose edge per trade is smaller than its trading cost loses money.""",
+**Statistics of the result.** With per-fold gains $g_k$ (baseline loss minus model loss) over $K$ folds, the mean gain $\bar g$ has standard error $s_g/\sqrt K$, where $s_g$ is the sample standard deviation with divisor $K-1$. With few folds, and overlapping labels inside each test block, this standard error is itself rough. Running several seeds per configuration shows how much of a difference is optimizer noise. The final metric is net of costs: a model whose edge per trade is smaller than its trading cost loses money.
+
+**Evidence.** Synthetic experiment: the 30-day index is an AR(1) series from a seeded generator, so every fold result, the leak included, describes that simulation and not market data. The pooling findings of Sirignano and Cont (2019) are historical observations on high-frequency US equity data, as the authors report them.""",
         "case": r"""Cedar's desk runs the pipeline end to end on a synthetic 30-day index. Its daily returns, in percent, follow an AR(1) process with coefficient 0.3, driven by LCG normals; the series stands in for one asset's history and is not market data.
 
 **Step 1: samples.** Sample $i$ has the feature $r_i$, day $i$'s return, and the label 1 if $r_{i+1}+r_{i+2}>0$, so $h=2$. Days 0 to 29 support 28 samples with complete labels, and 39.29% of the labels are up.
@@ -1831,6 +2140,8 @@ The first fold trains on samples 0 to 694 and tests on 700 to 899: the gap of 5 
 - Early stopping, seed choice or architecture choice read from test-fold scores.
 - Rows of the same date split across training and test in a multi-asset panel.
 - Gross accuracy reported without turnover and costs.
+
+**When the model fails.** A one-day timestamp error is enough to manufacture skill. Suppose the feature file stamps each return with the previous day's date, so that sample $i$ receives $r_{i+1}$, the first day of its own label, while the folds, purge, scaler, budget and baseline stay exactly as above. The model's log loss falls to 0.5600, 0.4362 and 0.1809 in the three folds, the mean gain over the base rate becomes 0.3234 nats with a standard error of 0.0993, 3.26 standard errors from zero, and pooled accuracy rises to 11 of 12, 0.9167. With three folds that ratio is only a rough guide, but the result looks far stronger than the honest gain of 0.1443 with its standard error of 0.1477. Every guard in the pipeline passed, because the purge, the train-only scaler and the fixed budget all trust the feature date. The check that catches the error is the rubric's first criterion, a point-in-time test: change day $i+1$'s raw return and assert that sample $i$'s feature does not move.
 
 **What to report.** The data sources and availability timestamps, the label horizon, the split manifest with purge and embargo lengths, every fitted transformation and its fitting window, the trial ledger, per-fold metrics with standard errors against each baseline, seed spreads, calibration and coverage on the test blocks, and net-of-cost results with the cost model stated.""",
         "formula": '\\text{purge sample } i \\text{ if } i+h\\ge s,\\qquad \\bar g=\\frac1K\\sum_{k=1}^{K}\\big(L^{\\text{base}}_k-L^{\\text{model}}_k\\big),\\qquad \\mathrm{SE}(\\bar g)=\\frac{s_g}{\\sqrt K}',
@@ -1943,7 +2254,55 @@ for i in range(n):
     if out == 0:
         kept += 1
 print("Purged k-fold, block 2: purged before, purged after, embargoed:", h, h, h)
-print("Purged k-fold, block 2 training samples kept:", kept)""",
+print("Purged k-fold, block 2 training samples kept:", kept)
+
+# When the model fails: the feature file stamps each return with the previous day's date,
+# so sample i receives r[i + 1], the first day of its own label. Everything else is unchanged.
+E = exp(1.0)
+
+def leak_fold(s, steps, lr):
+    # The same fit as run_fold, written with array arithmetic: E ** v applies exp to each element.
+    ntr = s - h
+    xtr = np.array(r[1:ntr + 1])
+    m = np.mean(xtr)
+    sd = np.std(xtr)
+    zt = (xtr - m) / sd
+    yt = np.array(y[0:ntr])
+    w = 0.0
+    b = 0.0
+    for k in range(steps):
+        ev = 1 / (1 + E ** ((0.0 - w) * zt - b)) - yt
+        w = w - lr * sum(ev * zt) / ntr
+        b = b - lr * sum(ev) / ntr
+    ll = 0.0
+    ok = 0
+    for i in range(s, s + 4):
+        p = 1 / (1 + exp(-(w * (r[i + 1] - m) / sd + b)))
+        ll += -(y[i] * log(p) + (1 - y[i]) * log(1 - p)) / 4
+        pred = 0.0
+        if p > 0.5:
+            pred = 1.0
+        if pred == y[i]:
+            ok += 1
+    return [ll, ok]
+
+# The base rates do not change: same labels, same training samples.
+L1 = leak_fold(16, 100, 0.5)
+L2 = leak_fold(20, 100, 0.5)
+L3 = leak_fold(24, 100, 0.5)
+lg1 = f1[6] - L1[0]
+lg2 = f2[6] - L2[0]
+lg3 = f3[6] - L3[0]
+lgm = (lg1 + lg2 + lg3) / 3
+lgse = sqrt(((lg1 - lgm) ** 2 + (lg2 - lgm) ** 2 + (lg3 - lgm) ** 2) / 2) / sqrt(3)
+print("Leaky feature, fold 1 model log loss:", f"{L1[0]:.4f}")
+print("Leaky feature, fold 2 model log loss:", f"{L2[0]:.4f}")
+print("Leaky feature, fold 3 model log loss:", f"{L3[0]:.4f}")
+print("Leaky feature, mean log-loss gain:", f"{lgm:.4f}")
+print("Leaky feature, standard error of the mean gain:", f"{lgse:.4f}")
+print("Leaky feature, gain in standard errors:", f"{lgm / lgse:.2f}")
+print("Leaky feature, test days right:", L1[1] + L2[1] + L3[1])
+print("Leaky feature, pooled test accuracy:", f"{(L1[1] + L2[1] + L3[1]) / 12:.4f}")""",
         "expected": None,
         "task": r"""**Part 1: the worksheet.** Set `phi = 0.0`, so the synthetic returns carry no signal, and keep the seed and everything else. Report the up-label share, each fold's model and base-rate log loss, test accuracy and fitted weight, the mean gain over the base rate with its standard error, and the pooled accuracy with its standard error. Explain what the result shows about fitting a model to noise, and why the pipeline's verdict is the right one.
 

@@ -39,6 +39,7 @@ from data_hygiene_course import build_data_hygiene
 from conduct_compliance_course import build_conduct_compliance
 from python_reluctant_investor_course import build_python_reluctant_investor
 from advanced_quant_courses import INTEGRATED as ADVANCED_INTEGRATED, build_advanced_courses
+from academic_tracks import attach_academic_tracks
 
 tracks = [
     (
@@ -689,6 +690,7 @@ catalog.extend(build_advanced_courses())
 # Ordering is metadata, never lesson IDs. This validates the prerequisite DAG,
 # attaches stage/sequence/difficulty metadata, and sorts the catalog in place.
 attach_curriculum_metadata(catalog)
+academic = attach_academic_tracks(catalog)
 
 
 
@@ -938,5 +940,16 @@ temporary = Path(pending.name)
 try:
     temporary.chmod(0o644)
     temporary.replace(output)
+finally:
+    temporary.unlink(missing_ok=True)
+
+# Academic tracks and career paths (academic_tracks.py), small enough for the entry bundle.
+tracks_output = output.with_name("academic-tracks.json")
+with NamedTemporaryFile("w", encoding="utf-8", dir=output.parent, delete=False) as pending:
+    pending.write(json.dumps(academic, indent=2, ensure_ascii=False) + "\n")
+temporary = Path(pending.name)
+try:
+    temporary.chmod(0o644)
+    temporary.replace(tracks_output)
 finally:
     temporary.unlink(missing_ok=True)

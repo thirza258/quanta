@@ -260,12 +260,16 @@ def _plain(value):
 
 
 def normalize(
-    records: Iterable[tuple[int, dict]], columns: dict[str, str], rules: Rules
+    records: Iterable[tuple[int, dict]],
+    columns: dict[str, str],
+    rules: Rules,
+    ingested_at: str | None = None,
 ) -> tuple[list[dict], list[dict], dict]:
     """One page: (accepted records, dead letters, counts).
 
     An accepted record has `security_id`, `ticker`, `time` (the session), the four
-    prices, `volume`, `row` and `instant` (its UTC time, or None for a date)."""
+    prices, `volume`, `row` and `instant` (its UTC time, or None for a date). With
+    `ingested_at` (the instant Quanta read the page), each record also carries it."""
     accepted, dead = [], []
     counts = {"converted": 0}
     for row, record in records:
@@ -285,6 +289,7 @@ def normalize(
                 **values,
                 "row": row,
                 "instant": instant,
+                **({"ingested_at": ingested_at} if ingested_at is not None else {}),
             }
         )
     return accepted, dead, counts

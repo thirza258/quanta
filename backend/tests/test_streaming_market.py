@@ -20,14 +20,24 @@ from quanta.domain.marketsim.simulation import canonical, simulate
 
 DEFAULT_CONFIG_SHA256 = "51907e0decb45d6c98334c9f099b0839dcdb4fb22d6bb93978e01e2c02c4128e"
 USER_CONFIG_SHA256 = "08e8867f3f81d452675f13003fe96983558ca1c1b31e2311c631de1d250c46bd"
-# The result digests changed once since they were pinned: engine ABI 4 (self-trade
-# prevention widened qs_book_config) changed the result's `engine_abi` field and
-# nothing else; test_only_the_engine_abi_moved_the_result_digests proves it.
-DEFAULT_RESULT_SHA256 = "5be109bb3a0851f3f9c7b88f49d99419c4250cdd977f2cd7feba098ad8e02ef8"
-USER_RESULT_SHA256 = "636797f1ae805fce0aa87d6f255dbf3b23cfcce54c04441bc11ffe06e4715f84"
-ABI_3_RESULT_SHA256 = {
-    "default": "575c70e58400352b74d463d290af9f6038e3100e06cacf0043f36dc3ce3505e3",
-    "user": "a9962daac275d65e970ff2697715d8303224afb9edb1725d5ed17c8f4842d605",
+# The result digests changed twice since they were pinned, each time in the
+# result's `engine_abi` field and nothing else: engine ABI 4 (self-trade prevention
+# widened qs_book_config) and ABI 5 (the call-auction uncross moved into the C++
+# engine as qs_auction_uncross). Both default runs hold an opening and a closing
+# call, so the ABI 5 equality is an end-to-end differential test of the native
+# uncross against the Python one it replaced.
+# test_only_the_engine_abi_moved_the_result_digests proves it.
+DEFAULT_RESULT_SHA256 = "8919789bfe330a5cef8436de779ff3e6a25ba07442496c14ce7757e1ebbb017d"
+USER_RESULT_SHA256 = "7d11ad70673b1725bf2ede8624cfb1d92653a98c6afda2e7903823507ffaef38"
+EARLIER_ABI_RESULT_SHA256 = {
+    3: {
+        "default": "575c70e58400352b74d463d290af9f6038e3100e06cacf0043f36dc3ce3505e3",
+        "user": "a9962daac275d65e970ff2697715d8303224afb9edb1725d5ed17c8f4842d605",
+    },
+    4: {
+        "default": "5be109bb3a0851f3f9c7b88f49d99419c4250cdd977f2cd7feba098ad8e02ef8",
+        "user": "636797f1ae805fce0aa87d6f255dbf3b23cfcce54c04441bc11ffe06e4715f84",
+    },
 }
 
 
@@ -83,9 +93,11 @@ def test_only_the_engine_abi_moved_the_result_digests():
     for name, config in (("default", SimulationConfig()), ("user", user_config())):
         result, _ = simulate(config)
         result.pop("result_sha256")
-        assert result["engine_abi"] == 4
-        result["engine_abi"] = 3
-        assert hashlib.sha256(canonical(result)).hexdigest() == ABI_3_RESULT_SHA256[name]
+        assert result["engine_abi"] == 5
+        assert len(result["auctions"]) >= 2 if name == "default" else True
+        for abi, digests in EARLIER_ABI_RESULT_SHA256.items():
+            result["engine_abi"] = abi
+            assert hashlib.sha256(canonical(result)).hexdigest() == digests[name], abi
 
 
 def test_a_stored_configuration_read_back_keeps_its_digest():

@@ -363,6 +363,8 @@ def test_column_mapping_and_a_single_symbol_setting(client):
     }
     job = completed_job(client, data, columns=columns, symbol="MINE", delimiter=";")
     bars = raw_bars(client, job["dataset_id"], "MINE")
+    # Each ingested bar carries when Quanta received it (PRD 8.2A).
+    assert bars[1].pop("ingested_at").endswith("+00:00")
     assert bars[1] == {
         "time": "2024-03-04",
         "open": 5.5,
@@ -408,6 +410,7 @@ def test_an_upload_is_a_user_supplied_version_with_lineage(client):
         "fetch",
         "validate_schema",
         "normalize_timestamps",
+        "stamp_ingestion_time",
         "deduplicate",
         "order",
         "dead_letters",
@@ -444,6 +447,73 @@ def test_a_second_upload_is_a_new_version_and_identical_content_is_not(client):
     # A name already in use needs dataset_id.
     taken = upload(client, csv_rows(bar_row("2024-05-01", 1)), status=409, name="versioned")
     assert "dataset_id" in taken["detail"]
+
+
+def series_body(client, dataset_id: str, security_id: str) -> dict:
+    url = f"{DATA}/datasets/{dataset_id}/securities/{security_id}/series"
+    response = client.get(url, params={"view": "raw"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_each_ingested_bar_keeps_the_time_it_was_first_received(client, monkeypatch):
+    first_read, second_read = "2024-02-01T10:00:00+00:00", "2024-03-01T10:00:00+00:00"
+    monkeypatch.setattr(ingestion, "_now", lambda: first_read)
+    first = completed_job(client, csv_rows(*(bar_row(d, 10) for d in days(3))), name="receipts")
+    body = series_body(client, first["dataset_id"], "USR.A")
+    assert body["ingestion_time"] == "bar"
+    assert [b["ingested_at"] for b in body["bars"]] == [first_read] * 3
+    # A later file repeats two bars unchanged, revises one and adds one: the repeated
+    # bars keep their first time; the revised and the new bar are received now.
+    monkeypatch.setattr(ingestion, "_now", lambda: second_read)
+    rows = [bar_row(d, 10) for d in days(2)] + [bar_row(days(3)[2], 12), bar_row("2024-01-05", 13)]
+    second = completed_job(client, csv_rows(*rows), dataset_id=first["dataset_id"])
+    assert second["unchanged"] is False and second["version"]["number"] == 2
+    bars = series_body(client, first["dataset_id"], "USR.A")["bars"]
+    assert [b["ingested_at"] for b in bars] == [first_read, first_read, second_read, second_read]
+    # The same file again is the same content: a repeat stamps nothing new.
+    monkeypatch.setattr(ingestion, "_now", lambda: "2024-04-01T10:00:00+00:00")
+    again = completed_job(client, csv_rows(*rows), dataset_id=first["dataset_id"])
+    assert again["unchanged"] is True and again["version"]["number"] == 2
+    # Each version keeps its own times.
+    assert {b["ingested_at"] for b in raw_bars(client, first["dataset_id"], "USR.A", 1)} == {
+        first_read
+    }
+
+
+def test_bars_kept_before_their_own_times_read_as_received_with_their_version(
+    client, monkeypatch
+):
+    from quanta.domain.data import ingest
+
+    untimed = ingest.normalize
+    monkeypatch.setattr(
+        ingest, "normalize", lambda records, columns, rules, ingested_at=None: untimed(
+            records, columns, rules
+        )
+    )
+    data = csv_rows(*(bar_row(d, 10) for d in days(3)))
+    old = completed_job(client, data, name="legacy-receipts")
+    body = series_body(client, old["dataset_id"], "USR.A")
+    version_id = detail(client, old["dataset_id"])["versions"][0]["version_id"]
+    with Session(engine) as db:
+        created = db.get(DatasetVersion, version_id).created_at
+    assert body["ingestion_time"] == "version" and body["received_at"] == created
+    assert all("ingested_at" not in b for b in body["bars"])
+    # Once bars are stamped, the same content still matches the version kept before.
+    monkeypatch.undo()
+    monkeypatch.setattr(ingestion, "_now", lambda: "2025-01-01T00:00:00+00:00")
+    again = completed_job(client, data, dataset_id=old["dataset_id"])
+    assert again["unchanged"] is True and again["version"]["number"] == 1
+    # A changed file stamps only what is new; repeated bars keep their version's time.
+    changed = completed_job(
+        client,
+        csv_rows(*(bar_row(d, 10) for d in days(3)), bar_row("2024-01-05", 11)),
+        dataset_id=old["dataset_id"],
+    )
+    assert changed["version"]["number"] == 2
+    times = [b["ingested_at"] for b in series_body(client, old["dataset_id"], "USR.A")["bars"]]
+    assert times == [created, created, created, "2025-01-01T00:00:00+00:00"]
 
 
 def test_version_numbers_are_never_reused_after_a_delete(client):

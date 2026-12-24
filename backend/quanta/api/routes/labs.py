@@ -1,7 +1,8 @@
-"""Practical exercises of the four labs (labs M13; PRD §16): read-only content.
+"""Practical exercises of the four labs (labs M13; PRD §16).
 
-The exercises need no owner: they describe what to do with each lab's owner-scoped
-endpoints and the labelled synthetic fixtures (services/lab_exercises.py).
+The exercises themselves need no owner: they describe what to do with each lab's
+owner-scoped endpoints and the labelled synthetic fixtures (services/lab_exercises.py).
+Grading a challenge reads the caller's own linked results (services/lab_grading.py).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from quanta.api.dependencies import owner
 from quanta.core import audit
 from quanta.db.session import get_session
 from quanta.services import lab_exercises as service
+from quanta.services import lab_grading
 
 router = APIRouter(prefix="/api/v1/labs", tags=["Lab exercises"])
 
@@ -39,6 +41,26 @@ def schema():
 def exercise(exercise_id: str):
     """One exercise: objectives, prerequisites, datasets, steps, outputs and criteria."""
     return service.get(exercise_id)
+
+
+@router.post("/exercises/{exercise_id}/evaluate", status_code=201)
+def evaluate(
+    exercise_id: str,
+    payload: lab_grading.Submission,
+    account: str = Depends(owner),
+    db: Session = Depends(get_session),
+):
+    """Grade a challenge against the caller's linked simulations, runs or risk reports.
+    Criteria with a check pass or fail; the rest are left to the learner (`self`)."""
+    return lab_grading.evaluate(db, account, exercise_id, payload)
+
+
+@router.get("/exercises/{exercise_id}/evaluations")
+def evaluations(
+    exercise_id: str, account: str = Depends(owner), db: Session = Depends(get_session)
+):
+    """The caller's evaluations of one challenge, newest first."""
+    return lab_grading.evaluations(db, account, exercise_id)
 
 
 @router.get("/audit")

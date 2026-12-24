@@ -183,6 +183,8 @@ export type Bar = {
   low: number;
   close: number;
   volume: number;
+  /** When Quanta received the bar: its own time for ingested bars, else its version's. */
+  ingested_at?: string;
 };
 
 export type CorporateAction = {
@@ -249,6 +251,10 @@ export type Series = Labelled & {
   } | null;
   /** By action id: each rights issue's and spin-off's factor, applied or not. */
   factors?: Record<string, ActionFactor>;
+  /** `bar`: each bar's own ingestion time; `version`: the version's creation time. */
+  ingestion_time?: "bar" | "version";
+  /** When the version was created: the ingestion time of bars without receipts. */
+  received_at?: string;
   bars: Bar[];
 };
 

@@ -106,7 +106,7 @@ def lesson(id, part, title, objective, reading, content, formula, code, task, so
     }
 
 
-def finish(track, checkpoints, version=2):
+def finish(track, checkpoints, version=2, checkpoint_version=1):
     modules = track["modules"]
     final_id = f"{track['id']}-final"
     final = {
@@ -130,7 +130,7 @@ def finish(track, checkpoints, version=2):
                 "id": exam_id,
                 "title": title,
                 "kind": "checkpoint",
-                "version": 1,
+                "version": checkpoint_version,
                 "description": "Four original transfer questions. Use your notes, show calculations, and review the explanations after submitting. This checkpoint samples the preceding unit; the final covers every module.",
                 "minutes": 16,
                 "passingScore": 75,

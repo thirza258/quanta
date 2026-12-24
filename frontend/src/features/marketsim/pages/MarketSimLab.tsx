@@ -8,6 +8,9 @@ import { Route, Routes } from "react-router-dom";
 const SimulationsPage = lazy(
   () => import("@/features/marketsim/pages/SimulationsPage"),
 );
+const ComparePage = lazy(
+  () => import("@/features/marketsim/pages/ComparePage"),
+);
 const WorkspacePage = lazy(
   () => import("@/features/marketsim/pages/WorkspacePage"),
 );
@@ -23,6 +26,7 @@ export default function MarketSimLab() {
       <Suspense fallback={<Loading label="Loading the market simulator…" />}>
         <Routes>
           <Route index element={<SimulationsPage />} />
+          <Route path="compare" element={<ComparePage />} />
           <Route path=":simulationId" element={<WorkspacePage />} />
         </Routes>
       </Suspense>

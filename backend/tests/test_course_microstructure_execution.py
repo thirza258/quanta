@@ -1,4 +1,4 @@
-# ruff: noqa: E731, F841 - reference computations are copied verbatim from the reviewed drafts
+# ruff: noqa: E702, E731, E741, F841 - reference computations are copied verbatim from the reviewed drafts
 """Independent recomputation of the microstructure-execution lessons (29.1-29.9).
 
 Each expected figure is computed from its definition with numpy or scipy, not copied from the
@@ -60,6 +60,19 @@ def _independent_29_1():
     mid = (bb + ba) / 2
     db = sum(q for _, q in sorted(bids.items(), reverse=True)[:3])
     da = sum(q for _, q in sorted(asks.items())[:3])
+
+    def market_sell(levels, size):
+        left, cash = size, 0
+        for p in sorted(levels, reverse=True):          # best bid first
+            take = min(levels[p], left)
+            cash += take * p
+            left -= take
+        return size - left, cash
+
+    plan_q, plan_cash = market_sell(bids, 5000)
+    stressed = {p: (q if p == bb else 0.4 * q) for p, q in bids.items()}   # deeper levels keep 40%
+    st_q, st_cash = market_sell(stressed, 5000)
+    sb = sum(q for _, q in sorted(stressed.items(), reverse=True)[:3])
     return {
         "Mid after event 7:": mid7,
         "Event 8 average price:": avg[8],
@@ -78,6 +91,16 @@ def _independent_29_1():
         "Depth imbalance, top 3 levels:": (db - da) / (db + da),
         "Top-of-book imbalance:": (qb - qa) / (qb + qa),
         "Microprice:": (ba * qb + bb * qa) / (qb + qa),
+        "Planned 5,000-share sell, average price:": plan_cash / plan_q,
+        "Planned sell, discount to the mid (IDR):": mid - plan_cash / plan_q,
+        "Planned sell, discount to the mid (bps):": (mid - plan_cash / plan_q) / mid * 1e4,
+        "Stressed bid size at 5,975:": stressed[5975],
+        "Stressed bid size at 5,950:": stressed[5950],
+        "Stressed depth imbalance, top 3 levels:": (sb - da) / (sb + da),
+        "Stressed sell, shares filled:": st_q,
+        "Stressed sell, average price:": st_cash / st_q,
+        "Stressed sell, shares left unfilled:": 5000 - st_q,
+        "Stressed sell, unfilled share of the order (%):": (5000 - st_q) / 5000 * 100,
     }
 
 
@@ -98,6 +121,24 @@ def _independent_29_2():
     sizes = np.array([1800, 1200, 500])
     raw = 1000 * sizes / sizes.sum()
     lots = np.floor(raw / 100) * 100
+
+    from functools import lru_cache
+
+    def race_dp(th):
+        # Probability that the desk's q lots fill before the A ask lots go, by recursion over
+        # the next event; th is the cancel rate ahead of the order (no negative-binomial sums).
+        @lru_cache(maxsize=None)
+        def win(ahead, mine, ask):
+            if mine == 0:
+                return 1.0
+            if ask == 0:
+                return 0.0
+            bid_rate = mu + (th if ahead > 0 else 0.0)
+            p_bid = bid_rate / (bid_rate + c)
+            nxt = win(ahead - 1, mine, ask) if ahead > 0 else win(0, mine - 1, ask)
+            return p_bid * nxt + (1 - p_bid) * win(ahead, mine, ask - 1)
+        return win(N, q, A)
+
     return {
         "Expected time to reach the front (s):": N / (mu + theta),
         "Expected time to fill, constant cancel rate (s):": N / (mu + theta) + q / mu,
@@ -110,6 +151,13 @@ def _independent_29_2():
         "Pro-rata raw share for the desk's order:": raw[2],
         "Pro-rata fill for the first order:": lots[0] + (1000 - lots.sum()),
         "Pro-rata fill for the desk's order:": lots[2],
+        "No cancels ahead, p1:": mu / (mu + c),
+        "No cancels ahead, expected time to fill (s):": N / mu + q / mu,
+        "No cancels ahead, P(fill before the ask empties):": race_dp(0.0),
+        "Half the cancels ahead, expected time to fill (s):": N / (mu + theta / 2) + q / mu,
+        "Half the cancels ahead, P(fill before the ask empties):": race_dp(theta / 2),
+        "Lots ahead after 10 s, model:": N - (mu + theta) * 10,
+        "Lots ahead after 10 s, no cancels ahead:": N - mu * 10,
     }
 
 
@@ -129,6 +177,13 @@ def _independent_29_3():
     cov = np.cov(dp[1:], dp[:-1], bias=True)[0, 1]
     X = np.column_stack([np.diff(d), d[1:]])
     c, z = np.linalg.lstsq(X, dp, rcond=None)[0]
+    tick = d.copy()                                 # tick test for trades 2-20; trade 1 keeps its sign
+    for t in range(1, len(p)):
+        move = np.sign(p[t] - p[t - 1])
+        tick[t] = move if move != 0 else tick[t - 1]
+    eff_tick = 2 * tick * (p - m)
+    imp_tick = 2 * tick[:-H] * (m[H:] - m[:-H])
+    ct, zt = np.linalg.lstsq(np.column_stack([np.diff(tick), tick[1:]]), dp, rcond=None)[0]
     return {
         "Average effective spread (IDR):": eff.mean(),
         "Average effective spread (bps):": (eff / m * 1e4).mean(),
@@ -144,6 +199,13 @@ def _independent_29_3():
         "GH effective half-spread c+z:": c + z,
         "GH implied spread (IDR):": 2 * (c + z),
         "GH adverse-selection share:": z / (c + z),
+        "Tick-test signs that differ from the quote rule:": int((tick != d).sum()),
+        "Tick test: average effective spread (IDR):": eff_tick.mean(),
+        "Tick test: lowest single-trade effective spread (IDR):": eff_tick.min(),
+        "Tick test: impact share of effective spread:": imp_tick.sum() / eff_tick[:-H].sum(),
+        "Tick test: GH transitory half-spread c:": ct,
+        "Tick test: GH effective half-spread c+z:": ct + zt,
+        "Tick test: GH adverse-selection share:": zt / (ct + zt),
     }
 
 
@@ -166,6 +228,8 @@ def _independent_29_4():
     y = np.array([12.5, -12.5, 0, 25, -12.5, 12.5, 0, -25])
     slope, intercept = np.polyfit(x, y, 1)
     r2 = np.corrcoef(x, y)[0, 1] ** 2
+    Y_steep = imp2 / 0.02 ** 0.75            # exponent-0.75 curve refitted to agree at 2% of ADV
+    steep8, steep1 = Y_steep * 0.08 ** 0.75, Y_steep * 0.01 ** 0.75
     return {
         "Kyle lambda (IDR per share):": lam,
         "Market depth 1/lambda (shares per IDR):": 1 / lam,
@@ -181,6 +245,13 @@ def _independent_29_4():
         "OFI slope (IDR per lot):": slope,
         "OFI intercept (IDR):": intercept,
         "OFI R-squared:": r2,
+        "Exponent 0.75, impact at 8% ADV (bps):": steep8 * 1e4,
+        "Exponent 0.75, impact at 8% ADV (IDR per share):": steep8 * 6000,
+        "Exponent 0.75, total cost at 8% ADV (IDR million):": 0.08 * 5e6 * steep8 * 6000 / 1e6,
+        "Square-root cost as a share of exponent-0.75 cost:": imp8 / steep8,
+        "Impact at 1% ADV, square root (bps):": 0.7 * 0.02 * np.sqrt(0.01) * 1e4,
+        "Impact at 1% ADV, exponent 0.75 (bps):": steep1 * 1e4,
+        "Gap at 1% ADV between the two curves (bps):": (0.7 * 0.02 * np.sqrt(0.01) - steep1) * 1e4,
     }
 
 
@@ -215,6 +286,18 @@ def _independent_29_5():
     x_tw, n_tw, E_tw, V_tw = solve(0.0)
     x_tiny = solve(1e-13)[0]
     x_hi, n_hi, E_hi, V_hi = solve(1e-8)
+
+    def sqrt_cost(trades):
+        # Same spread and permanent terms; temporary cost 20 * sqrt(n / 200,000) IDR per share.
+        return (0.5 * gamma * X ** 2 - 0.5 * gamma * (trades ** 2).sum() + eps * np.abs(trades).sum()
+                + (trades * 20 * np.sqrt(trades / tau / 2e5)).sum())
+
+    sq_chosen = sqrt_cost(n)
+    grid = []
+    for ls in np.arange(1, 201) * 1e-10:            # schedules generated by the linear model's FOCs
+        g_x, g_n, _, g_V = solve(ls)
+        grid.append((sqrt_cost(g_n) + lam * g_V, ls, g_x, g_n))
+    best_obj, best_ls, best_x, best_n = min(grid, key=lambda g: g[0])
     return {
         "Corrected temporary coefficient eta tilde:": eta_t,
         "Holding after day 1 :": x[1],
@@ -238,6 +321,17 @@ def _independent_29_5():
         "Cost SD at lambda 1e-8 (IDR million):": np.sqrt(V_hi) / 1e6,
         "Day-1 sale at lambda 1e-8:": n_hi[0],
         "Immediate sale expected cost (IDR million):": (eps * X + eta * X ** 2 / tau) / 1e6,
+        "Day-1 temporary impact per share, linear (IDR):": eta * n[0] / tau,
+        "Day-1 temporary impact per share, square root (IDR):": 20 * np.sqrt(n[0] / tau / 2e5),
+        "Day-5 temporary impact per share, linear (IDR):": eta * n[4] / tau,
+        "Day-5 temporary impact per share, square root (IDR):": 20 * np.sqrt(n[4] / tau / 2e5),
+        "Square-root impact, chosen schedule expected cost (IDR million):": sq_chosen / 1e6,
+        "Square-root impact, chosen schedule objective (IDR million):": (sq_chosen + lam * V) / 1e6,
+        "Square-root impact, best schedule's generating lambda (x 1e-9):": best_ls * 1e9,
+        "Square-root impact, best schedule day-1 sale:": best_n[0],
+        "Square-root impact, best schedule expected cost (IDR million):": sqrt_cost(best_n) / 1e6,
+        "Square-root impact, best schedule cost SD (IDR million):": np.sqrt(sigma ** 2 * tau * (best_x[1:] ** 2).sum()) / 1e6,
+        "Square-root impact, best schedule objective (IDR million):": best_obj / 1e6,
     }
 
 
@@ -276,6 +370,19 @@ def _independent_29_6():
             out["POV fees (IDR):"] = parts[3]
             out["POV total shortfall (IDR):"] = parts.sum()
             out["Paper minus real profit (IDR):"] = X * (P_end - P_d) - (ex * P_end - traded - parts[3])
+    V2 = V.copy()
+    V2[5] = 50000.0                                  # thin close: a third of the usual last-interval volume
+    vwap2 = P @ V2 / V2.sum()
+    out["Thin close, market VWAP:"] = vwap2
+    for name, q in [("TWAP", np.full(6, X / 6)), ("VWAP", X * fc)]:
+        avg2 = q @ (P + k * q / V2) / q.sum()
+        out["Thin close, " + name + " average price:"] = avg2
+        out["Thin close, " + name + " slippage vs VWAP (bps):"] = (avg2 - vwap2) / vwap2 * 1e4
+    q6 = X * fc[5]
+    out["VWAP schedule participation in the last interval, as planned:"] = q6 / (V[5] + q6)
+    out["Thin close, VWAP schedule participation in the last interval:"] = q6 / (V2[5] + q6)
+    out["VWAP schedule impact in the last interval, as planned (IDR per share):"] = k * q6 / V[5]
+    out["Thin close, VWAP schedule impact in the last interval (IDR per share):"] = k * q6 / V2[5]
     return out
 
 
@@ -305,6 +412,16 @@ def _independent_29_7():
     m5 = np.array([5962.5, 5987.5, 5950, 6025, 5975, 6025])
     w = size / size.sum()
     mk5 = side * (m5 - p)
+
+    def gm_quotes(prior_high, informed):
+        pb = np.array([informed + (1 - informed) / 2, (1 - informed) / 2])
+        prior = np.array([prior_high, 1 - prior_high])
+        post_buy = prior * pb / (prior * pb).sum()
+        post_sell = prior * (1 - pb) / (prior * (1 - pb)).sum()
+        return post_buy @ vals, post_sell @ vals, post_buy[0]
+
+    a_news, b_news, th_news = gm_quotes(th, 0.6)     # informed share doubled around the announcement
+    a_news_next = gm_quotes(th_news, 0.6)[0]
     return {
         "GM ask:": a0,
         "GM bid:": b0,
@@ -323,6 +440,14 @@ def _independent_29_7():
         "Size-weighted markout at +5s:": w @ mk5,
         "Markout at +5s (bps of 6,000):": w @ mk5 / 6000 * 1e4,
         "Worst +5s markout per share:": mk5.min(),
+        "News window, P(buy | V_H):": 0.6 + 0.4 / 2,
+        "News window, competitive ask:": a_news,
+        "News window, competitive bid:": b_news,
+        "News window, competitive spread:": a_news - b_news,
+        "News window, expected loss per share at the old quotes:": a_news - a0,
+        "News window, loss (bps of 6,000):": (a_news - a0) / 6000 * 1e4,
+        "News window, expected value after a buy:": th_news * VH + (1 - th_news) * VL,
+        "News window, ask after a buy:": a_news_next,
     }
 
 
@@ -376,6 +501,11 @@ def _independent_29_8():
         prop.append((parts((L - lb - lc, lb, lc), 0.02)[0], L))
     greedy = mkt(X)
     p_first = (np.maximum(xi - Q[:, None], 0) >= 100) @ pr
+    alloc = np.array([a, b, c], dtype=float)
+    filled = np.minimum(np.maximum(xi - Q[:, None], 0), alloc[:, None])    # venue x scenario
+    left = (alloc[:, None] - filled).sum(axis=0)                            # unfilled by scenario
+    pen_cond = (pr * np.array([0.04, 0.02, 0.02]) * left).sum()
+    total_cond = m - earn + pen_cond
     return {
         "Greedy all-marketable cost (USD):": greedy,
         "Greedy cost (bps of mid value):": greedy / (X * mid) * 1e4,
@@ -395,6 +525,12 @@ def _independent_29_8():
         "Best proportional split cost (USD):": min(prop)[0],
         "Expected cost at penalty 0.01 (USD):": brute(0.01)[0],
         "Expected cost at penalty 0.04 (USD):": brute(0.04)[0],
+        "Unfilled passive shares, low-outflow scenario:": left[0],
+        "Unfilled passive shares, other two scenarios:": left[1:].sum(),
+        "Penalty if the low scenario costs USD 0.04 (USD):": pen_cond,
+        "Split's expected cost with that penalty (USD):": total_cond,
+        "Saving against greedy with that penalty (percent):": (1 - total_cond / greedy) * 100,
+        "Low-scenario penalty that ties the greedy route (USD):": (greedy - m + earn - 0.02 * (pr[1:] * left[1:]).sum()) / (pr[0] * left[0]),
     }
 
 
@@ -409,68 +545,95 @@ def _independent_29_9():
             700, 600, 400, 1000, 2000, 300, 1000, 500, 300, 1000, 1500, 500]
     refs = {10: 2, 13: 1}
     mine = {8, 15, 21}
-    book = {1: {}, -1: {}}              # side -> price -> deque of [order id, qty]
-    where = {}
-    trades, rejected, h = [], 0, 0
-    accepted = cancelled = reduced = discarded = 0
-    my_q = my_cost = 0
-    mids = {}
 
-    def bests():
-        bids = [p for p, d in book[1].items() if any(o[1] > 0 for o in d)]
-        asks = [p for p, d in book[-1].items() if any(o[1] > 0 for o in d)]
-        return (max(bids) if bids else 0), (min(asks) if asks else 10**9)
+    def replay(reset_on_reduce):
+        # reset_on_reduce=True models the faulty engine: a reduction sends the order to the back
+        # of its price level, as a cancel-and-replace would, while keeping its id.
+        book = {1: {}, -1: {}}              # side -> price -> deque of [order id, qty]
+        where = {}
+        trades, rejected, h = [], 0, 0
+        accepted = cancelled = reduced = discarded = 0
+        my_q = my_cost = 0
+        mids = {}
+        queue_before_23 = []
 
-    for e, (k, s, px, q) in enumerate(zip(kinds, sides, prices, qtys)):
-        if k in (1, 3):
-            side, p = where[refs[e]]
-            for o in book[side][p]:
-                if o[0] == refs[e]:
-                    new = 0 if k == 1 else min(o[1], q)
-                    if k == 1:
-                        cancelled += o[1]
-                    else:
-                        reduced += o[1] - new
-                    o[1] = new
-        elif q % 100 or (k == 0 and ((px - 5900) % 25 or not 5900 <= px <= 6125)):
-            rejected += 1
-        else:
-            accepted += q
-            rem = q
-            opp = book[-s]
-            while rem > 0:
-                live = sorted(p for p, d in opp.items() if any(o[1] > 0 for o in d)
-                              and (k == 2 or (p <= px if s == 1 else p >= px)))
-                if not live:
-                    break
-                p = live[0] if s == 1 else live[-1]
-                o = next(o for o in opp[p] if o[1] > 0)
-                t = min(rem, o[1])
-                o[1] -= t
-                rem -= t
-                trades.append((p, t, o[0], e))
-                h = (h * 1009 + p + 7 * t + 13 * o[0] + 17 * e) % 1000000007
-                if e in mine:
-                    my_q += t
-                    my_cost += t * p
-            if k == 2:
-                discarded += rem
-            if k == 0 and rem > 0:
-                nlev = sum(1 for d in book[s].values() if any(o[1] > 0 for o in d))
-                has = any(o[1] > 0 for o in book[s].get(px, []))
-                if not has and nlev >= 4:
-                    rejected += 1
-                    accepted -= rem
+        def bests():
+            bids = [p for p, d in book[1].items() if any(o[1] > 0 for o in d)]
+            asks = [p for p, d in book[-1].items() if any(o[1] > 0 for o in d)]
+            return (max(bids) if bids else 0), (min(asks) if asks else 10**9)
+
+        for e, (k, s, px, q) in enumerate(zip(kinds, sides, prices, qtys)):
+            if e == 22:
+                queue_before_23 = [(o[0], o[1]) for o in book[1].get(6000, []) if o[1] > 0]
+            if k in (1, 3):
+                side, p = where[refs[e]]
+                target = next(o for o in book[side][p] if o[0] == refs[e])
+                new = 0 if k == 1 else min(target[1], q)
+                if k == 1:
+                    cancelled += target[1]
                 else:
-                    book[s].setdefault(px, deque()).append([e, rem])
-                    where[e] = (s, px)
+                    reduced += target[1] - new
+                target[1] = new
+                if k == 3 and reset_on_reduce:
+                    book[side][p].remove(target)
+                    book[side][p].append(target)
+            elif q % 100 or (k == 0 and ((px - 5900) % 25 or not 5900 <= px <= 6125)):
+                rejected += 1
+            else:
+                accepted += q
+                rem = q
+                opp = book[-s]
+                while rem > 0:
+                    live = sorted(p for p, d in opp.items() if any(o[1] > 0 for o in d)
+                                  and (k == 2 or (p <= px if s == 1 else p >= px)))
+                    if not live:
+                        break
+                    p = live[0] if s == 1 else live[-1]
+                    o = next(o for o in opp[p] if o[1] > 0)
+                    t = min(rem, o[1])
+                    o[1] -= t
+                    rem -= t
+                    trades.append((p, t, o[0], e))
+                    h = (h * 1009 + p + 7 * t + 13 * o[0] + 17 * e) % 1000000007
+                    if e in mine:
+                        my_q += t
+                        my_cost += t * p
+                if k == 2:
+                    discarded += rem
+                if k == 0 and rem > 0:
+                    nlev = sum(1 for d in book[s].values() if any(o[1] > 0 for o in d))
+                    has = any(o[1] > 0 for o in book[s].get(px, []))
+                    if not has and nlev >= 4:
+                        rejected += 1
+                        accepted -= rem
+                    else:
+                        book[s].setdefault(px, deque()).append([e, rem])
+                        where[e] = (s, px)
+            bb, ba = bests()
+            mids[e] = (bb + ba) / 2
+        hb = 0
+        rest = sorted((o[0], s, p, o[1]) for s in (1, -1) for p, d in book[s].items() for o in d if o[1] > 0)
+        for oid, s, p, qq in rest:
+            hb = (hb * 1009 + p + 7 * qq + 13 * oid + 17 * (s + 2)) % 1000000007
         bb, ba = bests()
-        mids[e] = (bb + ba) / 2
-    hb = 0
-    rest = sorted((o[0], s, p, o[1]) for s in (1, -1) for p, d in book[s].items() for o in d if o[1] > 0)
-    for oid, s, p, qq in rest:
-        hb = (hb * 1009 + p + 7 * qq + 13 * oid + 17 * (s + 2)) % 1000000007
-    bb, ba = bests()
+        resting = sum(o[1] for s in (1, -1) for d in book[s].values() for o in d)
+        return {"trades": trades, "rejected": rejected, "h": h, "hb": hb, "bb": bb, "ba": ba,
+                "mids": mids, "my_q": my_q, "my_cost": my_cost, "queue": queue_before_23,
+                "residual": accepted - 2 * sum(t[1] for t in trades) - cancelled - reduced - discarded - resting}
+
+    def fill_of(queue, size, slot):
+        # FIFO fill of a market sell against the 6,000 queue; order k has id (slot) k - 1.
+        for oid, qty in queue:
+            take = min(qty, size)
+            if oid == slot:
+                return take
+            size -= take
+        return 0
+
+    run_ok = replay(False)
+    run_bad = replay(True)
+    trades, rejected, h, hb = run_ok["trades"], run_ok["rejected"], run_ok["h"], run_ok["hb"]
+    bb, ba, mids, my_q, my_cost = run_ok["bb"], run_ok["ba"], run_ok["mids"], run_ok["my_q"], run_ok["my_cost"]
     p_dec, p_arr = mids[3], mids[7]
     X = 3000
     paper = X * p_dec
@@ -482,8 +645,7 @@ def _independent_29_9():
         "Trades:": len(trades),
         "Volume traded:": sum(t[1] for t in trades),
         "Orders rejected:": rejected,
-        "Conservation residual:": accepted - 2 * sum(t[1] for t in trades) - cancelled - reduced - discarded
-        - sum(o[1] for s in (1, -1) for d in book[s].values() for o in d),
+        "Conservation residual:": run_ok["residual"],
         "Trade log checksum:": h,
         "Final book checksum:": hb,
         "Final best bid:": bb,
@@ -497,6 +659,12 @@ def _independent_29_9():
         "IS fees (IDR):": fees,
         "IS total (IDR):": total,
         "IS total (bps):": total / paper * 1e4,
+        "Trade log checksum re-hashed in IDX order:": h,
+        "Trade log checksum if a reduction loses priority:": run_bad["h"],
+        "Order 2 fill from a 900-share sell, IDX rule:": fill_of(run_ok["queue"], 900, 1),
+        "Order 2 fill from a 900-share sell, priority lost:": fill_of(run_bad["queue"], 900, 1),
+        "Order 6 fill from a 900-share sell, IDX rule:": fill_of(run_ok["queue"], 900, 5),
+        "Order 6 fill from a 900-share sell, priority lost:": fill_of(run_bad["queue"], 900, 5),
     }
 
 

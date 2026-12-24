@@ -522,3 +522,11 @@
     padding: 18px;
   }
 }
+
+/* A capstone brief: paragraphs, a rubric list and sometimes a code fence. */
+.lesson-assignment-body > * + * {
+  margin-top: var(--space-2);
+}
+.lesson-assignment-body pre {
+  overflow-x: auto;
+}

@@ -16,7 +16,7 @@ PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs
 | --- | --- |
 | `backend/quanta/domain/marketsim/config.py` | The configuration, its hard limits, the refusal codes, `MARKET_MODEL_VERSION` |
 | `backend/quanta/domain/marketsim/models.py` | Avellaneda–Stoikov, TWAP, VWAP, POV, Almgren–Chriss and square-root formulas |
-| `backend/quanta/domain/marketsim/auction.py` | Call-auction uncrossing |
+| `backend/quanta/domain/marketsim/auction.py` | Call-auction uncrossing: `uncross` runs in the C++ engine (`backend/engine/src/auction.cpp`, `qs_auction_uncross`); `reference_uncross` is the Python reference it is tested against |
 | `backend/quanta/domain/marketsim/agents.py` | The participants and what they see |
 | `backend/quanta/domain/marketsim/simulation.py` | The discrete-event harness |
 | `backend/quanta/domain/marketsim/analytics.py` | Cost, impact and participation reports |
@@ -49,9 +49,9 @@ PRD §5.3's start/pause/resume/step controls are met by deterministic batch runs
 | --- | --- | --- |
 | `market_model_version` (2) | `config.MARKET_MODEL_VERSION` | Agent behaviour, session or auction rules, the random streams, the book's rules or the result's columns change |
 | `book_rules_version` (3) | `QS_BOOK_RULES_VERSION` | The book's matching rules change ([ORDER_BOOK.md](ORDER_BOOK.md#the-event-log-and-replay)) |
-| `engine_abi` (4) | `QS_ABI_VERSION` | The C interface changes |
+| `engine_abi` (5) | `QS_ABI_VERSION` | The C interface changes |
 
-**Engine ABI 3.** ABI 4 widened the book's configuration for self-trade prevention. The ABI number is a field of the result document, so a run stored under ABI 3 has a different `result_sha256` from its replay today. The replay re-hashes its document with the ABI the run recorded: if that matches, the run is reported `identical`, with `engine_abi: {recorded: 3, replayed: 4}`. Any other difference is still reported.
+**Engine ABIs 3 and 4.** ABI 4 widened the book's configuration for self-trade prevention, and ABI 5 added `qs_auction_uncross` when the call-auction uncross moved into the C++ engine. Neither changed a price, a print or an allocation. The ABI number is a field of the result document, so a run stored under an older ABI has a different `result_sha256` from its replay today. The replay re-hashes its document with the ABI the run recorded: if that matches, the run is reported `identical`, with for example `engine_abi: {recorded: 3, replayed: 5}`. Any other difference is still reported.
 
 **Market model 1.** Version 2 (build-queue item 5) added fees, every order type, amends, the scripted user, pegged orders (book rules 3) and the stored book log. The agents' random streams are named by `STREAM_VERSION` (1), not by the model version, so a version-1 configuration draws the same numbers under version 2, and with no fees and the default order types it gives the same tape. Results stored under version 1 still load, page and report: their trades have no fee columns (read as 0), their accounts no fees, and their L3 view says it is not available. A replay of a version-1 result is refused (409), like any replay under another model version; run the configuration again instead.
 
@@ -97,7 +97,7 @@ Every agent has the PRD §5.2 C settings:
 | Starting capital | `capital` | Currency units; `capital × price_scale` price units |
 | Inventory limit | `max_inventory` | Largest absolute position, in shares, counting open orders on that side |
 | Order frequency | `interval_ms`, `arrival` | Time between decisions: fixed, or exponential with that mean (`poisson`) |
-| Risk tolerance | per model | Avellaneda–Stoikov `gamma`, Almgren–Chriss `risk_aversion`, signal traders' `max_inventory` |
+| Risk tolerance | `max_loss`, and per model | Every kind: an optional loss limit, a fraction of capital (below). Per model: Avellaneda–Stoikov `gamma`, Almgren–Chriss `risk_aversion` |
 | Execution policy | `execution` | `aggressive` (taking orders) or `passive` (resting at the near touch); the [order types](#order-types) are set per agent |
 | Strategy parameters | per model | See each model below |
 | Information | `information`, `data_delay_ms` | See [Time and causality](#time-and-causality) |
@@ -109,6 +109,13 @@ Every agent has the PRD §5.2 C settings:
 
 - a market buy can overdraw by its slippage;
 - short sales are limited only by `max_inventory`.
+
+**Loss limit (`max_loss`).** Optional for every agent kind, as a fraction of `capital` in (0, 1]. At each decision the agent's loss is marked to its price hint (mid, then indicative, then last, then reference), before fees. Once the loss reaches `max_loss × capital`, the breach is permanent:
+- every open order is cancelled at each decision;
+- only orders that bring the position toward zero are sent (no stops);
+- the agent still decides, so its random stream advances exactly as without a limit.
+
+The account then reports `max_loss` and `stopped_out_ms`, the breach time or null. Unset, the field is left out of the configuration and the account, so stored configurations and results keep their digests.
 
 Each agent is one book participant (`participant = index + 1`). The retail agent stands for a crowd of independent accounts, so its orders may trade with each other. This happens notably in auctions.
 
@@ -188,6 +195,28 @@ Momentum (`momentum`) and mean reversion (`mean_reversion`) keep the mids they h
 - **Mean reversion** sells when the mid is `threshold_bps` above the average of its observed mids over `lookback_ms`, and buys when it is that far below.
 
 Both act only in continuous trading and stay within `max_inventory`.
+
+### Signal agent: external signals and registered models
+
+`signal` is the external signal input (PRD §5.2C). Its `points` are a schedule of target positions, each `{at_ms, target}`:
+- times strictly increasing and within the session;
+- targets in shares, at most `max_inventory` in absolute value and multiples of the lot size.
+
+At each decision the agent takes the latest target it can see, at or before `time − data_delay_ms` (0 before the first point), and trades toward it, at most `size` per decision, in whole lots:
+- **Aggressive** execution takes with its `aggressive_type` and counts its working orders.
+- **Passive** execution cancels and re-rests at the near touch.
+
+It acts only in continuous trading and stays within `max_inventory` and its buying power.
+
+**A registered model as a participant.** `POST /api/v1/simulator/markets/signal-agent` builds such an agent from one of the caller's model versions (PRD §6.2E: Staging is "available for controlled simulation").
+- **Which versions.** The version must be in Staging or Production-ready. Otherwise the answer is 409; another owner's version, or an unknown one, is 404.
+- **How the schedule is made.**
+  1. The version's frozen strategy code and parameters run in the sandbox on the bars of the dataset version it was trained on, verified by digest.
+  2. The long or flat signal of bar t sets the position over bar t + 1, as in the research backtest.
+  3. The last `bars` bars become points `bar_ms` apart from `start_ms`, holding `quantity` shares while long.
+- **Provenance.** The answer's `source` names the model, the version, its stage, its dataset version and the SHA-256 of the signals.
+- **What it stores.** Nothing: the caller adds the agent to a configuration. The schedule is part of that configuration, so a stored run replays identically after the model is demoted or archived.
+- **What such a run measures.** The cost and market impact of executing the model's position changes in a simulated market. The signals come from the model's own dataset and the prices from the simulation, so the run says nothing about the model's returns.
 
 ### Retail flow
 
@@ -342,7 +371,7 @@ Each band can be switched off with `null`.
 
 ## Call auctions
 
-`auction.uncross` chooses the clearing price over every tick from the lowest to the highest limit price in the call. The rules apply in this order:
+`auction.uncross` chooses the clearing price over every tick from the lowest to the highest limit price in the call. It runs in the C++ engine (`src/auction.cpp`, PRD §5.2B). The original Python implementation stays as `auction.reference_uncross`, and the tests require the two to agree exactly: same price, rule, allocations in priority order, prints and residual. They are compared on 3,200 random books, on the edge books (empty, market-only, one-sided, the largest quantities and prices), and end to end through the pinned result digests of two default runs, each with an opening and a closing call. The rules apply in this order:
 
 1. **Volume.** Maximise `V(p) = min(D(p), S(p))`, where:
    - `D(p)` is market buys plus buy limits at or above p;
@@ -600,6 +629,7 @@ The routes sit under the existing simulator prefix, so the `/api/v1/simulator` n
 | GET | `/api/v1/simulator/markets/{id}/analytics` | The analytics report, with `microstructure` and each participant's `adverse_selection`; a damaged log degrades those to the snapshots, never the report |
 | GET | `/api/v1/simulator/markets/{id}/l3?index&levels` | The [L3 view](#l3) at snapshot `index`, `levels` per side (1 to 20, default 5); 404 for an index past the last snapshot |
 | POST | `/api/v1/simulator/markets/{id}/replay` | Runs it again: `identical` and both digests |
+| POST | `/api/v1/simulator/markets/signal-agent` | A `signal` agent from the caller's Staging or Production-ready model version (body: `model_version_id`, `quantity`, `bar_ms`, `start_ms`, `bars`, optional `size`); stores nothing |
 | DELETE | `/api/v1/simulator/markets/{id}` | Deletes the simulation (204), and its result file when no other simulation names it |
 
 **A lab job.** A simulation runs as a lab job (`labjob`, migration 0011), within the limits above, separate from the research queue so it never blocks a research run. The create waits up to `wait` seconds and answers 201 with the stored simulation, or 202 with the job. The job can be cancelled: the engine loop stops at a safe point every 512 events, before anything is stored. Deadlines, caps and the jobs API are in [LABS_OPERATIONS.md](LABS_OPERATIONS.md#lab-jobs).
@@ -652,7 +682,14 @@ M13 added the lab pages of PRD §5.3 in `frontend/src/features/marketsim/`. They
 
   Each panel's help text states its sign convention. A report without the section says it is unavailable, and a result without the log says event horizons are unavailable. The participant and execution tables also show the 5 s mark-out per share.
 
-The run form also edits the fee schedule, each agent's order types, and the scripted user: add, edit and remove submit, amend and cancel instructions.
+- **`/simulator/markets/compare?a={id}&b={id}`** puts two stored runs side by side (PRD §5.2E; the comparison step of exercise `sim-auctions`). It shows three tables, and every row that differs is marked:
+  - the market figures: trades, volume and each venue's share, VWAP, high and low, average quoted spread, session volatility and interruptions;
+  - each call auction, matched by kind and occurrence: price (or no cross), volume and deciding rule;
+  - every configuration setting that differs, by path.
+
+  The page reads the stored analytics and configurations and computes nothing new (`model/compare.ts`, tested in `compare.test.ts`). The typical use: run a market once with its opening and closing calls and once without, and compare price discovery.
+
+The run form also edits the fee schedule, each agent's order types, and the scripted user: add, edit and remove submit, amend and cancel instructions. Every agent can carry a loss limit (`max_loss`). A model version in Staging can be added as a [signal agent](#signal-agent-external-signals-and-registered-models) with **From a staging model**.
 
 Times are a session clock (T+mm:ss from the session start), never a date. Replay stepping, L2 aggregation, participant state, limit checks and code messages are in `features/marketsim/model/`, tested in `marketsim.test.ts`; the L3 rows, OHLCV bars, user events and refusal texts are in `model/orders.ts`, tested in `orders.test.ts`; the client, which keeps the 422 refusal's `code` and `reason`, is tested in `api/client.test.ts`; the microstructure panels' data shaping (horizons, OFI series, fitted line, bucket labels, mark-out rows) is in `model/microstructure.ts`, tested in `microstructure.test.ts`. The pages have no delete button yet; the DELETE route is API-only.
 
@@ -681,7 +718,9 @@ Times are a session clock (T+mm:ss from the session start), never a date. Replay
 | The stored log counts toward the quota | `test_market_sim_orders.py` |
 | Pegged orders: caps, never displayed midpoints, deterministic re-pricing, against the reference | `test_orderbook.cpp`, `test_orderbook.py` |
 | Self-trade prevention: each mode in continuous trading and in a call, never a print with one agent on both sides, the old config digest and log format when off; profiles resolve to explicit fields and run; a run stored under engine ABI 3 replays `identical` | `test_market_sim_venue.py`, `test_orderbook.cpp`, `test_orderbook.py` |
-| Only the engine ABI number moved the pinned result digests | `test_streaming_market.py` |
+| Only the engine ABI number moved the pinned result digests (ABI 4 and ABI 5) | `test_streaming_market.py` |
+| The signal agent reaches each target within its limits, a later point leaves earlier events unchanged, a loss limit lets the agent only reduce its position, and only the owner's Staging model becomes an agent, whose run replays identically after the model is archived | `test_market_sim_signal.py` |
+| The C++ uncross equals the Python reference on random and edge books, refuses books it cannot represent, and its C interface writes nothing on an error | `test_market_auction.py`, `engine/tests/test_auction.cpp` |
 | A scripted user order rests and shows in the L3 panel | `frontend/e2e/labs.spec.ts` |
 | e_n on a hand-computed book sequence (bid up and down, ask up and down, size-only changes, a side emptying and appearing); OFI, depth and mid change per bar | `test_market_sim_microstructure.py` |
 | The regression recovers a known slope; degenerate inputs give null, never NaN | `test_market_sim_microstructure.py` |

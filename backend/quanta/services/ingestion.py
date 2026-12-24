@@ -472,7 +472,9 @@ def _run(
                     if columns is None:
                         columns = _columns(settings, adapters._keys(page.records), rules)
                     if settings.kind == "bars":
-                        accepted, dead, counts = ingest.normalize(page.records, columns, rules)
+                        accepted, dead, counts = ingest.normalize(
+                            page.records, columns, rules, _now()
+                        )
                     elif settings.kind in ingest_events.KINDS:
                         accepted, dead, counts = ingest_events.normalize(
                             settings.kind, page.records, columns, rules, _now()
@@ -617,6 +619,12 @@ def _finish(db: Session, row: Artifact, state: dict) -> dict:
             "converted": stats["converted"],
             "convention": "Instants normalised to UTC; a bar's session is its date in the "
             "timezone setting, or in UTC when none is set.",
+        },
+        {
+            "step": "stamp_ingestion_time",
+            "field": "ingested_at",
+            "rule": "Each accepted bar carries the time Quanta first read it; a bar repeated "
+            "unchanged from the previous version keeps that version's time.",
         },
         {
             "step": "deduplicate",

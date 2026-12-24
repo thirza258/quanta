@@ -190,6 +190,19 @@ const TEMPLATES: Record<string, Omit<AgentConfig, "name">> = {
     ...ROUTING,
     stop_ticks: 1,
   },
+  // An external signal: target positions by time. Use "From a staging model" to fill
+  // the schedule from a registered model version instead of typing it.
+  signal: {
+    kind: "signal",
+    points: [
+      { at_ms: 120_000, target: 1_000 },
+      { at_ms: 900_000, target: 0 },
+    ],
+    size: 500,
+    max_inventory: 1_000,
+    interval_ms: 1_000,
+    ...ROUTING,
+  },
   retail: {
     kind: "retail",
     arrival: "poisson",

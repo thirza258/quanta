@@ -1,8 +1,165 @@
 {
   "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "description": "A criterion's automatic test against the learner's linked results (PRD §16\nchallenge mode; services/lab_grading.py). `role` limits it to links given that role.\n\n- `le`, `ge`, `eq`: every value at `path` of every linked result compares with `value`;\n  `is_null` and `exists` need no value.\n- `count_ge`: `path` selects at least `value` non-null values in every linked result.\n- `gt_path`: the value at `path` exceeds the value at `other`, in every linked result.\n- `sum_close`: the numbers at `path` sum to the value at `total`, within `tolerance`\n  (relative to the total, with a floor of 1).\n- `same`: `path` holds the same value in every linked result; with `fields`, only\n  those keys of the object at `path` are compared.\n- `distinct`: `path` holds a different value in each linked result.\n- `differ_only_in`: the objects at `path` are identical once the parts the `allowed`\n  paths select are removed (`agents[kind=pov]` removes only the POV agents).\n- `disjoint`: no value at `path` of the `role` links is a value of the `other_role` links.",
+      "properties": {
+        "source": {
+          "enum": [
+            "simulation",
+            "run",
+            "risk_report"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "le",
+            "ge",
+            "eq",
+            "is_null",
+            "exists",
+            "count_ge",
+            "gt_path",
+            "sum_close",
+            "same",
+            "distinct",
+            "differ_only_in",
+            "disjoint"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?(\\.[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?(\\.[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total"
+        },
+        "other": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?(\\.[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Other"
+        },
+        "tolerance": {
+          "default": 1e-09,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        },
+        "allowed": {
+          "items": {
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?(\\.[A-Za-z0-9_]+(\\[(\\*|[0-9]+|[A-Za-z0-9_]+=[^\\]]+)\\])?)*$",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Allowed",
+          "type": "array"
+        },
+        "other_role": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Other Role"
+        },
+        "fields": {
+          "items": {
+            "maxLength": 60,
+            "pattern": "^[A-Za-z0-9_]+$",
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Fields",
+          "type": "array"
+        },
+        "min_links": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Min Links",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "op",
+        "path"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
     "Criterion": {
       "additionalProperties": false,
-      "description": "An objective, checkable statement about the outputs.",
+      "description": "An objective, checkable statement about the outputs. A challenge's criterion may\ncarry a `check` that grades it against the learner's linked results; one without a\ncheck is assessed by the learner.",
       "properties": {
         "id": {
           "maxLength": 60,
@@ -15,6 +172,17 @@
           "minLength": 3,
           "title": "Text",
           "type": "string"
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Check"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -243,6 +411,14 @@
           ],
           "default": null,
           "title": "Verified By"
+        },
+        "submission": {
+          "items": {
+            "$ref": "#/$defs/SubmissionSlot"
+          },
+          "maxItems": 6,
+          "title": "Submission",
+          "type": "array"
         }
       },
       "required": [
@@ -410,6 +586,54 @@
         "text"
       ],
       "title": "Step",
+      "type": "object"
+    },
+    "SubmissionSlot": {
+      "additionalProperties": false,
+      "description": "A result a challenge asks the learner to link for grading: its source, the role\nthe checks read it under, and how many are needed.",
+      "properties": {
+        "source": {
+          "enum": [
+            "simulation",
+            "run",
+            "risk_report"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "text": {
+          "maxLength": 1200,
+          "minLength": 3,
+          "title": "Text",
+          "type": "string"
+        },
+        "min": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Min",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "text"
+      ],
+      "title": "SubmissionSlot",
       "type": "object"
     }
   },
