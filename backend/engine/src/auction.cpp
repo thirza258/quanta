@@ -232,7 +232,7 @@ Uncross uncross(const std::vector<CallOrder>& orders, std::int64_t tick, std::in
     price = rows[0].low;
   } else {
     std::int64_t least = std::llabs(rows[0].imbalance);
-    for (const auto& row : rows) least = std::min(least, std::llabs(row.imbalance));
+    for (const auto& row : rows) least = std::min<std::int64_t>(least, std::llabs(row.imbalance));
     rows.erase(std::remove_if(rows.begin(), rows.end(),
                               [least](const Row& row) { return std::llabs(row.imbalance) != least; }),
                rows.end());
